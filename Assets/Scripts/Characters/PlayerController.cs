@@ -1,11 +1,14 @@
-using FishNet.Object.Prediction;
-using FishNet.Transporting;
-using FishNet.Utility.Template;
+using FishNet.Connection;
+using FishNet.Object;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+// Client-authoritative movement (the owner moves its own CharacterController
+// every frame and the NetworkTransform replicates it), with a server-side
+// plausibility check that rubber-bands speed, teleport, and fly hacks.
+// Full prediction/reconciliation is deferred to networking Phase 5.
 [RequireComponent(typeof(CharacterController))]
-public class PlayerController : TickNetworkBehaviour
+public class PlayerController : NetworkBehaviour
 {
     [Header("References")]
     public Camera playerCamera;
@@ -35,87 +38,18 @@ public class PlayerController : TickNetworkBehaviour
     public float minPitch = -80f;
     public float maxPitch = 80f;
 
-    [Header("Ladders")]
-    public float climbSpeed = 3f;
+    [Header("Server Movement Check")]
+    [Tooltip("Slack on top of the fastest legitimate ground speed before the server corrects a player.")]
+    public float serverSpeedTolerance = 1.35f;
 
-    [Header("Debug")]
-    [Tooltip("F9 toggles a speedometer overlay for testing movement tuning.")]
-    public bool speedometerEnabled;
+    [Tooltip("Seconds of movement the server lets a player bank, so a lag spike that delivers queued moves at once is not flagged.")]
+    public float serverMoveBurstSeconds = 1f;
 
-    // --- Prediction data types ---------------------------------------------
-
-    public struct OneTimeInput
-    {
-        public bool Jump;
-
-        public void ResetState()
-        {
-            Jump = false;
-        }
-    }
-
-    public struct ReplicateData : IReplicateData
-    {
-        public ReplicateData(Vector2 moveInput, bool sprintHeld, bool crouchHeld, bool onLadder, float pitch, OneTimeInput oneTimeInputs)
-        {
-            MoveInput = moveInput;
-            SprintHeld = sprintHeld;
-            CrouchHeld = crouchHeld;
-            OnLadder = onLadder;
-            Pitch = pitch;
-            OneTimeInputs = oneTimeInputs;
-
-            _tick = 0;
-        }
-
-        public Vector2 MoveInput;
-        public bool SprintHeld;
-        public bool CrouchHeld;
-        public bool OnLadder;
-        public float Pitch;
-        public OneTimeInput OneTimeInputs;
-
-        private uint _tick;
-
-        public void Dispose()
-        {
-            OneTimeInputs.ResetState();
-        }
-
-        public uint GetTick() => _tick;
-        public void SetTick(uint value) => _tick = value;
-    }
-
-    public struct ReconcileData : IReconcileData
-    {
-        public ReconcileData(Vector3 position, float verticalVelocity, bool isCrouching, bool isSprinting, bool isMoving)
-        {
-            Position = position;
-            VerticalVelocity = verticalVelocity;
-            IsCrouching = isCrouching;
-            IsSprinting = isSprinting;
-            IsMoving = isMoving;
-
-            _tick = 0;
-        }
-
-        public Vector3 Position;
-        public float VerticalVelocity;
-        public bool IsCrouching;
-        public bool IsSprinting;
-        public bool IsMoving;
-
-        private uint _tick;
-
-        public void Dispose() { }
-        public uint GetTick() => _tick;
-        public void SetTick(uint value) => _tick = value;
-    }
-
-    // -------------------------------------------------------------------
+    [Tooltip("Height above the last ground contact a player may rise (beyond the jump height) before it counts as flying.")]
+    public float serverAscentSlack = 1.25f;
 
     private CharacterController characterController;
-    private float verticalVelocity;
+    private Vector3 verticalVelocity;
     private float environmentSlowMultiplier = 1f;
     private float environmentSlowUntil;
     private Vector2 currentMoveInput;
@@ -131,6 +65,7 @@ public class PlayerController : TickNetworkBehaviour
     private bool crouchCached;
 
     public bool IsCrouching => isCrouching;
+
     public bool IsMoving => isMoving;
     public bool IsSprinting => isSprinting;
     public bool IsGrounded => characterController != null && characterController.isGrounded;
@@ -139,10 +74,10 @@ public class PlayerController : TickNetworkBehaviour
     private bool sprintToggled;
     private PlayerSuppression suppression;
 
+    [Header("Debug")]
+    [Tooltip("F9 toggles a speedometer overlay for testing movement tuning.")]
+    public bool speedometerEnabled;
     private float lastHorizontalSpeed;
-
-    private OneTimeInput oneTimeInputs;
-    private ReplicateData lastTickedReplicateData;
 
     public bool SprintInputHeld => GameSettings.ToggleSprint ? sprintToggled : GameSettings.Held(GameAction.Sprint);
 
@@ -154,8 +89,36 @@ public class PlayerController : TickNetworkBehaviour
         {
             playerCamera = GetComponentInChildren<Camera>();
         }
+    }
 
-        SetTickCallbacks(TickCallback.Tick | TickCallback.PostTick);
+    // The movement check runs on the network tick rather than Update: remote
+    // players' controllers are disabled on every non-owner (including the
+    // server), and TimeManager events fire regardless of enabled state.
+    public override void OnStartServer()
+    {
+        base.OnStartServer();
+
+        ServerResetMovementBaseline();
+        TimeManager.OnTick += ServerOnTick;
+    }
+
+    public override void OnStopServer()
+    {
+        base.OnStopServer();
+
+        if (TimeManager != null)
+        {
+            TimeManager.OnTick -= ServerOnTick;
+        }
+    }
+
+    private void ServerOnTick()
+    {
+        // The host's own player is not checked: the host is the authority.
+        if (!IsOwner)
+        {
+            ServerValidateMovement((float)TimeManager.TickDelta);
+        }
     }
 
     public override void OnStartClient()
@@ -189,15 +152,7 @@ public class PlayerController : TickNetworkBehaviour
             HandleCursor();
         }
 
-        // Crouch camera lerp is purely cosmetic and reads from replicated
-        // isCrouching, so it can stay a plain per-frame Update concern.
-        HandleCrouchCamera();
-
-        if (!PauseMenu.IsOpen && !FortificationBuilder.MenuOpen
-            && GameSettings.Pressed(GameAction.Jump))
-        {
-            oneTimeInputs.Jump = true;
-        }
+        HandleMovement();
 
         if (Keyboard.current.f9Key.wasPressedThisFrame)
         {
@@ -225,7 +180,7 @@ public class PlayerController : TickNetworkBehaviour
         style.normal.textColor = Color.white;
 
         string text = lastHorizontalSpeed.ToString("0.00") + " m/s"
-            + "\nvert " + verticalVelocity.ToString("0.00") + " m/s"
+            + "\nvert " + verticalVelocity.y.ToString("0.00") + " m/s"
             + "\n" + (IsGrounded ? "grounded" : "airborne");
 
         GUI.Label(new Rect(16f, 16f, 260f, 90f), text, style);
@@ -255,21 +210,13 @@ public class PlayerController : TickNetworkBehaviour
         }
     }
 
-    protected override void TimeManager_OnTick()
+    private void HandleMovement()
     {
-        PerformReplicate(BuildMoveData());
-    }
+        bool grounded = characterController.isGrounded;
 
-    protected override void TimeManager_OnPostTick()
-    {
-        CreateReconcile();
-    }
-
-    private ReplicateData BuildMoveData()
-    {
-        if (!IsOwner)
+        if (grounded && verticalVelocity.y < 0f)
         {
-            return default;
+            verticalVelocity.y = -2f;
         }
 
         Vector2 moveInput = Vector2.zero;
@@ -281,161 +228,42 @@ public class PlayerController : TickNetworkBehaviour
 
         moveInput = Vector2.ClampMagnitude(moveInput, 1f);
 
-        bool crouchHeld = GameSettings.Held(GameAction.Crouch);
+        currentMoveInput = moveInput;
+        isMoving = currentMoveInput.sqrMagnitude > 0.01f;
 
-        // Sprint-toggle latching is a UI concern layered on top of the raw
-        // held input, so it is resolved here (once per tick, owner only)
-        // rather than inside the deterministic replicate body.
-        bool sprintHeld;
-        bool movingNow = moveInput.sqrMagnitude > 0.01f;
+        HandleCrouch(grounded);
+
+        bool wasSprinting = isSprinting;
+        bool sprintInputHeld;
 
         if (GameSettings.ToggleSprint)
         {
+            // Tap to latch sprint; it drops when you stop moving or crouch.
             if (GameSettings.Pressed(GameAction.Sprint))
             {
                 sprintToggled = !sprintToggled;
             }
 
-            if (!movingNow || crouchHeld)
+            if (!isMoving || isCrouching)
             {
                 sprintToggled = false;
             }
 
-            sprintHeld = sprintToggled;
+            sprintInputHeld = sprintToggled;
         }
         else
         {
             sprintToggled = false;
-            sprintHeld = GameSettings.Held(GameAction.Sprint);
+            sprintInputHeld = GameSettings.Held(GameAction.Sprint);
         }
 
-        ReplicateData md = new(moveInput, sprintHeld, crouchHeld, IsOnLadder, pitch, oneTimeInputs);
-
-        oneTimeInputs.ResetState();
-
-        return md;
-    }
-
-    public override void CreateReconcile()
-    {
-        ReconcileData rd = new(transform.position, verticalVelocity, isCrouching, isSprinting, isMoving);
-        PerformReconcile(rd);
-    }
-
-    [Replicate]
-    private void PerformReplicate(ReplicateData rd, ReplicateState state = ReplicateState.Invalid, Channel channel = Channel.Unreliable)
-    {
-        // Always use the tick delta as the timestep inside replicate, never
-        // Time.deltaTime — replays run this method faster than real time.
-        float delta = (float)TimeManager.TickDelta;
-        bool useDefaultForces = false;
-
-        if (!IsServerStarted && !IsOwner)
-        {
-            if (state.ContainsTicked())
-            {
-                lastTickedReplicateData.Dispose();
-                lastTickedReplicateData = rd;
-            }
-            else if (state.IsFuture())
-            {
-                if (rd.GetTick() - lastTickedReplicateData.GetTick() > 1)
-                {
-                    useDefaultForces = true;
-                }
-                else
-                {
-                    rd.Dispose();
-                    rd = lastTickedReplicateData;
-                    // Jumping two ticks in a row is unlikely; don't predict it.
-                    rd.OneTimeInputs.Jump = false;
-                }
-            }
-        }
-
-        currentMoveInput = rd.MoveInput;
-        isMoving = currentMoveInput.sqrMagnitude > 0.01f;
-
-        bool grounded = characterController.isGrounded;
-
-        ApplyCrouchState(rd.CrouchHeld);
-
-        bool wasSprinting = isSprinting;
-        isSprinting = rd.SprintHeld && isMoving && !isCrouching;
+        isSprinting = sprintInputHeld && isMoving && !isCrouching;
 
         if (wasSprinting && !isSprinting)
         {
             lastSprintEndTime = Time.time;
         }
 
-        Vector3 forces;
-
-        if (useDefaultForces)
-        {
-            // Character controllers are problematic with colliders: passing
-            // Vector3.zero risks other colliders clipping through, so apply
-            // a very insignificant amount of force instead.
-            forces = new Vector3(0f, -1f, 0f);
-            lastHorizontalSpeed = 0f;
-        }
-        else if (rd.OnLadder && !rd.OneTimeInputs.Jump)
-        {
-            if (grounded && verticalVelocity < 0f)
-            {
-                verticalVelocity = -2f;
-            }
-
-            float climb = rd.MoveInput.y * -Mathf.Sin(rd.Pitch * Mathf.Deg2Rad);
-
-            // Holding forward while level with the ladder still creeps you
-            // up, so players never get stuck partway.
-            if (rd.MoveInput.y > 0f && Mathf.Abs(climb) < 0.2f)
-            {
-                climb = 0.2f;
-            }
-
-            verticalVelocity = climb * climbSpeed;
-
-            float ladderSpeed = ComputeCurrentSpeed(grounded) * 0.4f;
-            Vector3 moveDirection = transform.right * rd.MoveInput.x + transform.forward * rd.MoveInput.y;
-            Vector3 ladderMovement = moveDirection * ladderSpeed;
-            ladderMovement.y = verticalVelocity;
-
-            forces = ladderMovement;
-            lastHorizontalSpeed = new Vector3(ladderMovement.x, 0f, ladderMovement.z).magnitude;
-        }
-        else
-        {
-            if (grounded && verticalVelocity < 0f)
-            {
-                verticalVelocity = -2f;
-            }
-
-            if (grounded && !isCrouching && rd.OneTimeInputs.Jump)
-            {
-                verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
-            }
-
-            verticalVelocity += gravity * delta;
-
-            float currentSpeed = ComputeCurrentSpeed(grounded);
-            Vector3 moveDirection = transform.right * rd.MoveInput.x + transform.forward * rd.MoveInput.y;
-            Vector3 finalMovement = moveDirection * currentSpeed;
-            finalMovement.y = verticalVelocity;
-
-            forces = finalMovement;
-            lastHorizontalSpeed = new Vector3(finalMovement.x, 0f, finalMovement.z).magnitude;
-        }
-
-        characterController.Move(forces * delta);
-    }
-
-    // Environmental/weapon speed modifiers are plain fields set from outside
-    // (weapon ADS, wire/duckboard triggers) rather than replicated inputs —
-    // acceptable minor prediction drift for a prototype, same tradeoff the
-    // project already accepts for client-raycast hit detection.
-    private float ComputeCurrentSpeed(bool grounded)
-    {
         float currentSpeed = isSprinting ? sprintSpeed : walkSpeed;
         currentSpeed *= Mathf.Max(0f, weaponMoveSpeedMultiplier);
 
@@ -444,6 +272,8 @@ public class PlayerController : TickNetworkBehaviour
             currentSpeed *= crouchSpeedMultiplier;
         }
 
+        // Environmental slow (barbed wire). Re-applied every frame the player
+        // stays inside a zone; expires on its own shortly after leaving.
         if (Time.time < environmentSlowUntil)
         {
             currentSpeed *= environmentSlowMultiplier;
@@ -462,96 +292,88 @@ public class PlayerController : TickNetworkBehaviour
             currentSpeed *= airControlMultiplier;
         }
 
-        return currentSpeed;
-    }
+        Vector3 moveDirection = transform.right * moveInput.x + transform.forward * moveInput.y;
 
-    [Reconcile]
-    private void PerformReconcile(ReconcileData rd, Channel channel = Channel.Unreliable)
-    {
-        verticalVelocity = rd.VerticalVelocity;
-        isCrouching = rd.IsCrouching;
-        isSprinting = rd.IsSprinting;
-        isMoving = rd.IsMoving;
+        // On a ladder gravity is suspended: look up and walk forward to
+        // climb, look down to descend, jump to push off.
+        if (IsOnLadder && !GameSettings.Pressed(GameAction.Jump))
+        {
+            float climb = moveInput.y * -Mathf.Sin(pitch * Mathf.Deg2Rad);
 
-        ApplyCrouchDimensions();
+            // Holding forward while level with the ladder still creeps you
+            // up, so players never get stuck partway.
+            if (moveInput.y > 0f && Mathf.Abs(climb) < 0.2f)
+            {
+                climb = 0.2f;
+            }
 
-        // It is VERY important to disable the CharacterController before
-        // repositioning it directly. Without this, the transform shows the
-        // correct position but the controller's internal physics stay at
-        // the prior position until the next simulate.
-        characterController.enabled = false;
-        transform.position = rd.Position;
-        characterController.enabled = true;
+            verticalVelocity.y = climb * climbSpeed;
+
+            Vector3 ladderMovement = moveDirection * (currentSpeed * 0.4f);
+            ladderMovement.y = verticalVelocity.y;
+
+            characterController.Move(ladderMovement * Time.deltaTime);
+            lastHorizontalSpeed = new Vector3(ladderMovement.x, 0f, ladderMovement.z).magnitude;
+            return;
+        }
+
+        if (grounded && !isCrouching && GameSettings.Pressed(GameAction.Jump))
+        {
+            verticalVelocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);
+        }
+
+        verticalVelocity.y += gravity * Time.deltaTime;
+
+        Vector3 finalMovement = moveDirection * currentSpeed;
+        finalMovement.y = verticalVelocity.y;
+
+        characterController.Move(finalMovement * Time.deltaTime);
+        lastHorizontalSpeed = new Vector3(finalMovement.x, 0f, finalMovement.z).magnitude;
     }
 
     // Hold Ctrl to crouch: shorter capsule, lower camera, slower movement,
     // no sprint or jump. Standing back up requires headroom.
-    private void ApplyCrouchState(bool crouchHeld)
+    private void HandleCrouch(bool grounded)
     {
-        CacheStandDimensions();
+        if (!crouchCached)
+        {
+            crouchCached = true;
+            standHeight = characterController.height;
+            standCenter = characterController.center;
 
-        if (crouchHeld && !isCrouching)
+            if (playerCamera != null)
+            {
+                standCameraLocalY = playerCamera.transform.localPosition.y;
+            }
+        }
+
+        bool wantsCrouch = GameSettings.Held(GameAction.Crouch);
+
+        if (wantsCrouch && !isCrouching)
         {
             isCrouching = true;
-            ApplyCrouchDimensions();
-        }
-        else if (!crouchHeld && isCrouching && HasHeadroomToStand())
-        {
-            isCrouching = false;
-            ApplyCrouchDimensions();
-        }
-    }
 
-    private void ApplyCrouchDimensions()
-    {
-        CacheStandDimensions();
-
-        if (isCrouching)
-        {
             float crouchHeight = standHeight * crouchHeightMultiplier;
             characterController.height = crouchHeight;
             characterController.center = standCenter - Vector3.up * (standHeight - crouchHeight) * 0.5f;
         }
-        else
+        else if (!wantsCrouch && isCrouching && HasHeadroomToStand())
         {
+            isCrouching = false;
             characterController.height = standHeight;
             characterController.center = standCenter;
         }
-    }
-
-    private void CacheStandDimensions()
-    {
-        if (crouchCached)
-        {
-            return;
-        }
-
-        crouchCached = true;
-        standHeight = characterController.height;
-        standCenter = characterController.center;
 
         if (playerCamera != null)
         {
-            standCameraLocalY = playerCamera.transform.localPosition.y;
+            float targetY = isCrouching
+                ? standCameraLocalY - standHeight * (1f - crouchHeightMultiplier)
+                : standCameraLocalY;
+
+            Vector3 cameraLocal = playerCamera.transform.localPosition;
+            cameraLocal.y = Mathf.Lerp(cameraLocal.y, targetY, Time.deltaTime * crouchCameraLerpSpeed);
+            playerCamera.transform.localPosition = cameraLocal;
         }
-    }
-
-    private void HandleCrouchCamera()
-    {
-        if (playerCamera == null)
-        {
-            return;
-        }
-
-        CacheStandDimensions();
-
-        float targetY = isCrouching
-            ? standCameraLocalY - standHeight * (1f - crouchHeightMultiplier)
-            : standCameraLocalY;
-
-        Vector3 cameraLocal = playerCamera.transform.localPosition;
-        cameraLocal.y = Mathf.Lerp(cameraLocal.y, targetY, Time.deltaTime * crouchCameraLerpSpeed);
-        playerCamera.transform.localPosition = cameraLocal;
     }
 
     private bool HasHeadroomToStand()
@@ -585,6 +407,9 @@ public class PlayerController : TickNetworkBehaviour
         environmentBoostMultiplier = Mathf.Max(1f, multiplier);
         environmentBoostUntil = Time.time + duration;
     }
+
+    [Header("Ladders")]
+    public float climbSpeed = 3f;
 
     // Refreshed every frame the player is inside a ladder's climb volume;
     // expires on its own so stepping off a ladder needs no exit event.
@@ -633,5 +458,176 @@ public class PlayerController : TickNetworkBehaviour
     {
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
+    }
+
+    // ---- Server movement check ----
+    // Movement is client-authoritative, so the server cannot stop a modified
+    // client from moving its own transform. What it can do is notice movement
+    // no legitimate client could produce and pull that player back to the last
+    // plausible position. Three rules:
+    // - horizontal distance is paid from a speed budget that refills at the
+    //   fastest legitimate speed (and does not refill while downed or dead);
+    // - rising far above the last ground contact without a ladder is flying;
+    // - a long jump that lands on the player's own team spawn is a legitimate
+    //   respawn teleport and re-bases the check.
+
+    private const float ServerCorrectionGraceSeconds = 0.75f;
+    private const float ServerBudgetSlackMeters = 1.5f;
+    private const float ServerFastestBoost = 1.1f;
+    private const float ServerSpawnTeleportRadius = 4f;
+
+    private static readonly RaycastHit[] serverGroundHits = new RaycastHit[8];
+    private static readonly Collider[] serverLadderHits = new Collider[8];
+
+    private Vector3 serverLastValidPosition;
+    private float serverMoveBudget;
+    private float serverGroundedY;
+    private float serverCorrectionGraceUntil;
+    private PlayerNetworkHealth serverHealth;
+
+    private float ServerMaxSpeed => sprintSpeed * ServerFastestBoost * serverSpeedTolerance;
+
+    private float ServerMaxBudget => ServerMaxSpeed * serverMoveBurstSeconds + ServerBudgetSlackMeters;
+
+    private void ServerResetMovementBaseline()
+    {
+        serverLastValidPosition = transform.position;
+        serverGroundedY = transform.position.y;
+        serverMoveBudget = ServerMaxBudget;
+    }
+
+    private void ServerValidateMovement(float deltaTime)
+    {
+        if (Time.time < serverCorrectionGraceUntil)
+        {
+            return;
+        }
+
+        if (serverHealth == null)
+        {
+            serverHealth = GetComponent<PlayerNetworkHealth>();
+        }
+
+        bool alive = serverHealth == null || serverHealth.State == PlayerLifeState.Alive;
+
+        // Downed and dead players do not earn new movement; anything still
+        // banked covers the moves that were already in flight when they fell.
+        if (alive)
+        {
+            serverMoveBudget = Mathf.Min(serverMoveBudget + ServerMaxSpeed * deltaTime, ServerMaxBudget);
+        }
+
+        Vector3 position = transform.position;
+        Vector3 delta = position - serverLastValidPosition;
+        float horizontal = new Vector2(delta.x, delta.z).magnitude;
+
+        if (ServerIsGroundedOrClimbing(position) || position.y < serverGroundedY)
+        {
+            serverGroundedY = position.y;
+        }
+
+        bool tooFast = horizontal > serverMoveBudget;
+        bool flying = position.y - serverGroundedY > jumpHeight + serverAscentSlack;
+
+        if (tooFast || flying)
+        {
+            if (ServerIsOnOwnTeamSpawn(position))
+            {
+                ServerResetMovementBaseline();
+                return;
+            }
+
+            Debug.Log("[Movement Server] Corrected " + gameObject.name + ": "
+                + (tooFast ? "moved " + horizontal.ToString("0.0") + "m with " + serverMoveBudget.ToString("0.0") + "m budget" : "rose without support"));
+
+            serverCorrectionGraceUntil = Time.time + ServerCorrectionGraceSeconds;
+            serverMoveBudget = ServerMaxBudget;
+            serverGroundedY = serverLastValidPosition.y;
+
+            if (Owner != null && Owner.IsActive)
+            {
+                TargetCorrectPosition(Owner, serverLastValidPosition);
+            }
+
+            return;
+        }
+
+        serverMoveBudget -= horizontal;
+        serverLastValidPosition = position;
+    }
+
+    private bool ServerIsGroundedOrClimbing(Vector3 position)
+    {
+        int groundCount = Physics.RaycastNonAlloc(position + Vector3.up * 0.3f, Vector3.down, serverGroundHits, 0.9f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < groundCount; i++)
+        {
+            Collider hitCollider = serverGroundHits[i].collider;
+
+            if (hitCollider != null && !hitCollider.transform.IsChildOf(transform))
+            {
+                return true;
+            }
+        }
+
+        int ladderCount = Physics.OverlapSphereNonAlloc(position + Vector3.up, 1.25f, serverLadderHits,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
+
+        for (int i = 0; i < ladderCount; i++)
+        {
+            if (serverLadderHits[i] != null && serverLadderHits[i].GetComponentInParent<LadderClimbZone>() != null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool ServerIsOnOwnTeamSpawn(Vector3 position)
+    {
+        PlayerTeam playerTeam = GetComponent<PlayerTeam>();
+
+        if (playerTeam == null)
+        {
+            return false;
+        }
+
+        foreach (TeamSpawnArea area in FindObjectsByType<TeamSpawnArea>(FindObjectsSortMode.None))
+        {
+            if (area.team != playerTeam.team)
+            {
+                continue;
+            }
+
+            if (Vector3.Distance(area.transform.position, position) <= ServerSpawnTeleportRadius)
+            {
+                return true;
+            }
+
+            foreach (Transform point in area.transform)
+            {
+                if (Vector3.Distance(point.position, position) <= ServerSpawnTeleportRadius)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    [TargetRpc]
+    private void TargetCorrectPosition(NetworkConnection connection, Vector3 position)
+    {
+        // The CharacterController caches its position; it must be disabled
+        // for a teleport to stick.
+        bool controllerWasEnabled = characterController.enabled;
+        characterController.enabled = false;
+        transform.position = position;
+        characterController.enabled = controllerWasEnabled;
+
+        verticalVelocity = Vector3.zero;
     }
 }

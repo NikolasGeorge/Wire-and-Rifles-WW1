@@ -842,6 +842,14 @@ public class HealthComponent : MonoBehaviour
             return;
         }
 
+        // In a networked match HealthComponent only runs practice dummies,
+        // whose damage is applied per client. Letting them cost match tickets
+        // drained real tickets whenever the host or a grenade killed one.
+        if (FishNet.InstanceFinder.IsServerStarted || FishNet.InstanceFinder.IsClientStarted)
+        {
+            return;
+        }
+
         if (TeamTicketManager.Instance == null)
         {
             return;

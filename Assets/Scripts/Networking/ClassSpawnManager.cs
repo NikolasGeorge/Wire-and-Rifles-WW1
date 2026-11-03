@@ -54,6 +54,12 @@ public class ClassSpawnManager : NetworkBehaviour
             return;
         }
 
+        // No reinforcements once a team has run out of tickets.
+        if (TeamTicketManager.IsMatchOver)
+        {
+            return;
+        }
+
         Team team;
 
         if (requestedTeam == Team.AlliedPowers || requestedTeam == Team.CentralPowers)

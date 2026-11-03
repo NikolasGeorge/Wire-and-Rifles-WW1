@@ -114,8 +114,14 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
     public float AxeStructureDamage => shovelStructureDamage * axeStructureBonus;
 
-    private float serverNextShovelSwingTime;
-    private float serverNextAxeSwingTime;
+    // One schedule shared by shovel and axe, so alternating tools cannot
+    // double the swing rate. See BoltActionRifle for why it is a schedule.
+    private float serverNextMeleeDueTime = float.NegativeInfinity;
+    private const float ServerMeleeJitterAllowance = 0.03f;
+
+    // How far the target's body may sit from the reported hit point: the
+    // swing reach plus the distance a target moves during latency.
+    private const float ServerMeleeTargetTolerance = 1.5f;
 
     // Called by PlayerItemSlots after its own local raycast resolves what
     // the swing hit (player / structure / neither).
@@ -127,27 +133,33 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
+        if (!ServerValidation.IsFinite(origin) || !ServerValidation.IsFinite(hitPoint))
+        {
+            return;
+        }
+
+        // Downed and dead players cannot swing.
+        PlayerNetworkHealth ownHealth = GetComponent<PlayerNetworkHealth>();
+
+        if (ownHealth != null && ownHealth.State != PlayerLifeState.Alive)
+        {
+            return;
+        }
+
         bool isAxe = damageType == DamageType.Axe;
+
+        if (isAxe && AssignedEquipment1 != EquipmentType.Axe && AssignedEquipment2 != EquipmentType.Axe)
+        {
+            return;
+        }
+
         float cooldown = isAxe ? axeSwingCooldown : shovelSwingCooldown;
         float range = isAxe ? axeMeleeRange : shovelMeleeRange;
+        float jitterSlack = (float)TimeManager.TickDelta + ServerMeleeJitterAllowance;
 
-        if (isAxe)
+        if (Time.time < serverNextMeleeDueTime - jitterSlack)
         {
-            if (Time.time < serverNextAxeSwingTime)
-            {
-                return;
-            }
-
-            serverNextAxeSwingTime = Time.time + cooldown;
-        }
-        else
-        {
-            if (Time.time < serverNextShovelSwingTime)
-            {
-                return;
-            }
-
-            serverNextShovelSwingTime = Time.time + cooldown;
+            return;
         }
 
         // Sanity checks against a spoofed origin/hit point, matching the
@@ -160,7 +172,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
-        PlayerNetworkHealth ownHealth = GetComponent<PlayerNetworkHealth>();
+        serverNextMeleeDueTime = Mathf.Max(serverNextMeleeDueTime, Time.time - jitterSlack) + cooldown;
 
         if (ownHealth != null)
         {
@@ -172,7 +184,9 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
         if (structureId >= 0)
         {
-            if (FortificationManager.Instance != null)
+            // The struck structure has to actually be where the swing landed.
+            if (FortificationManager.Instance != null
+                && FortificationManager.Instance.ServerIsPointNearStructure(structureId, hitPoint, 1f))
             {
                 FortificationManager.Instance.ServerDamageStructureDirect(structureId, structureDamage, damageType, AssignedTeam, this);
             }
@@ -181,6 +195,14 @@ public class PlayerNetworkSetup : NetworkBehaviour
         }
 
         if (targetObject == null || targetObject == NetworkObject)
+        {
+            return;
+        }
+
+        // The victim has to be within reach of the swing on the server, not
+        // just wherever the client says it is.
+        if (ServerValidation.DistanceToBody(targetObject.transform, hitPoint) > ServerMeleeTargetTolerance
+            || ServerValidation.DistanceToBody(targetObject.transform, origin) > range + ServerMeleeTargetTolerance)
         {
             return;
         }
