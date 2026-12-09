@@ -115,8 +115,14 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
     public float AxeStructureDamage => shovelStructureDamage * axeStructureBonus;
 
-    private float serverNextShovelSwingTime;
-    private float serverNextAxeSwingTime;
+    // One schedule shared by shovel and axe, so alternating tools cannot
+    // double the swing rate. See BoltActionRifle for why it is a schedule.
+    private float serverNextMeleeDueTime = float.NegativeInfinity;
+    private const float ServerMeleeJitterAllowance = 0.03f;
+
+    // How far the target's body may sit from the reported hit point: the
+    // swing reach plus the distance a target moves during latency.
+    private const float ServerMeleeTargetTolerance = 1.5f;
 
     // Called by PlayerItemSlots after its own local raycast resolves what
     // the swing hit (player / structure / neither).
@@ -128,27 +134,33 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
+        if (!ServerValidation.IsFinite(origin) || !ServerValidation.IsFinite(hitPoint))
+        {
+            return;
+        }
+
+        // Downed and dead players cannot swing.
+        PlayerNetworkHealth ownHealth = GetComponent<PlayerNetworkHealth>();
+
+        if (ownHealth != null && ownHealth.State != PlayerLifeState.Alive)
+        {
+            return;
+        }
+
         bool isAxe = damageType == DamageType.Axe;
+
+        if (isAxe && AssignedEquipment1 != EquipmentType.Axe && AssignedEquipment2 != EquipmentType.Axe)
+        {
+            return;
+        }
+
         float cooldown = isAxe ? axeSwingCooldown : shovelSwingCooldown;
         float range = isAxe ? axeMeleeRange : shovelMeleeRange;
+        float jitterSlack = (float)TimeManager.TickDelta + ServerMeleeJitterAllowance;
 
-        if (isAxe)
+        if (Time.time < serverNextMeleeDueTime - jitterSlack)
         {
-            if (Time.time < serverNextAxeSwingTime)
-            {
-                return;
-            }
-
-            serverNextAxeSwingTime = Time.time + cooldown;
-        }
-        else
-        {
-            if (Time.time < serverNextShovelSwingTime)
-            {
-                return;
-            }
-
-            serverNextShovelSwingTime = Time.time + cooldown;
+            return;
         }
 
         // Sanity checks against a spoofed origin/hit point, matching the
@@ -161,7 +173,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
-        PlayerNetworkHealth ownHealth = GetComponent<PlayerNetworkHealth>();
+        serverNextMeleeDueTime = Mathf.Max(serverNextMeleeDueTime, Time.time - jitterSlack) + cooldown;
 
         if (ownHealth != null)
         {
@@ -173,7 +185,9 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
         if (structureId >= 0)
         {
-            if (FortificationManager.Instance != null)
+            // The struck structure has to actually be where the swing landed.
+            if (FortificationManager.Instance != null
+                && FortificationManager.Instance.ServerIsPointNearStructure(structureId, hitPoint, 1f))
             {
                 FortificationManager.Instance.ServerDamageStructureDirect(structureId, structureDamage, damageType, AssignedTeam, this);
             }
@@ -186,16 +200,37 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
+        // The victim has to be within reach of the swing on the server, not
+        // just wherever the client says it is.
+        if (ServerValidation.DistanceToBody(targetObject.transform, hitPoint) > ServerMeleeTargetTolerance
+            || ServerValidation.DistanceToBody(targetObject.transform, origin) > range + ServerMeleeTargetTolerance)
+        {
+            return;
+        }
+
+        // No swinging through a wall or a sandbag at someone on the far side.
+        if (!ServerValidation.HasLineOfSight(origin, hitPoint))
+        {
+            return;
+        }
+
         PlayerNetworkHealth targetHealth = targetObject.GetComponent<PlayerNetworkHealth>();
 
-        if (targetHealth == null || targetHealth.IsDead)
+        if (targetHealth == null || !targetHealth.ServerCanTakeDamage)
         {
             return;
         }
 
         PlayerTeam targetTeam = targetObject.GetComponentInChildren<PlayerTeam>(true);
 
-        if (targetTeam != null && targetTeam.team != Team.Neutral && targetTeam.team == AssignedTeam)
+        // Same friendly-fire rule as the rifle, so the server setting covers
+        // every weapon rather than melee always ignoring it.
+        BoltActionRifle rifle = GetComponent<BoltActionRifle>();
+        bool friendlyBlocked = rifle != null
+            ? rifle.IsFriendlyFireBlocked(targetTeam)
+            : targetTeam != null && targetTeam.team != Team.Neutral && targetTeam.team == AssignedTeam;
+
+        if (friendlyBlocked)
         {
             return;
         }
@@ -238,6 +273,43 @@ public class PlayerNetworkSetup : NetworkBehaviour
         pendingSuppression[attackerClientId] = 0f;
 
         TargetSuppression(Owner, attackerClientId, pending);
+    }
+
+    // Rounds that arrived inside a throttle window used to wait for that
+    // attacker's NEXT shot to be sent — so the end of a burst (or a lone
+    // follow-up shot) was delivered late or never. Flush them once their
+    // window closes.
+    private System.Collections.Generic.List<int> suppressionFlushScratch;
+
+    private void ServerFlushPendingSuppression()
+    {
+        if (pendingSuppression.Count == 0 || Owner == null || !Owner.IsActive)
+        {
+            return;
+        }
+
+        foreach (System.Collections.Generic.KeyValuePair<int, float> entry in pendingSuppression)
+        {
+            if (entry.Value > 0f && suppressionFlushTimes.TryGetValue(entry.Key, out float due) && Time.time >= due)
+            {
+                (suppressionFlushScratch ??= new System.Collections.Generic.List<int>()).Add(entry.Key);
+            }
+        }
+
+        if (suppressionFlushScratch == null || suppressionFlushScratch.Count == 0)
+        {
+            return;
+        }
+
+        foreach (int attackerClientId in suppressionFlushScratch)
+        {
+            float pending = pendingSuppression[attackerClientId];
+            pendingSuppression[attackerClientId] = 0f;
+            suppressionFlushTimes[attackerClientId] = Time.time + 0.15f;
+            TargetSuppression(Owner, attackerClientId, pending);
+        }
+
+        suppressionFlushScratch.Clear();
     }
 
     // Everyone near a blast gets rattled, friend or foe — it is concussion,
@@ -412,6 +484,11 @@ public class PlayerNetworkSetup : NetworkBehaviour
             spottedRemaining -= Time.deltaTime;
         }
 
+        if (IsServerInitialized)
+        {
+            ServerFlushPendingSuppression();
+        }
+
         if (!IsOwner)
         {
             return;
@@ -447,6 +524,23 @@ public class PlayerNetworkSetup : NetworkBehaviour
     private void RequestFlare(Vector3 origin, Vector3 direction)
     {
         if (!PlayerClasses.Get(AssignedClass).canSpot)
+        {
+            return;
+        }
+
+        PlayerNetworkHealth health = GetComponent<PlayerNetworkHealth>();
+
+        if (health != null && health.State != PlayerLifeState.Alive)
+        {
+            return;
+        }
+
+        // The flare leaves the gun at the shooter's eye; a NaN or zero
+        // direction would otherwise launch a NaN flare that every client
+        // tries to render.
+        if (!ServerValidation.IsFinite(origin) || !ServerValidation.IsFinite(direction)
+            || direction.sqrMagnitude < 0.0001f
+            || Vector3.Distance(origin, transform.position + Vector3.up * 1.6f) > 3f)
         {
             return;
         }
@@ -551,7 +645,10 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
-        if (Vector3.Distance(origin, transform.position) > 4f)
+        // NaN fails every comparison, so without the finite check a NaN
+        // origin slipped past the distance test below.
+        if (!ServerValidation.IsFinite(origin) || !ServerValidation.IsFinite(velocity)
+            || Vector3.Distance(origin, transform.position) > 4f)
         {
             return;
         }
@@ -725,11 +822,13 @@ public class PlayerNetworkSetup : NetworkBehaviour
                     continue;
                 }
 
+                bool landed = target.ServerCanTakeDamage;
                 bool killed = target.ServerTakeDamage(damage, position);
 
                 // Self-damage is real, but it should not read as "you hit
-                // someone" on your own screen.
-                if (targetSetup != this)
+                // someone" on your own screen. A spawn-protected target took
+                // nothing, so it gets no marker either.
+                if (landed && targetSetup != this)
                 {
                     ServerReportHit(damage, killed, false);
                 }
@@ -801,6 +900,9 @@ public class PlayerNetworkSetup : NetworkBehaviour
     public float fireCreepDamagePerSecond = 10f;
     public float burnDebuffDuration = 5f;
 
+    [Tooltip("Vertical distance between a player's feet and the fire beyond which it cannot ignite them.")]
+    public float fireCreepMaxHeight = 2f;
+
     private System.Collections.IEnumerator ServerFireCreep(Vector3 position, Team throwerTeam)
     {
         float elapsed = 0f;
@@ -826,12 +928,15 @@ public class PlayerNetworkSetup : NetworkBehaviour
                     }
 
                     Vector3 flat = target.transform.position - position;
+                    float height = Mathf.Abs(flat.y);
                     flat.y = 0f;
 
                     // Touching the fire ignites you: the DOT (and halved
                     // healing) lingers for the full burn duration after you
-                    // leave, refreshed while you stay inside.
-                    if (flat.magnitude <= fireCreepRadius)
+                    // leave, refreshed while you stay inside. Fire lies on
+                    // the ground, so a player a floor above or below it is
+                    // out of reach.
+                    if (flat.magnitude <= fireCreepRadius && height <= fireCreepMaxHeight)
                     {
                         // Attributed to this player so the burn DOT's damage
                         // still shows hit markers back on their screen.
@@ -882,6 +987,11 @@ public class PlayerNetworkSetup : NetworkBehaviour
         EquipmentType required = EquipmentForCrate(crateType);
 
         if (AssignedEquipment1 != required && AssignedEquipment2 != required)
+        {
+            return;
+        }
+
+        if (!ServerValidation.IsFinite(origin) || !ServerValidation.IsFinite(velocity))
         {
             return;
         }
@@ -1110,6 +1220,10 @@ public class PlayerNetworkSetup : NetworkBehaviour
             }
 
             WireLocalPlayerUI();
+
+            // The viewer's team is now known (and may differ from last life):
+            // every player already in the world re-checks its enemy boost.
+            RefreshAllEnemyContrast();
             return;
         }
 
@@ -1158,42 +1272,92 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
                 if (boostEnemyContrast)
                 {
-                    StartCoroutine(ApplyEnemyContrastWhenReady(bodyRenderer.gameObject, team));
+                    RegisterEnemyContrast(bodyRenderer.gameObject, team);
                 }
             }
         }
     }
 
-    // Waits until this client knows its OWN player's team (spawn order
-    // between local and remote players is not guaranteed), then boosts
-    // saturation/brightness on the target's renderers if — from THIS
-    // viewer's perspective — the target is an enemy. Purely a local visual
-    // tweak; never touches shared materials or replicated state.
-    private IEnumerator ApplyEnemyContrastWhenReady(GameObject visualRoot, Team targetTeam)
+    // Enemy contrast: boosts saturation/brightness on the target's renderers
+    // when — from THIS viewer's perspective — the target is an enemy. Purely
+    // a local visual tweak; never touches shared materials or replicated
+    // state.
+    //
+    // It is re-evaluated, not applied once: the viewer's team is only known
+    // once their own player spawns (spawn order is not guaranteed, and they
+    // may sit on the deploy screen for a while), and it can change on any
+    // respawn via CHANGE TEAM. Every time the local player spawns, all
+    // existing players re-check, applying or reverting the boost.
+    private GameObject contrastRoot;
+    private Team contrastTeam;
+    private bool contrastApplied;
+    private readonly System.Collections.Generic.List<Material> contrastMaterials = new System.Collections.Generic.List<Material>();
+    private readonly System.Collections.Generic.List<string> contrastProperties = new System.Collections.Generic.List<string>();
+    private readonly System.Collections.Generic.List<Color> contrastOriginals = new System.Collections.Generic.List<Color>();
+
+    private void RegisterEnemyContrast(GameObject visualRoot, Team targetTeam)
     {
-        // Generous timeout: a joining client can sit on the class-select
-        // screen (still no owned player object) well after other players'
-        // models have already spawned in around them.
-        float timeoutAt = Time.time + 60f;
-        Team? localTeam = null;
-
-        while (localTeam == null && Time.time < timeoutAt)
+        if (contrastApplied)
         {
-            localTeam = FindLocalViewerTeam();
+            RevertRendererContrast();
+        }
 
-            if (localTeam == null)
+        contrastRoot = visualRoot;
+        contrastTeam = targetTeam;
+        RefreshEnemyContrast();
+    }
+
+    private void RefreshEnemyContrast()
+    {
+        if (!boostEnemyContrast || contrastRoot == null || IsOwner)
+        {
+            return;
+        }
+
+        Team? viewerTeam = FindLocalViewerTeam();
+
+        bool shouldBoost = viewerTeam.HasValue
+            && viewerTeam.Value != Team.Neutral
+            && contrastTeam != Team.Neutral
+            && viewerTeam.Value != contrastTeam;
+
+        if (shouldBoost == contrastApplied)
+        {
+            return;
+        }
+
+        if (shouldBoost)
+        {
+            BoostRendererContrast(contrastRoot);
+        }
+        else
+        {
+            RevertRendererContrast();
+        }
+    }
+
+    private static void RefreshAllEnemyContrast()
+    {
+        foreach (PlayerNetworkSetup setup in FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None))
+        {
+            setup.RefreshEnemyContrast();
+        }
+    }
+
+    private void RevertRendererContrast()
+    {
+        for (int i = 0; i < contrastMaterials.Count; i++)
+        {
+            if (contrastMaterials[i] != null)
             {
-                yield return null;
+                contrastMaterials[i].SetColor(contrastProperties[i], contrastOriginals[i]);
             }
         }
 
-        if (localTeam == null || localTeam.Value == Team.Neutral || targetTeam == Team.Neutral
-            || localTeam.Value == targetTeam)
-        {
-            yield break;
-        }
-
-        BoostRendererContrast(visualRoot);
+        contrastMaterials.Clear();
+        contrastProperties.Clear();
+        contrastOriginals.Clear();
+        contrastApplied = false;
     }
 
     private static Team? FindLocalViewerTeam()
@@ -1236,10 +1400,16 @@ public class PlayerNetworkSetup : NetworkBehaviour
                 Color boosted = Color.HSVToRGB(hue, saturation, value);
                 boosted.a = original.a;
                 material.SetColor(colorProperty, boosted);
+
+                contrastMaterials.Add(material);
+                contrastProperties.Add(colorProperty);
+                contrastOriginals.Add(original);
             }
 
             renderer.materials = materials;
         }
+
+        contrastApplied = true;
     }
 
     // The scene dummies already carry fully set up soldier rigs from the WW1
@@ -1409,7 +1579,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
         if (boostEnemyContrast)
         {
-            StartCoroutine(ApplyEnemyContrastWhenReady(clone, team));
+            RegisterEnemyContrast(clone, team);
         }
     }
 

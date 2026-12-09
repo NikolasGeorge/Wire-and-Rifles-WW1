@@ -88,19 +88,38 @@ public class BoltActionRifle : NetworkBehaviour
     private int serverCurrentAmmo;
     private int serverReserveAmmo;
     private bool serverIsReloading;
-    private float serverLastShotTime = -999f;
 
-    private const float ServerFireCooldownLeniency = 0.9f;
+    // Virtual fire schedule: the earliest time the next shot is due. RPCs
+    // only arrive on network ticks, so shots land early or late by up to a
+    // tick; a schedule absorbs that jitter while still capping the long-run
+    // rate at one shot per fire interval.
+    private float serverNextShotDueTime = float.NegativeInfinity;
+
+    private const float ServerFireJitterAllowance = 0.03f;
     private const float ServerShotOriginTolerance = 4f;
     private const float ServerRangeTolerance = 1.1f;
     private const float ApproximateEyeHeight = 1.6f;
+
+    // How far a reported impact may sit from the target's server-side body.
+    // There is no lag compensation (Fish-Net Pro), so this has to cover the
+    // distance a target moves during latency plus interpolation.
+    private const float ServerHitTargetTolerance = 2.5f;
+
+    // The largest per-pellet multiplier a non-head hitbox can carry.
+    private const float ServerMaxBodyMultiplier = 1f;
 
     public int CurrentAmmo => currentAmmo;
     public int ReserveAmmo => reserveAmmo;
 
     // Class loadouts override the WeaponData default reserve at spawn. Stored
-    // so Start() cannot stomp it regardless of callback ordering.
+    // so Start() cannot stomp it regardless of callback ordering. The start
+    // value is what a fresh spawn carries; the cap is what crates can top up to.
+    private int classReserveAmmoStart = -1;
     private int classReserveAmmoOverride = -1;
+
+    private PlayerNetworkHealth lifeHealth;
+
+    private bool ShooterIsAlive => lifeHealth == null || lifeHealth.State == PlayerLifeState.Alive;
 
     private float deployTimer;
     private float lastDeployBlockedFireTime = -999f;
@@ -220,6 +239,7 @@ public class BoltActionRifle : NetworkBehaviour
     // fresh spawn.
     public void SetClassReserveAmmo(int reserve)
     {
+        classReserveAmmoStart = reserve;
         classReserveAmmoOverride = reserve * 3 / 2;
         reserveAmmo = reserve;
 
@@ -344,6 +364,7 @@ public class BoltActionRifle : NetworkBehaviour
         }
 
         suppression = GetComponentInParent<PlayerSuppression>();
+        lifeHealth = GetComponent<PlayerNetworkHealth>();
 
         if (audioSource == null)
         {
@@ -379,7 +400,7 @@ public class BoltActionRifle : NetworkBehaviour
         }
 
         currentAmmo = weaponData.clipSize;
-        reserveAmmo = classReserveAmmoOverride >= 0 ? classReserveAmmoOverride : weaponData.startingReserveAmmo;
+        reserveAmmo = classReserveAmmoStart >= 0 ? classReserveAmmoStart : weaponData.startingReserveAmmo;
 
         Debug.Log(weaponData.weaponName + " loaded. Ammo: " + currentAmmo + "/" + reserveAmmo);
     }
@@ -417,13 +438,13 @@ public class BoltActionRifle : NetworkBehaviour
         if (weaponData != null)
         {
             serverCurrentAmmo = weaponData.clipSize;
-            serverReserveAmmo = classReserveAmmoOverride >= 0 ? classReserveAmmoOverride : weaponData.startingReserveAmmo;
+            serverReserveAmmo = classReserveAmmoStart >= 0 ? classReserveAmmoStart : weaponData.startingReserveAmmo;
         }
     }
 
     private void Update()
     {
-        if (!IsOwner)
+        if (!IsOwner || !ShooterIsAlive)
         {
             return;
         }
@@ -695,22 +716,45 @@ public class BoltActionRifle : NetworkBehaviour
         Vector3 hitNormal = didHit ? hit.normal : Vector3.zero;
 
         NetworkObject targetObject = null;
-        float damageMultiplier = 1f;
-        bool isHeadshot = false;
+        float bodyMultiplier = 0f;
+        byte headHits = 0;
+        int structureId = -1;
 
         if (didHit)
         {
-            GetHitboxInfo(hit.collider, out damageMultiplier, out isHeadshot);
-
             targetObject = hit.collider.GetComponentInParent<NetworkObject>();
 
             if (targetObject == NetworkObject)
             {
                 targetObject = null;
             }
+
+            if (targetObject != null)
+            {
+                GetHitboxInfo(hit.collider, out float damageMultiplier, out bool isHeadshot);
+
+                if (isHeadshot)
+                {
+                    headHits = 1;
+                }
+                else
+                {
+                    bodyMultiplier = damageMultiplier;
+                }
+            }
+            else
+            {
+                FortificationStructure fortification = hit.collider.GetComponentInParent<FortificationStructure>();
+
+                if (fortification != null)
+                {
+                    structureId = fortification.id;
+                }
+            }
         }
 
-        ServerReportFire(shotStartPoint, shotEndPoint, didHit, hitNormal, targetObject, damageMultiplier, isHeadshot);
+        ServerReportFire(ray.origin, shotStartPoint, shotEndPoint, didHit, hitNormal, targetObject, bodyMultiplier, headHits,
+            structureId, (byte)(structureId >= 0 ? 1 : 0), shotEndPoint);
 
         StartCoroutine(ResolveShotAfterTravel(ray, didHit, hit, shotStartPoint, shotEndPoint, targetObject));
     }
@@ -726,10 +770,16 @@ public class BoltActionRifle : NetworkBehaviour
         Vector3 shotStartPoint = muzzlePoint != null ? muzzlePoint.position : playerCamera.transform.position;
 
         NetworkObject reportTarget = null;
-        float reportMultiplier = 0f;
-        bool reportHeadshot = false;
+        float reportBodyMultiplier = 0f;
+        int reportHeadHits = 0;
         Vector3 reportEndPoint = Vector3.zero;
         Vector3 reportNormal = Vector3.zero;
+
+        // Pellets that hit a structure are counted and reported with the
+        // shot, so the server computes the structure damage itself.
+        int reportStructureId = -1;
+        int reportStructurePellets = 0;
+        Vector3 reportStructurePoint = Vector3.zero;
 
         // One aim ray (captured pre-recoil) carries the inaccuracy; every
         // pellet then deviates within the fixed spread cone around it.
@@ -769,10 +819,36 @@ public class BoltActionRifle : NetworkBehaviour
                         reportNormal = hit.normal;
                     }
 
+                    // Head and body pellets stay separate: headshots skip
+                    // range falloff, body pellets do not.
                     if (pelletTarget == reportTarget)
                     {
-                        reportMultiplier += pelletMultiplier;
-                        reportHeadshot |= pelletHeadshot;
+                        if (pelletHeadshot)
+                        {
+                            reportHeadHits++;
+                        }
+                        else
+                        {
+                            reportBodyMultiplier += pelletMultiplier;
+                        }
+                    }
+                }
+                else
+                {
+                    FortificationStructure fortification = hit.collider.GetComponentInParent<FortificationStructure>();
+
+                    if (fortification != null)
+                    {
+                        if (reportStructureId < 0)
+                        {
+                            reportStructureId = fortification.id;
+                            reportStructurePoint = hit.point;
+                        }
+
+                        if (fortification.id == reportStructureId)
+                        {
+                            reportStructurePellets++;
+                        }
                     }
                 }
             }
@@ -781,16 +857,21 @@ public class BoltActionRifle : NetworkBehaviour
             StartCoroutine(ResolveShotAfterTravel(ray, didHit, hit, shotStartPoint, pelletEnd, pelletTarget));
         }
 
+        byte structurePellets = (byte)Mathf.Clamp(reportStructurePellets, 0, 255);
+
         if (reportTarget != null)
         {
-            ServerReportFire(shotStartPoint, reportEndPoint, true, reportNormal, reportTarget, reportMultiplier, reportHeadshot);
+            ServerReportFire(aimRay.origin, shotStartPoint, reportEndPoint, true, reportNormal, reportTarget,
+                reportBodyMultiplier, (byte)Mathf.Clamp(reportHeadHits, 0, 255),
+                reportStructureId, structurePellets, reportStructurePoint);
         }
         else
         {
             // No networked victim: still report so the server spends the shell
             // and observers get the fire effects.
             Ray centerRay = playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-            ServerReportFire(shotStartPoint, shotStartPoint + centerRay.direction * weaponData.range, false, Vector3.zero, null, 1f, false);
+            ServerReportFire(aimRay.origin, shotStartPoint, shotStartPoint + centerRay.direction * weaponData.range, false, Vector3.zero, null,
+                0f, 0, reportStructureId, structurePellets, reportStructurePoint);
         }
     }
 
@@ -863,19 +944,10 @@ public class BoltActionRifle : NetworkBehaviour
             yield break;
         }
 
-        // Player-built structures: report damage to the server (blueprints
-        // are ignored server-side; friendly fire on structures is blocked).
-        FortificationStructure fortification = hit.collider.GetComponentInParent<FortificationStructure>();
-
-        if (fortification != null)
+        // Player-built structures: damage was reported with the shot itself
+        // and is computed and applied by the server.
+        if (hit.collider.GetComponentInParent<FortificationStructure>() != null)
         {
-            if (FortificationManager.Instance != null)
-            {
-                float structureShotDistance = Vector3.Distance(shotStartPoint, shotEndPoint);
-                FortificationManager.Instance.ReportStructureDamage(
-                    fortification.id, GetBaseDamageAtDistance(structureShotDistance, false), DamageType.Bullet);
-            }
-
             yield break;
         }
 
@@ -965,7 +1037,7 @@ public class BoltActionRifle : NetworkBehaviour
         return damageLong >= 0f ? damageLong : damageMid;
     }
 
-    private bool IsFriendlyFireBlocked(PlayerTeam targetTeam)
+    public bool IsFriendlyFireBlocked(PlayerTeam targetTeam)
     {
         if (allowFriendlyFire)
         {
@@ -1277,20 +1349,32 @@ public class BoltActionRifle : NetworkBehaviour
         }
     }
 
+    // aimOrigin is the camera ray origin the client raycast from; it drives
+    // validation, falloff, and travel time. shotStartPoint is the muzzle and
+    // is only used for visuals. Damage is computed here from per-pellet head
+    // hit counts and summed body multipliers — the client never sends a
+    // damage figure.
     [ServerRpc]
-    private void ServerReportFire(Vector3 shotStartPoint, Vector3 shotEndPoint, bool didHit, Vector3 hitNormal, NetworkObject targetObject, float damageMultiplier, bool isHeadshot)
+    private void ServerReportFire(Vector3 aimOrigin, Vector3 shotStartPoint, Vector3 shotEndPoint, bool didHit, Vector3 hitNormal,
+        NetworkObject targetObject, float bodyMultiplier, byte headHits, int structureId, byte structurePellets, Vector3 structureHitPoint)
     {
         if (weaponData == null)
         {
             return;
         }
 
-        // Attacking forfeits spawn protection.
-        PlayerNetworkHealth shooterHealth = GetComponent<PlayerNetworkHealth>();
-
-        if (shooterHealth != null)
+        if (!ServerValidation.IsFinite(aimOrigin) || !ServerValidation.IsFinite(shotStartPoint)
+            || !ServerValidation.IsFinite(shotEndPoint) || !ServerValidation.IsFinite(hitNormal)
+            || !ServerValidation.IsFinite(structureHitPoint) || !ServerValidation.IsFinite(bodyMultiplier))
         {
-            shooterHealth.ServerCancelSpawnProtection();
+            Debug.Log("[Rifle Server] Shot rejected: non-finite values.");
+            return;
+        }
+
+        // Downed and dead players cannot shoot.
+        if (!ShooterIsAlive)
+        {
+            return;
         }
 
         if (serverIsReloading || serverCurrentAmmo <= 0)
@@ -1299,28 +1383,40 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        if (Time.time - serverLastShotTime < weaponData.boltCycleTime * ServerFireCooldownLeniency)
+        float jitterSlack = (float)TimeManager.TickDelta + ServerFireJitterAllowance;
+
+        if (Time.time < serverNextShotDueTime - jitterSlack)
         {
-            Debug.Log("[Rifle Server] Shot rejected: fired faster than bolt cycle allows.");
+            Debug.Log("[Rifle Server] Shot rejected: fired faster than the weapon's fire interval allows.");
             return;
         }
 
         Vector3 approximateEyePosition = transform.position + Vector3.up * ApproximateEyeHeight;
 
-        if (Vector3.Distance(approximateEyePosition, shotStartPoint) > ServerShotOriginTolerance)
+        if (Vector3.Distance(approximateEyePosition, aimOrigin) > ServerShotOriginTolerance
+            || Vector3.Distance(approximateEyePosition, shotStartPoint) > ServerShotOriginTolerance)
         {
-            Debug.Log("[Rifle Server] Shot rejected: origin too far from player (" + Vector3.Distance(approximateEyePosition, shotStartPoint).ToString("F1") + "m).");
+            Debug.Log("[Rifle Server] Shot rejected: origin too far from player (" + Vector3.Distance(approximateEyePosition, aimOrigin).ToString("F1") + "m).");
             return;
         }
 
-        if (didHit && Vector3.Distance(shotStartPoint, shotEndPoint) > weaponData.range * ServerRangeTolerance)
+        float shotDistance = Vector3.Distance(aimOrigin, shotEndPoint);
+
+        if (didHit && shotDistance > weaponData.range * ServerRangeTolerance)
         {
             Debug.Log("[Rifle Server] Shot rejected: hit beyond weapon range.");
             return;
         }
 
+        // Attacking forfeits spawn protection — but only a shot that was
+        // actually fired, not one the checks above threw out.
+        if (lifeHealth != null)
+        {
+            lifeHealth.ServerCancelSpawnProtection();
+        }
+
         serverCurrentAmmo--;
-        serverLastShotTime = Time.time;
+        serverNextShotDueTime = Mathf.Max(serverNextShotDueTime, Time.time - jitterSlack) + weaponData.boltCycleTime;
 
         ObserversPlayFireEffects(shotStartPoint, shotEndPoint, didHit, hitNormal);
 
@@ -1330,19 +1426,86 @@ public class BoltActionRifle : NetworkBehaviour
             shooterTeam != null ? shooterTeam.team : Team.Neutral, OwnerId,
             didHit ? targetObject : null);
 
+        if (structureId >= 0 && structurePellets > 0)
+        {
+            ServerTryStructureHit(aimOrigin, structureId, structurePellets, structureHitPoint);
+        }
+
         if (!didHit || targetObject == null || targetObject == NetworkObject)
         {
             return;
         }
 
-        float clampedMultiplier = Mathf.Clamp(damageMultiplier, 0f, headshotDamageMultiplier * Mathf.Max(1, pelletsPerShot));
+        if (ServerValidation.DistanceToBody(targetObject.transform, shotEndPoint) > ServerHitTargetTolerance)
+        {
+            Debug.Log("[Rifle Server] Hit rejected: impact is not near the target.");
+            return;
+        }
 
-        StartCoroutine(ServerApplyHitAfterTravel(Owner, targetObject, shotStartPoint, shotEndPoint, clampedMultiplier, isHeadshot));
+        if (!ServerValidation.HasLineOfSight(aimOrigin, shotEndPoint))
+        {
+            Debug.Log("[Rifle Server] Hit rejected: no line of sight to the impact.");
+            return;
+        }
+
+        int pellets = Mathf.Max(1, pelletsPerShot);
+        int clampedHeadHits = Mathf.Min(headHits, pellets);
+        float clampedBodyMultiplier = Mathf.Clamp(bodyMultiplier, 0f, (pellets - clampedHeadHits) * ServerMaxBodyMultiplier);
+
+        if (clampedHeadHits == 0 && clampedBodyMultiplier <= 0f)
+        {
+            return;
+        }
+
+        StartCoroutine(ServerApplyHitAfterTravel(Owner, targetObject, aimOrigin, shotEndPoint, shotDistance, clampedBodyMultiplier, clampedHeadHits));
     }
 
-    private IEnumerator ServerApplyHitAfterTravel(NetworkConnection shooter, NetworkObject targetObject, Vector3 shotStartPoint, Vector3 shotEndPoint, float damageMultiplier, bool isHeadshot)
+    private void ServerTryStructureHit(Vector3 aimOrigin, int structureId, int pellets, Vector3 hitPoint)
     {
-        float travelTime = GetBulletTravelTime(Vector3.Distance(shotStartPoint, shotEndPoint));
+        if (FortificationManager.Instance == null)
+        {
+            return;
+        }
+
+        float distance = Vector3.Distance(aimOrigin, hitPoint);
+
+        if (distance > weaponData.range * ServerRangeTolerance
+            || !FortificationManager.Instance.ServerIsPointNearStructure(structureId, hitPoint)
+            || !ServerValidation.HasLineOfSight(aimOrigin, hitPoint))
+        {
+            Debug.Log("[Rifle Server] Structure hit rejected.");
+            return;
+        }
+
+        int pelletCount = Mathf.Min(pellets, Mathf.Max(1, pelletsPerShot));
+        float damage = GetBaseDamageAtDistance(distance, false) * pelletCount;
+
+        StartCoroutine(ServerApplyStructureHitAfterTravel(structureId, damage, distance));
+    }
+
+    private IEnumerator ServerApplyStructureHitAfterTravel(int structureId, float damage, float distance)
+    {
+        float travelTime = GetBulletTravelTime(distance);
+
+        if (travelTime > 0f)
+        {
+            yield return new WaitForSeconds(travelTime);
+        }
+
+        if (FortificationManager.Instance == null)
+        {
+            yield break;
+        }
+
+        PlayerNetworkSetup setup = GetComponent<PlayerNetworkSetup>();
+        Team team = setup != null ? setup.AssignedTeam : (shooterTeam != null ? shooterTeam.team : Team.Neutral);
+
+        FortificationManager.Instance.ServerDamageStructureDirect(structureId, damage, DamageType.Bullet, team, setup);
+    }
+
+    private IEnumerator ServerApplyHitAfterTravel(NetworkConnection shooter, NetworkObject targetObject, Vector3 shotOrigin, Vector3 impactPoint, float shotDistance, float bodyMultiplier, int headHits)
+    {
+        float travelTime = GetBulletTravelTime(shotDistance);
 
         if (travelTime > 0f)
         {
@@ -1361,19 +1524,24 @@ public class BoltActionRifle : NetworkBehaviour
             yield break;
         }
 
-        float finalDamage = GetBaseDamageAtDistance(Vector3.Distance(shotStartPoint, shotEndPoint), isHeadshot) * damageMultiplier;
+        // Body pellets take range falloff; head pellets do not.
+        bool isHeadshot = headHits > 0;
+        float finalDamage = GetBaseDamageAtDistance(shotDistance, false) * bodyMultiplier
+            + GetBaseDamageAtDistance(shotDistance, true) * headshotDamageMultiplier * headHits;
         bool killedTarget = false;
 
         PlayerNetworkHealth playerHealth = targetObject.GetComponent<PlayerNetworkHealth>();
 
         if (playerHealth != null)
         {
-            if (playerHealth.IsDead)
+            // Dead or spawn-protected: the round does nothing, so the shooter
+            // must not see a hit marker for it either.
+            if (!playerHealth.ServerCanTakeDamage)
             {
                 yield break;
             }
 
-            killedTarget = playerHealth.ServerTakeDamage(finalDamage, shotStartPoint);
+            killedTarget = playerHealth.ServerTakeDamage(finalDamage, shotOrigin);
         }
         else
         {
@@ -1399,7 +1567,7 @@ public class BoltActionRifle : NetworkBehaviour
 
             if (victimSetup != null)
             {
-                victimSetup.ServerNotifyHelmetPop((shotEndPoint - shotStartPoint).normalized);
+                victimSetup.ServerNotifyHelmetPop((impactPoint - shotOrigin).normalized);
             }
         }
 
@@ -1574,7 +1742,7 @@ public class BoltActionRifle : NetworkBehaviour
     [ServerRpc]
     private void ServerReportReload()
     {
-        if (weaponData == null || serverIsReloading || serverCurrentAmmo >= weaponData.clipSize || serverReserveAmmo <= 0)
+        if (weaponData == null || !ShooterIsAlive || serverIsReloading || serverCurrentAmmo >= weaponData.clipSize || serverReserveAmmo <= 0)
         {
             return;
         }

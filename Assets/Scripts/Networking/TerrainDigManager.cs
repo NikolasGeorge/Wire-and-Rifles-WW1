@@ -16,9 +16,9 @@ using UnityEngine;
 //
 // Replication: the server validates each scoop and broadcasts it; clients
 // apply scoops deterministically to their local terrain. Late joiners get
-// the full scoop history. Original heights are snapshotted on load and
-// restored on exit so the editor's TerrainData asset is never permanently
-// modified by play sessions.
+// the full scoop history. Digging runs on a runtime copy of the TerrainData,
+// so the editor's TerrainData asset is never modified by play sessions —
+// even if the editor crashes mid-session.
 public class TerrainDigManager : NetworkBehaviour
 {
     public static TerrainDigManager Instance { get; private set; }
@@ -46,11 +46,11 @@ public class TerrainDigManager : NetworkBehaviour
     private readonly List<DigOp> serverOps = new List<DigOp>();
     private readonly Dictionary<int, float> serverNextScoopTime = new Dictionary<int, float>();
 
-    // Local terrain state.
+    // Local terrain state. terrainData is a runtime clone owned by this
+    // manager, never the project asset.
     private Terrain terrain;
     private TerrainData terrainData;
     private float[,] originalHeights;
-    private bool terrainOffsetApplied;
 
     // Ops that arrived before the terrain finished initializing (Fish-Net
     // delivers the late-join sync RPCs before Start runs). Replayed once
@@ -93,7 +93,18 @@ public class TerrainDigManager : NetworkBehaviour
             return;
         }
 
-        terrainData = terrain.terrainData;
+        // Work on a copy: SetHeights on the scene's TerrainData writes straight
+        // into the project asset in the editor. The collider must point at the
+        // same copy or players would walk on the undug surface.
+        terrainData = Instantiate(terrain.terrainData);
+        terrain.terrainData = terrainData;
+
+        TerrainCollider terrainCollider = terrain.GetComponent<TerrainCollider>();
+
+        if (terrainCollider != null)
+        {
+            terrainCollider.terrainData = terrainData;
+        }
 
         int resolution = terrainData.heightmapResolution;
         originalHeights = terrainData.GetHeights(0, 0, resolution, resolution);
@@ -130,57 +141,25 @@ public class TerrainDigManager : NetworkBehaviour
             terrainData.SetHeights(0, 0, raised);
             terrain.transform.position += Vector3.down * maxDigDepth;
             originalHeights = raised;
-            terrainOffsetApplied = true;
         }
-    }
-
-    // Put the terrain asset back exactly how we found it (editor safety —
-    // runtime SetHeights writes into the shared TerrainData asset).
-    private void RestoreTerrain()
-    {
-        if (terrainData == null || originalHeights == null)
-        {
-            return;
-        }
-
-        if (terrainOffsetApplied)
-        {
-            int resolution = terrainData.heightmapResolution;
-            float normalizedDepth = maxDigDepth / terrainData.size.y;
-            float[,] restored = (float[,])originalHeights.Clone();
-
-            for (int y = 0; y < resolution; y++)
-            {
-                for (int x = 0; x < resolution; x++)
-                {
-                    restored[y, x] = Mathf.Max(0f, restored[y, x] - normalizedDepth);
-                }
-            }
-
-            terrainData.SetHeights(0, 0, restored);
-            terrain.transform.position += Vector3.up * maxDigDepth;
-        }
-        else
-        {
-            terrainData.SetHeights(0, 0, originalHeights);
-        }
-
-        originalHeights = null;
     }
 
     private void OnDestroy()
     {
-        RestoreTerrain();
+        // The clone is a runtime object; the scene's Terrain reverts to its
+        // asset reference when Play Mode ends.
+        if (terrainData != null)
+        {
+            Destroy(terrainData);
+            terrainData = null;
+        }
+
+        originalHeights = null;
 
         if (Instance == this)
         {
             Instance = null;
         }
-    }
-
-    private void OnApplicationQuit()
-    {
-        RestoreTerrain();
     }
 
     public bool DiggingAvailable => terrain != null;
@@ -204,6 +183,13 @@ public class TerrainDigManager : NetworkBehaviour
         PlayerNetworkHealth health = sender.FirstObject.GetComponent<PlayerNetworkHealth>();
 
         if (setup == null || (health != null && health.State != PlayerLifeState.Alive))
+        {
+            return;
+        }
+
+        // NaN passes the distance check below and would then throw inside
+        // every client's (and every late joiner's) heightmap update.
+        if (!ServerValidation.IsFinite(point))
         {
             return;
         }
@@ -309,7 +295,10 @@ public class TerrainDigManager : NetworkBehaviour
             return;
         }
 
-        if (terrain == null)
+        // Defensive: a bad op must never throw, because ops are replayed in
+        // batches and one exception would skip the rest of the batch.
+        if (terrain == null || !ServerValidation.IsFinite(point)
+            || !ServerValidation.IsFinite(radiusScale) || !ServerValidation.IsFinite(scoopMultiplier))
         {
             return;
         }

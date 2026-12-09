@@ -234,6 +234,10 @@ public class FortificationManager : NetworkBehaviour
         // Progress is never allowed to drop below this.
         public float buildCheckpoint;
 
+        // A thrown crate still in the air: it dispenses, but clients only get
+        // its visual when it lands, so late joiners must not be sent it yet.
+        public bool inFlight;
+
         public bool Complete => progress >= 1f;
     }
 
@@ -283,17 +287,45 @@ public class FortificationManager : NetworkBehaviour
         return null;
     }
 
-    private static PlayerNetworkSetup FindPlayerByClientId(int clientId)
+    // Dictionary lookup through the connection rather than a scene-wide
+    // search: this runs for every active builder every frame.
+    private PlayerNetworkSetup FindPlayerByClientId(int clientId)
     {
-        foreach (PlayerNetworkSetup player in FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None))
+        if (ServerManager == null
+            || !ServerManager.Clients.TryGetValue(clientId, out NetworkConnection connection)
+            || connection == null || connection.FirstObject == null)
         {
-            if (player.Owner != null && player.Owner.ClientId == clientId)
-            {
-                return player;
-            }
+            return null;
         }
 
-        return null;
+        return connection.FirstObject.GetComponent<PlayerNetworkSetup>();
+    }
+
+    // A new round on the same server: every structure (and any crate,
+    // grenade, fire or flare still running) goes, and supplies restart.
+    public void ServerResetForNewMatch()
+    {
+        if (!IsServerInitialized)
+        {
+            return;
+        }
+
+        StopAllCoroutines();
+
+        foreach (StructureRecord record in serverStructures)
+        {
+            ObserversRemoveStructure(record.id);
+        }
+
+        serverStructures.Clear();
+        serverActiveBuilders.Clear();
+        wireLastPositions.Clear();
+        playersInWirePreviousTick.Clear();
+        playersInWireCurrentTick.Clear();
+
+        supplyTimer = 0f;
+        syncAlliedSupplies.Value = startingSupplies;
+        syncCentralSupplies.Value = startingSupplies;
     }
 
     // ---- Placement ----
@@ -314,6 +346,18 @@ public class FortificationManager : NetworkBehaviour
             return;
         }
 
+        // NaN slips through every distance comparison below, and an undefined
+        // enum value would fall through to the default class rule. Crates are
+        // thrown, never placed, so they do not come through here either.
+        if (!ServerValidation.IsFinite(position) || !ServerValidation.IsFinite(yaw)
+            || !System.Enum.IsDefined(typeof(FortificationType), type) || IsDeployableCrate(type))
+        {
+            Debug.Log("[Fortifications] Place rejected: invalid request.");
+            return;
+        }
+
+        yaw = Mathf.Repeat(yaw, 360f);
+
         if (!ClassCanPlace(setup.AssignedClass, type))
         {
             Debug.Log("[Fortifications] Place rejected: class cannot place " + type);
@@ -324,6 +368,33 @@ public class FortificationManager : NetworkBehaviour
         {
             Debug.Log("[Fortifications] Place rejected: too far.");
             return;
+        }
+
+        if (IsInSpawnNoBuildZone(position))
+        {
+            Debug.Log("[Fortifications] Place rejected: too close to a spawn point.");
+            return;
+        }
+
+        // Floors and roofs keep the height they are placed at, so they need
+        // their own rules: in sight of the builder, and either near the ground
+        // or next to finished work — never perched on a wall face out of
+        // bounds.
+        if (KeepsPlacedHeight(type))
+        {
+            Vector3 eye = sender.FirstObject.transform.position + Vector3.up * 1.6f;
+
+            if (!ServerValidation.HasLineOfSight(eye, position + Vector3.up * 0.3f))
+            {
+                Debug.Log("[Fortifications] Place rejected: no line of sight.");
+                return;
+            }
+
+            if (!IsSupportedPlacementHeight(position))
+            {
+                Debug.Log("[Fortifications] Place rejected: nothing to support it at that height.");
+                return;
+            }
         }
 
         // Ground snap + slope check: structures stay upright (yaw only) and
@@ -422,6 +493,97 @@ public class FortificationManager : NetworkBehaviour
 
         Debug.Log("[Fortifications] Blueprint placed: " + type + " by client " + sender.ClientId);
         ObserversSpawnStructure(record.id, type, record.team, position, yaw, sender.ClientId, record.terrainOffset);
+    }
+
+    [Header("Placement Limits")]
+    [Tooltip("No structure may be placed within this horizontal distance of any team spawn point.")]
+    public float spawnNoBuildRadius = 5f;
+
+    [Tooltip("Floors/roofs within this height of the ground need no other support (a roof over a dug trench).")]
+    public float maxUnsupportedHeight = 3.5f;
+
+    [Tooltip("Absolute ceiling for floors/roofs above the ground, however they are chained.")]
+    public float maxPlacementHeight = 6f;
+
+    private static bool IsInSpawnNoBuildZone(Vector3 position, float radius)
+    {
+        foreach (TeamSpawnArea area in FindObjectsByType<TeamSpawnArea>(FindObjectsSortMode.None))
+        {
+            if (area.transform.childCount == 0)
+            {
+                if (HorizontalDistance(area.transform.position, position) < radius)
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            foreach (Transform point in area.transform)
+            {
+                if (HorizontalDistance(point.position, position) < radius)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsInSpawnNoBuildZone(Vector3 position)
+    {
+        return IsInSpawnNoBuildZone(position, spawnNoBuildRadius);
+    }
+
+    private static float HorizontalDistance(Vector3 a, Vector3 b)
+    {
+        a.y = 0f;
+        b.y = 0f;
+        return Vector3.Distance(a, b);
+    }
+
+    // A floor or roof must sit near the ground, or beside finished work, and
+    // never above the absolute ceiling — this is what stops a staircase of
+    // floors up a cliff face or out of the map.
+    private bool IsSupportedPlacementHeight(Vector3 position)
+    {
+        Terrain terrain = Terrain.activeTerrain;
+
+        if (terrain == null)
+        {
+            return true;
+        }
+
+        float groundY = terrain.SampleHeight(position) + terrain.transform.position.y;
+        float height = position.y - groundY;
+
+        if (height > maxPlacementHeight)
+        {
+            return false;
+        }
+
+        if (height <= maxUnsupportedHeight)
+        {
+            return true;
+        }
+
+        foreach (StructureRecord existing in serverStructures)
+        {
+            if (!existing.Complete)
+            {
+                continue;
+            }
+
+            Vector3 offset = SettledPosition(existing) - position;
+
+            if (Mathf.Abs(offset.y) <= 3f && new Vector2(offset.x, offset.z).magnitude <= MakeshiftFloorTileSize * 1.5f)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Where a structure currently sits after settling into the terrain. The
@@ -655,7 +817,8 @@ public class FortificationManager : NetworkBehaviour
             yaw = 0f,
             progress = 1f,
             health = GetMaxHealth(type),
-            placerClientId = placerClientId
+            placerClientId = placerClientId,
+            inFlight = true
         };
 
         serverStructures.Add(record);
@@ -683,6 +846,7 @@ public class FortificationManager : NetworkBehaviour
         }
 
         record.position = landingPosition;
+        record.inFlight = false;
         record.terrainOffset = HeightAboveTerrain(landingPosition, 0f);
         ObserversSpawnStructure(record.id, record.type, record.team, landingPosition, 0f, record.placerClientId,
             record.terrainOffset);
@@ -690,7 +854,9 @@ public class FortificationManager : NetworkBehaviour
     }
 
     // Engineer teardown: full supply refund for blueprints, half for
-    // completed structures.
+    // completed structures. Thrown crates are excluded: they cost nothing to
+    // throw (so tearing one down minted free supplies) and belong to whoever
+    // threw them (so an engineer could delete a teammate's ammo or med crate).
     [ServerRpc(RequireOwnership = false)]
     public void RequestDeconstruct(int structureId, NetworkConnection sender = null)
     {
@@ -702,7 +868,14 @@ public class FortificationManager : NetworkBehaviour
         StructureRecord record = FindRecord(structureId);
         PlayerNetworkSetup setup = sender.FirstObject.GetComponent<PlayerNetworkSetup>();
 
-        if (record == null || setup == null)
+        if (record == null || setup == null || IsDeployableCrate(record.type))
+        {
+            return;
+        }
+
+        PlayerNetworkHealth health = sender.FirstObject.GetComponent<PlayerNetworkHealth>();
+
+        if (health != null && health.State != PlayerLifeState.Alive)
         {
             return;
         }
@@ -744,24 +917,52 @@ public class FortificationManager : NetworkBehaviour
         return 1f;
     }
 
-    // Bullets: client raycasts, reports the hit, server re-validates the
-    // shooter/target here (sender is auto-filled by FishNet from the RPC).
-    [ServerRpc(RequireOwnership = false)]
-    public void ReportStructureDamage(int structureId, float damage, DamageType damageType, NetworkConnection sender = null)
+    // Bullets no longer report structure damage directly: the shot is
+    // validated in BoltActionRifle.ServerReportFire, which computes the damage
+    // from the weapon profile and calls ServerDamageStructureDirect.
+
+    // Fallback footprint radius when the structure's colliders are not
+    // available on this instance (e.g. a future dedicated server).
+    private const float StructureFallbackRadius = 4f;
+
+    // Whether a reported impact point plausibly lies on the given structure:
+    // within tolerance of one of its collider bounds, or of its settled
+    // position when no colliders exist on this instance.
+    public bool ServerIsPointNearStructure(int structureId, Vector3 point, float tolerance = 1.5f)
     {
-        if (sender == null || sender.FirstObject == null)
+        StructureRecord record = FindRecord(structureId);
+
+        if (record == null || !ServerValidation.IsFinite(point))
         {
-            return;
+            return false;
         }
 
-        PlayerNetworkSetup shooter = sender.FirstObject.GetComponent<PlayerNetworkSetup>();
-
-        if (shooter == null)
+        if (clientStructures.TryGetValue(structureId, out FortificationStructure structure) && structure != null)
         {
-            return;
+            bool hasColliders = false;
+
+            foreach (Collider structureCollider in structure.GetComponentsInChildren<Collider>(true))
+            {
+                if (structureCollider.isTrigger)
+                {
+                    continue;
+                }
+
+                hasColliders = true;
+
+                if ((structureCollider.bounds.ClosestPoint(point) - point).sqrMagnitude <= tolerance * tolerance)
+                {
+                    return true;
+                }
+            }
+
+            if (hasColliders)
+            {
+                return false;
+            }
         }
 
-        ApplyStructureDamage(FindRecord(structureId), damage, damageType, shooter.AssignedTeam, shooter);
+        return Vector3.Distance(SettledPosition(record), point) <= StructureFallbackRadius + tolerance;
     }
 
     // Grenades and fire creep already run server-side (no client to validate
@@ -801,8 +1002,9 @@ public class FortificationManager : NetworkBehaviour
     private void ApplyStructureDamage(StructureRecord record, float damage, DamageType damageType,
         Team attackerTeam, PlayerNetworkSetup attacker)
     {
-        // Blueprints cannot be damaged (first-version rule).
-        if (record == null || !record.Complete || attackerTeam == record.team)
+        // Blueprints cannot be damaged (first-version rule). Non-finite damage
+        // would leave the record's health NaN and the structure indestructible.
+        if (record == null || !record.Complete || attackerTeam == record.team || !ServerValidation.IsFinite(damage))
         {
             return;
         }
@@ -1060,6 +1262,13 @@ public class FortificationManager : NetworkBehaviour
 
         foreach (StructureRecord record in serverStructures)
         {
+            // Sent when it lands, through the same observers call everyone
+            // else gets; sending it now would freeze it mid-air on this client.
+            if (record.inFlight)
+            {
+                continue;
+            }
+
             TargetSpawnStructure(connection, record.id, record.type, record.team, record.position, record.yaw,
                 record.placerClientId, record.progress, record.health, record.terrainOffset);
         }

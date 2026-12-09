@@ -12,14 +12,185 @@ public class ClassSpawnManager : NetworkBehaviour
 
     public NetworkObject playerPrefab;
 
+    [Header("Team Balance")]
+    [Tooltip("Largest head-count gap a team pick may create. A pick (or a CHANGE TEAM) that would push the gap past this " +
+        "is refused and the player stays on, or is put on, the smaller team. Negative disables balancing.")]
+    public int maxTeamImbalance = 2;
+
+    [Header("Objective Spawns")]
+    [Tooltip("Radius of the ring around an objective that players spawn on.")]
+    public float objectiveSpawnRingRadius = 2.5f;
+
     // Team per connection, stable across deaths. Assigned alternately on the
     // first spawn request.
     private readonly Dictionary<int, Team> teamAssignments = new Dictionary<int, Team>();
     private int teamAssignCounter;
 
+    private static readonly RaycastHit[] groundHits = new RaycastHit[8];
+
     private void Awake()
     {
         Instance = this;
+    }
+
+    public override void OnStartServer()
+    {
+        base.OnStartServer();
+
+        ServerManager.OnRemoteConnectionState += OnRemoteConnectionState;
+    }
+
+    public override void OnStopServer()
+    {
+        base.OnStopServer();
+
+        if (ServerManager != null)
+        {
+            ServerManager.OnRemoteConnectionState -= OnRemoteConnectionState;
+        }
+
+        teamAssignments.Clear();
+    }
+
+    // Players who leave stop counting toward their team's size.
+    private void OnRemoteConnectionState(NetworkConnection connection, FishNet.Transporting.RemoteConnectionStateArgs args)
+    {
+        if (args.ConnectionState == FishNet.Transporting.RemoteConnectionState.Stopped)
+        {
+            teamAssignments.Remove(connection.ClientId);
+        }
+    }
+
+    private int CountTeam(Team team, int excludeClientId)
+    {
+        int count = 0;
+
+        foreach (KeyValuePair<int, Team> entry in teamAssignments)
+        {
+            if (entry.Key != excludeClientId && entry.Value == team)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private static Team OtherTeam(Team team)
+    {
+        return team == Team.AlliedPowers ? Team.CentralPowers : Team.AlliedPowers;
+    }
+
+    // Picks the team a spawn request actually gets: the requested one when
+    // it keeps the teams within maxTeamImbalance, otherwise the player's
+    // current team, otherwise whichever team is smaller.
+    private Team ResolveTeam(int clientId, Team requestedTeam)
+    {
+        bool hasCurrent = teamAssignments.TryGetValue(clientId, out Team current);
+        bool validRequest = requestedTeam == Team.AlliedPowers || requestedTeam == Team.CentralPowers;
+
+        if (!validRequest)
+        {
+            if (hasCurrent)
+            {
+                return current;
+            }
+
+            Team alternate = teamAssignCounter % 2 == 0 ? Team.AlliedPowers : Team.CentralPowers;
+            teamAssignCounter++;
+            requestedTeam = alternate;
+        }
+
+        if (maxTeamImbalance < 0)
+        {
+            return requestedTeam;
+        }
+
+        int requestedCount = CountTeam(requestedTeam, clientId) + 1;
+        int otherCount = CountTeam(OtherTeam(requestedTeam), clientId);
+
+        if (requestedCount - otherCount <= maxTeamImbalance)
+        {
+            return requestedTeam;
+        }
+
+        if (hasCurrent)
+        {
+            return current;
+        }
+
+        return OtherTeam(requestedTeam);
+    }
+
+    // A spot on the ring around an objective with ground under it and room
+    // for a standing player. Falls back to the plain ring point if every
+    // attempt is blocked.
+    private Vector3 FindObjectiveSpawnPosition(Vector3 center)
+    {
+        Vector3 fallback = center + Vector3.up * 0.5f;
+
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            float angle = Random.Range(0f, Mathf.PI * 2f);
+            Vector3 ringPoint = center + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * objectiveSpawnRingRadius;
+
+            if (!TryFindGround(ringPoint, out Vector3 ground))
+            {
+                continue;
+            }
+
+            fallback = ground;
+
+            bool blocked = Physics.CheckCapsule(ground + Vector3.up * 0.45f, ground + Vector3.up * 1.6f, 0.35f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+            if (!blocked)
+            {
+                return ground;
+            }
+        }
+
+        return fallback;
+    }
+
+    // First walkable surface below the point. Cast from just above it first,
+    // so a roof or overhang over the objective is never picked; only if that
+    // finds nothing (the point sits below the terrain) retry from higher up.
+    // Players are ignored, so a crowd on the point never becomes the floor.
+    private static bool TryFindGround(Vector3 point, out Vector3 ground)
+    {
+        return TryFindGroundFrom(point, 1.5f, out ground) || TryFindGroundFrom(point, 6f, out ground);
+    }
+
+    private static bool TryFindGroundFrom(Vector3 point, float startHeight, out Vector3 ground)
+    {
+        ground = point;
+
+        int count = Physics.RaycastNonAlloc(point + Vector3.up * startHeight, Vector3.down, groundHits, startHeight + 10f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+        float bestDistance = float.MaxValue;
+        bool found = false;
+
+        for (int i = 0; i < count; i++)
+        {
+            Collider hitCollider = groundHits[i].collider;
+
+            if (hitCollider == null || hitCollider.GetComponentInParent<CharacterController>() != null
+                || hitCollider.GetComponentInParent<PlayerNetworkHealth>() != null)
+            {
+                continue;
+            }
+
+            if (groundHits[i].distance < bestDistance)
+            {
+                bestDistance = groundHits[i].distance;
+                ground = groundHits[i].point + Vector3.up * 0.05f;
+                found = true;
+            }
+        }
+
+        return found;
     }
 
     // Zones in HUD order (sorted by letter), shared with the spawn-select UI.
@@ -54,19 +225,14 @@ public class ClassSpawnManager : NetworkBehaviour
             return;
         }
 
-        Team team;
+        // No reinforcements once a team has run out of tickets.
+        if (TeamTicketManager.IsMatchOver)
+        {
+            return;
+        }
 
-        if (requestedTeam == Team.AlliedPowers || requestedTeam == Team.CentralPowers)
-        {
-            team = requestedTeam;
-            teamAssignments[sender.ClientId] = team;
-        }
-        else if (!teamAssignments.TryGetValue(sender.ClientId, out team))
-        {
-            team = teamAssignCounter % 2 == 0 ? Team.AlliedPowers : Team.CentralPowers;
-            teamAssignCounter++;
-            teamAssignments[sender.ClientId] = team;
-        }
+        Team team = ResolveTeam(sender.ClientId, requestedTeam);
+        teamAssignments[sender.ClientId] = team;
 
         Vector3 position = Vector3.zero;
         Quaternion rotation = Quaternion.identity;
@@ -76,11 +242,12 @@ public class ClassSpawnManager : NetworkBehaviour
         {
             List<ObjectiveCaptureZone> zones = GetZonesSortedByLetter();
 
-            if (spawnObjectiveIndex < zones.Count && zones[spawnObjectiveIndex].controllingTeam == team)
+            // A point under attack (contested, or still being taken back)
+            // falls back to the team base rather than dropping a player into
+            // the fight.
+            if (spawnObjectiveIndex < zones.Count && zones[spawnObjectiveIndex].IsSpawnableFor(team))
             {
-                float angle = Random.Range(0f, Mathf.PI * 2f);
-                Vector3 ringOffset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 2.5f;
-                position = zones[spawnObjectiveIndex].transform.position + ringOffset + Vector3.up * 0.5f;
+                position = FindObjectiveSpawnPosition(zones[spawnObjectiveIndex].transform.position);
                 positioned = true;
             }
         }

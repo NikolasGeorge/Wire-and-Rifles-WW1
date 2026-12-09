@@ -440,7 +440,9 @@ public class FortificationBuilder : MonoBehaviour
 
         foreach (FortificationStructure structure in FindObjectsByType<FortificationStructure>(FindObjectsSortMode.None))
         {
-            if (structure.team != myTeam)
+            // Thrown crates cannot be torn down (the server refuses), so
+            // never let one steal the hold-G target from a real structure.
+            if (structure.team != myTeam || FortificationManager.IsDeployableCrate(structure.type))
             {
                 continue;
             }

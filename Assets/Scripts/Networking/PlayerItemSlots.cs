@@ -67,6 +67,14 @@ public class PlayerItemSlots : MonoBehaviour
                 switchRemaining = 0f;
             }
 
+            // SwitchTo(1) re-enables the rifle; a downed or dead player must
+            // not have a live weapon. Reviving re-enables it.
+            if (rifle != null && rifle.enabled)
+            {
+                rifle.ForceStopAiming();
+                rifle.enabled = false;
+            }
+
             return;
         }
 
