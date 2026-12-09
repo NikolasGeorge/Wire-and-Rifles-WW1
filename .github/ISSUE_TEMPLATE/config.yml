@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Contributing guide
+    url: https://github.com/NikolasGeorge/Wire-and-Rifles-WW1/blob/main/CONTRIBUTING.md
+    about: Team members plan work in Jira. Read this before opening a PR.

@@ -1,0 +1,103 @@
+name: Bug report
+description: Something in the game is broken or behaves wrongly.
+title: "[Bug] "
+labels: ["type: bug", "status: needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. The more exact the steps, the faster it gets fixed.
+        The team tracks work in Jira; a maintainer will link this issue to a ticket.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug in a sentence or two.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Host a game
+        2. Join as a client and pick Engineer
+        3. Build a ladder and climb it
+        4. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: role
+    attributes:
+      label: Were you hosting or a client?
+      options:
+        - Host
+        - Client
+        - Both / seen on every machine
+        - Offline / not in a session
+    validations:
+      required: true
+
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Sometimes
+        - Happened once
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Networking / connection
+        - Weapons / combat
+        - Health / downed / revive
+        - Objectives / tickets
+        - Fortifications / building
+        - Terrain digging
+        - Classes / loadouts
+        - UI / HUD
+        - Audio
+        - Art / animation
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Build version or commit
+      description: Shown in the build zip name, or `git rev-parse --short HEAD` if running from the editor.
+      placeholder: v0.3.0 or e83968e
+    validations:
+      required: true
+
+  - type: input
+    id: players
+    attributes:
+      label: Players in the session
+      placeholder: "4"
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and screenshots
+      description: |
+        Attach Player.log from a build:
+        `%USERPROFILE%\AppData\LocalLow\DefaultCompany\Wire and Warfare WW1\Player.log`
+        From the editor, copy the relevant Console errors.

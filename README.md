@@ -77,4 +77,10 @@ CI runs the suite on Ubuntu and Windows.
 Actively in development. Core gameplay loop (spawn, fight, capture, tickets,
 down/revive) is playable in a listen-server setup; a dedicated-server build
 is planned as a follow-up rather than a rewrite, since gameplay logic was
-built server-authoritative from the start.
+built server-authoritative from the start. See the [roadmap](docs/ROADMAP.md).
+
+## Contributing
+
+Work is planned in Jira and reviewed here. Start with
+[CONTRIBUTING.md](CONTRIBUTING.md); bug reports and playtest feedback go
+through the [issue forms](https://github.com/NikolasGeorge/Wire-and-Rifles-WW1/issues/new/choose).

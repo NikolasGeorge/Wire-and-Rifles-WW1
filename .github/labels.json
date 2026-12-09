@@ -1,0 +1,32 @@
+[
+  { "name": "type: bug", "renameFrom": "bug", "color": "d73a4a", "description": "Something is broken" },
+  { "name": "type: feature", "renameFrom": "enhancement", "color": "a2eeef", "description": "New feature or behaviour change" },
+  { "name": "type: task", "color": "c5def5", "description": "Work that is neither a bug nor a feature" },
+  { "name": "type: docs", "renameFrom": "documentation", "color": "0075ca", "description": "Documentation only" },
+  { "name": "type: playtest-feedback", "color": "f9d0c4", "description": "Feedback from a playtest session" },
+
+  { "name": "area: networking", "color": "bfd4f2", "description": "Fish-Net, connection, sync, server validation" },
+  { "name": "area: weapons", "color": "bfd4f2", "description": "Rifles, grenades, melee, hit detection" },
+  { "name": "area: health", "color": "bfd4f2", "description": "Damage, downed state, bleedout, revive" },
+  { "name": "area: objectives", "color": "bfd4f2", "description": "Capture zones, tickets, game modes" },
+  { "name": "area: fortifications", "color": "bfd4f2", "description": "Building, structures, supplies" },
+  { "name": "area: terrain", "color": "bfd4f2", "description": "Terrain digging and the map" },
+  { "name": "area: classes", "color": "bfd4f2", "description": "Classes, loadouts, spawning" },
+  { "name": "area: ui", "color": "bfd4f2", "description": "HUD, menus, markers" },
+  { "name": "area: audio", "color": "bfd4f2", "description": "Sound and music" },
+  { "name": "area: art", "color": "bfd4f2", "description": "Models, animation, VFX" },
+  { "name": "area: tooling", "color": "bfd4f2", "description": "CI, builds, tests, workflow" },
+
+  { "name": "priority: P0 critical", "color": "b60205", "description": "Blocks play or a release; fix now" },
+  { "name": "priority: P1 high", "color": "d93f0b", "description": "Fix in the current milestone" },
+  { "name": "priority: P2 medium", "color": "fbca04", "description": "Fix soon" },
+  { "name": "priority: P3 low", "color": "0e8a16", "description": "Nice to have" },
+
+  { "name": "status: needs-triage", "color": "ededed", "description": "Not yet reviewed by the team" },
+  { "name": "status: tracked-in-jira", "color": "0052cc", "description": "A Jira ticket exists; see the linked comment" },
+  { "name": "status: needs-repro", "color": "fef2c0", "description": "Cannot reproduce yet; more detail needed" },
+  { "name": "status: blocked", "color": "e11d21", "description": "Waiting on something else" },
+
+  { "name": "design-decision", "color": "5319e7", "description": "Needs a game-design call before work starts" },
+  { "name": "server-authority", "color": "c2e0c6", "description": "Touches what the server validates or owns" }
+]

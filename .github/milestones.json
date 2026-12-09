@@ -1,0 +1,18 @@
+[
+  {
+    "title": "v0.2.0 Networking Stable",
+    "description": "The merged networking build is solid: 8 players on a listen server for 30 minutes with no desyncs, false kicks or stuck states. Mirrors the Jira version of the same name."
+  },
+  {
+    "title": "v0.3.0 Playtest 1",
+    "description": "First outside playtest: a downloadable Windows build, a player-facing host/join menu, and a feedback pipeline. Mirrors the Jira version of the same name."
+  },
+  {
+    "title": "v0.4.0 Dedicated Server",
+    "description": "Headless dedicated server build with server-side structure collision, profiled at 32 players. Mirrors the Jira version of the same name."
+  },
+  {
+    "title": "v0.5.0 Attack and Secure",
+    "description": "Attack and Secure game mode: phase timer, overtime, sequential sectors, sector spawns, scoreboard. Mirrors the Jira version of the same name."
+  }
+]

@@ -1,0 +1,110 @@
+Issue Id,Parent Id,Issue Type,Summary,Priority,Component,Labels,Labels,Fix Version,Epic Name,Description
+1,,Epic,Networking stabilization,Highest,Networking,,,v0.2.0 Networking Stable,Networking stabilization,"Make the merged networking build solid enough for outside playtesters.
+
+Done when: 8 players on a listen server play for 30 minutes with no desyncs, false kicks or stuck states, and every QA item below passes."
+2,,Epic,Playtest 1,High,Tooling,playtest,,v0.3.0 Playtest 1,Playtest 1,"First outside playtest with 8-12 players.
+
+Done when: testers can download a build, host or join without the editor, and their feedback lands in Jira within 48 hours of each session."
+3,,Epic,Dedicated server and 32-player scale,High,Networking,server-authority,,v0.4.0 Dedicated Server,Dedicated server and 32-player scale,"Move from a player-hosted listen server to a headless dedicated server and prove it holds 32 players.
+
+Gameplay was built server-authoritative from the start, so this should be a build-and-audit job rather than a rewrite."
+4,,Epic,Attack and Secure game mode,Medium,Objectives,,,v0.5.0 Attack and Secure,Attack and Secure game mode,"Turn the current capture-and-tickets loop into a proper Attack and Secure mode: timed attack phases, overtime, sequential sectors and sector spawns."
+5,,Epic,Downed body and revive polish,Medium,Health,,,,Downed body and revive polish,"Make downed bodies sit believably in the world and make reviving read clearly. Not scheduled yet."
+6,,Epic,Reusable unit prefab,Low,Characters,,,,Reusable unit prefab,"One prefab that carries everything a soldier needs, used by practice dummies now and AI later. Not scheduled yet."
+7,,Epic,Team workflow and tooling,High,Tooling,,,v0.2.0 Networking Stable,Team workflow and tooling,"Jira, GitHub and Unity setup so several people can work on the project without stepping on each other."
+8,1,Task,QA pass on the source-review fixes in Multiplayer Play Mode,Highest,Networking,qa,,v0.2.0 Networking Stable,,"The 18 fixes in commit c206542 compile but were never run in Unity. Test with a host and at least one client in Multiplayer Play Mode.
+
+* Go down mid-jump: the body falls to the ground
+* Aim, then go down: aim zoom cancels, for both hold-to-aim and toggle-aim
+* Throw a supply crate and hold G on it: it cannot be deconstructed
+* Run a match to 0 tickets: a 'Next round in N s' countdown shows, then everyone returns to deploy and tickets, objectives, fortifications and supplies reset
+* Switch teams twice: the server refuses a pick that puts one team more than 2 ahead, and the deploy screen shows the team you actually got
+* Try to spawn on an objective that is being captured: not allowed unless it is fully held and uncontested
+* Leave the session while downed: your team loses 1 ticket. A normal leave does not cost one
+* Shoot a spawn-protected player: no hit marker
+
+Log a Bug for every failure and link it here."
+9,1,Task,Check that movement-correction kicks never hit legitimate players,High,Networking,qa,server-authority,v0.2.0 Networking Stable,,"The server kicks a client after serverKickAfterIgnoredCorrections (default 4, about 3 seconds) out-of-bounds checks in a row.
+
+Test with Fish-Net's latency simulator at 150 ms and 2% packet loss:
+* Jumping off sandbags and trench walls
+* Climbing ladders
+* Standing on built floors
+* Being pushed by downed-body clipping
+
+If any of these kick a player, tune the threshold. For playtests it can be set to 0 to turn kicking off."
+10,1,Task,Validate client-side prediction feel at 100-200 ms,Medium,Networking,qa,,v0.2.0 Networking Stable,,"Prediction and reconciliation came in with commit 46b8468. With the latency simulator at 100, 150 and 200 ms, check for rubber-banding when running, jumping, sprinting and climbing ladders. Note any thresholds that need tuning."
+11,1,Bug,Melee does not damage practice dummies in online sessions,Medium,Weapons,,,v0.2.0 Networking Stable,,"Steps:
+* Host a game
+* Swing the shovel or axe at a practice dummy
+
+Actual: the dummy takes no damage. Melee against players works.
+Expected: dummies take melee damage, the same as offline."
+12,1,Bug,Dug terrain persists after a match restart,Medium,Terrain,,,v0.2.0 Networking Stable,,"TeamTicketManager.ServerRestartMatch resets tickets, objectives, fortifications and supplies, but not TerrainDigManager. Holes dug in the previous round stay.
+
+Expected: the terrain returns to its original heightmap on restart for every client, including players who join after the restart."
+13,1,Story,Decide whether barbed wire should damage downed players,Medium,Fortifications,design-decision,,v0.2.0 Networking Stable,,"Right now wire keeps damaging a downed player lying in it, which can finish them before a medic arrives.
+
+Decide the intended behaviour (no damage while downed, reduced damage, or keep as is), then implement it."
+14,1,Task,Verify New Terrain.asset after the networking-to-main merge,Medium,Terrain,qa,,v0.2.0 Networking Stable,,"Merge commit e83968e kept main's version of Assets/New Terrain.asset (from the 5 Aug 2026 squash) instead of the networking branch's version.
+
+Open the scene and confirm the map shape is the intended one, with no play-mode dig damage baked in. If it is wrong, restore the other version with:
+git checkout c206542 -- ""Assets/New Terrain.asset"""
+15,1,Task,Test helmet pop-off and the downed-body scale fix in multiplayer,Medium,Characters,qa,,v0.2.0 Networking Stable,,"These came in from main during the merge and have not been tested together with the newer networking code:
+* A headshot kill pops the victim's helmet off for everyone except the victim
+* Downed bodies no longer go short and wide
+* The suppression ear-ring fades out after death (faster after a headshot)
+
+Check each from both the host's and a client's view."
+16,7,Task,Connect the GitHub for Jira app to the repository,High,Tooling,,,v0.2.0 Networking Stable,,"Install 'GitHub for Jira' from the Atlassian Marketplace, connect the GitHub account, and select Wire-and-Rifles-WW1.
+
+Verify: push a branch named feature/WAR-16-test and check that it shows in this ticket's Development panel. See docs/project-management.md."
+17,7,Task,Create GitHub labels and milestones,High,Tooling,,,v0.2.0 Networking Stable,,"On GitHub: Actions > 'Sync labels and milestones' > Run workflow. It reads .github/labels.json and .github/milestones.json. It also runs automatically when those files change on main."
+18,7,Task,Protect main: require a pull request and passing CI,High,Tooling,,,v0.2.0 Networking Stable,,"GitHub Settings > Rules > Rulesets > New branch ruleset for main:
+* Require a pull request before merging, 1 approval
+* Require status checks: 'Tests (ubuntu-latest)' and 'Tests (windows-latest)'
+* Block force pushes and deletion"
+19,7,Task,Set up Unity Smart Merge on every developer machine,Medium,Tooling,,,v0.2.0 Networking Stable,,"The repo's .gitattributes sends scenes, prefabs and assets to a merge driver named unityyamlmerge, but each machine has to configure it. Follow the Git setup section in CONTRIBUTING.md."
+20,7,Task,Retire stale branches,Low,Tooling,,,v0.2.0 Networking Stable,,"* networking: merged into main, and it lacks main's helmet pop-off work, so nobody should build on it
+* add-tests-and-ci: merged
+
+Delete both on GitHub once nobody needs them. Local backup branches can go too."
+21,2,Task,Windows build pipeline for playtest builds,High,Tooling,,,v0.3.0 Playtest 1,,"* A build profile containing the game scene
+* Version number from the release tag (e.g. 0.3.0) in Player Settings
+* Zip named WireAndRifles-v0.3.0-win64.zip
+* Steps written down so anyone on the team can cut a build"
+22,2,Story,Player-facing host and join menu,High,UI,,,v0.3.0 Playtest 1,,"Replace the developer ConnectionHud with a menu players can use:
+* Host (with port)
+* Join (IP and port)
+* Player name
+* Quit
+* A readable error when a connection fails"
+23,2,Task,Write a hosting guide (port forwarding and firewall),Medium,Networking,docs,,v0.3.0 Playtest 1,,"Tugboat needs UDP port 7770 reachable on the host. Write a short guide covering router port forwarding, the Windows Firewall prompt, and how to find your public IP."
+24,2,Story,"Version, FPS and ping overlay",Medium,UI,,,v0.3.0 Playtest 1,,"A toggleable overlay (e.g. F3) showing the build version, FPS and round-trip time, so playtest reports and screenshots carry that information."
+25,2,Task,Collect logs from playtesters,Medium,Tooling,,,v0.3.0 Playtest 1,,"Document where Player.log is written:
+%USERPROFILE%\AppData\LocalLow\DefaultCompany\Wire and Warfare WW1\Player.log
+
+Ask testers to attach it to the GitHub bug form. Consider setting a real company name in Player Settings first, since it changes this path."
+26,2,Task,Run Playtest 1 and triage the feedback,High,Tooling,playtest,,v0.3.0 Playtest 1,,"8-12 players, 2 sessions. Testers fill in the GitHub 'Playtest feedback' form. Triage every submission into Jira within 48 hours (see docs/project-management.md)."
+27,3,Story,Server-side colliders for ladders and built floors,Highest,Fortifications,server-authority,,v0.4.0 Dedicated Server,,"Built structures only exist on machines that run a game client. A dedicated server would see players on ladders and built floors as flying, and the movement-correction kick would remove them.
+
+Spawn the collision for built structures on the server as well, in a form that works headless."
+28,3,Story,Dedicated server build target,High,Networking,,,v0.4.0 Dedicated Server,,"* Unity Dedicated Server build profile
+* Starts the server on launch, with command-line options for port and max players
+* No camera, audio or UI work on the server"
+29,3,Task,Audit client-only code that runs on the server,High,Networking,server-authority,,v0.4.0 Dedicated Server,,"Find code that assumes a local player, camera or renderer exists. Known starting points:
+* HealthComponent.cs line 492 and HelmetPopOff.cs line 193 call FindObjectsByType<PlayerController>()
+* Camera.main uses
+* UI and audio calls inside server code paths"
+30,3,Task,32-player load test and server profiling,High,Networking,,,v0.4.0 Dedicated Server,,"Measure server tick time, bandwidth per client, and RPC/SyncVar rates at 16 and 32 players. Agree target numbers before the test."
+31,3,Story,Headless bot clients for load testing,Medium,Networking,,,v0.4.0 Dedicated Server,,"Clients that connect, spawn, move and shoot without a human, so a 32-player test does not need 32 people."
+32,3,Task,Spike: Fish-Net Pro lag compensation for hit registration,Low,Weapons,spike,,v0.4.0 Dedicated Server,,"Hits are currently a client raycast plus server validation, which a modified client could abuse. Evaluate Fish-Net Pro's collider rollback. The hit path in BoltActionRifle.ServerReportFire was written so rollback can be swapped in. Output: cost, effort estimate, recommendation."
+33,4,Story,Attack phase timer,High,Objectives,,,v0.5.0 Attack and Secure,,"Attackers have a set time to capture the current sector. Server-owned timer, replicated to clients."
+34,4,Story,Overtime while attackers contest at time-out,Medium,Objectives,,,v0.5.0 Attack and Secure,,"If attackers are contesting an objective when the timer runs out, the round continues until the point is captured or cleared."
+35,4,Story,Sequential objective sectors,High,Objectives,,,v0.5.0 Attack and Secure,,"Capturing every objective in a sector unlocks the next sector. Captured points lock. Defenders fall back."
+36,4,Story,Sector-aware spawn points,Medium,Objectives,,,v0.5.0 Attack and Secure,,"Spawn locations move with the front: attackers spawn behind the active sector and defenders inside or behind it."
+37,4,Story,"Attack and Secure HUD: phase timer, sector progress, role",Medium,UI,,,v0.5.0 Attack and Secure,,"Show the attack timer, which sector is active, and whether the local player is attacking or defending."
+38,4,Story,End-of-round scoreboard,Medium,UI,,,v0.5.0 Attack and Secure,,"Per-player kills, deaths, revives and captures, shown at round end and while holding Tab."
+39,5,Task,"Tune downed clipping, wall push and ground snap",Medium,Health,,,,,"Downed bodies sometimes float, and heads or limbs clip into walls. Tune the horizontal push and the ground snap after it. Test against walls, trench edges and slopes."
+40,5,Story,Revive UI polish,Low,UI,,,,,"Improve readability of the revive prompt and the downed world marker at distance and in busy fights."
+41,6,Story,Reusable animated unit prefab,Medium,Characters,,,,,"One prefab with PlayerTeam, HealthComponent, the 11 bone-attached hitboxes (head 2.0, torso 1.0, limbs about 0.75-0.8), DownedMarkerAnchor and DownedWorldMarker. Use it for practice dummies and future AI."
