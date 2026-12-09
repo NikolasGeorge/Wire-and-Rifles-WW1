@@ -48,6 +48,11 @@ public class PlayerController : NetworkBehaviour
     [Tooltip("Height above the last ground contact a player may rise (beyond the jump height) before it counts as flying.")]
     public float serverAscentSlack = 1.25f;
 
+    [Tooltip("Failed movement checks in a row (each 0.75 s apart, each answered with a correction) before the server kicks " +
+        "the client. A legit client obeys the first correction and passes the next check; a modified client that keeps " +
+        "its illegal position never does. 0 disables kicking.")]
+    public int serverKickAfterIgnoredCorrections = 4;
+
     private CharacterController characterController;
     private Vector3 verticalVelocity;
     private float environmentSlowMultiplier = 1f;
@@ -386,6 +391,35 @@ public class PlayerController : NetworkBehaviour
             castDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
     }
 
+    // Called every frame by PlayerNetworkHealth while this owner is downed or
+    // dead. The controller itself is disabled then (no input, no look), but
+    // gravity lives in HandleMovement, so without this a player downed
+    // mid-jump or on a ladder would hang in the air until revived.
+    public void ApplyIncapacitatedGravity(float deltaTime)
+    {
+        if (characterController == null || !characterController.enabled)
+        {
+            return;
+        }
+
+        // Going down kills any upward momentum from a jump or ladder climb.
+        if (verticalVelocity.y > 0f)
+        {
+            verticalVelocity.y = 0f;
+        }
+
+        if (characterController.isGrounded && verticalVelocity.y < 0f)
+        {
+            verticalVelocity.y = -2f;
+        }
+        else
+        {
+            verticalVelocity.y += gravity * deltaTime;
+        }
+
+        characterController.Move(new Vector3(0f, verticalVelocity.y * deltaTime, 0f));
+    }
+
     public void SetWeaponMoveSpeedMultiplier(float multiplier)
     {
         weaponMoveSpeedMultiplier = Mathf.Max(0f, multiplier);
@@ -483,6 +517,7 @@ public class PlayerController : NetworkBehaviour
     private float serverMoveBudget;
     private float serverGroundedY;
     private float serverCorrectionGraceUntil;
+    private int serverIgnoredCorrections;
     private PlayerNetworkHealth serverHealth;
 
     private float ServerMaxSpeed => sprintSpeed * ServerFastestBoost * serverSpeedTolerance;
@@ -494,6 +529,7 @@ public class PlayerController : NetworkBehaviour
         serverLastValidPosition = transform.position;
         serverGroundedY = transform.position.y;
         serverMoveBudget = ServerMaxBudget;
+        serverIgnoredCorrections = 0;
     }
 
     private void ServerValidateMovement(float deltaTime)
@@ -544,6 +580,23 @@ public class PlayerController : NetworkBehaviour
             serverMoveBudget = ServerMaxBudget;
             serverGroundedY = serverLastValidPosition.y;
 
+            // The NetworkTransform is client-authoritative, so the correction
+            // below is a request: a legit client teleports back within the
+            // grace window and the next check passes. A client that is still
+            // out of bounds after several windows in a row is ignoring it, and
+            // its position (which captures, hits, wire and crates all read)
+            // cannot be trusted.
+            serverIgnoredCorrections++;
+
+            if (serverKickAfterIgnoredCorrections > 0 && serverIgnoredCorrections >= serverKickAfterIgnoredCorrections
+                && Owner != null && Owner.IsActive)
+            {
+                Owner.Kick(FishNet.Managing.Server.KickReason.ExploitAttempt, FishNet.Managing.Logging.LoggingType.Common,
+                    "[Movement Server] Kicked " + gameObject.name + " for ignoring " + serverIgnoredCorrections
+                    + " position corrections in a row.");
+                return;
+            }
+
             if (Owner != null && Owner.IsActive)
             {
                 TargetCorrectPosition(Owner, serverLastValidPosition);
@@ -552,6 +605,7 @@ public class PlayerController : NetworkBehaviour
             return;
         }
 
+        serverIgnoredCorrections = 0;
         serverMoveBudget -= horizontal;
         serverLastValidPosition = position;
     }

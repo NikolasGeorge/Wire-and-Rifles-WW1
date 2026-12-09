@@ -58,12 +58,34 @@ public class ObjectiveCaptureZone : NetworkBehaviour
         zoneCollider.isTrigger = true;
     }
 
+    // Owner at scene load, restored when the server starts a new round.
+    private Team initialControllingTeam;
+
     private void Awake()
     {
         Collider zoneCollider = GetComponent<Collider>();
         zoneCollider.isTrigger = true;
 
+        initialControllingTeam = controllingTeam;
         SetControlPercentFromTeam(controllingTeam);
+    }
+
+    // Spawning here needs the point fully held and nobody fighting over it.
+    // Uses only replicated values, so the deploy screen and the server agree.
+    public bool IsSpawnableFor(Team team)
+    {
+        return team != Team.Neutral
+            && controllingTeam == team
+            && !IsContested
+            && Mathf.Abs(controlPercent) >= 99f;
+    }
+
+    public void ServerResetForNewMatch()
+    {
+        controllingTeam = initialControllingTeam;
+        SetControlPercentFromTeam(controllingTeam);
+        IsContested = false;
+        wasContested = false;
     }
 
     private void Update()
@@ -76,7 +98,11 @@ public class ObjectiveCaptureZone : NetworkBehaviour
             return;
         }
 
-        SimulateCapture();
+        // Points freeze once the match is decided; the next round resets them.
+        if (!TeamTicketManager.IsMatchOver)
+        {
+            SimulateCapture();
+        }
 
         if (IsServerInitialized)
         {

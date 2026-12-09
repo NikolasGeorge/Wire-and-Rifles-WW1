@@ -1037,7 +1037,7 @@ public class BoltActionRifle : NetworkBehaviour
         return damageLong >= 0f ? damageLong : damageMid;
     }
 
-    private bool IsFriendlyFireBlocked(PlayerTeam targetTeam)
+    public bool IsFriendlyFireBlocked(PlayerTeam targetTeam)
     {
         if (allowFriendlyFire)
         {
@@ -1377,12 +1377,6 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        // Attacking forfeits spawn protection.
-        if (lifeHealth != null)
-        {
-            lifeHealth.ServerCancelSpawnProtection();
-        }
-
         if (serverIsReloading || serverCurrentAmmo <= 0)
         {
             Debug.Log("[Rifle Server] Shot rejected: reloading or out of ammo (" + serverCurrentAmmo + ").");
@@ -1412,6 +1406,13 @@ public class BoltActionRifle : NetworkBehaviour
         {
             Debug.Log("[Rifle Server] Shot rejected: hit beyond weapon range.");
             return;
+        }
+
+        // Attacking forfeits spawn protection — but only a shot that was
+        // actually fired, not one the checks above threw out.
+        if (lifeHealth != null)
+        {
+            lifeHealth.ServerCancelSpawnProtection();
         }
 
         serverCurrentAmmo--;
@@ -1533,7 +1534,9 @@ public class BoltActionRifle : NetworkBehaviour
 
         if (playerHealth != null)
         {
-            if (playerHealth.IsDead)
+            // Dead or spawn-protected: the round does nothing, so the shooter
+            // must not see a hit marker for it either.
+            if (!playerHealth.ServerCanTakeDamage)
             {
                 yield break;
             }

@@ -234,6 +234,10 @@ public class FortificationManager : NetworkBehaviour
         // Progress is never allowed to drop below this.
         public float buildCheckpoint;
 
+        // A thrown crate still in the air: it dispenses, but clients only get
+        // its visual when it lands, so late joiners must not be sent it yet.
+        public bool inFlight;
+
         public bool Complete => progress >= 1f;
     }
 
@@ -283,17 +287,45 @@ public class FortificationManager : NetworkBehaviour
         return null;
     }
 
-    private static PlayerNetworkSetup FindPlayerByClientId(int clientId)
+    // Dictionary lookup through the connection rather than a scene-wide
+    // search: this runs for every active builder every frame.
+    private PlayerNetworkSetup FindPlayerByClientId(int clientId)
     {
-        foreach (PlayerNetworkSetup player in FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None))
+        if (ServerManager == null
+            || !ServerManager.Clients.TryGetValue(clientId, out NetworkConnection connection)
+            || connection == null || connection.FirstObject == null)
         {
-            if (player.Owner != null && player.Owner.ClientId == clientId)
-            {
-                return player;
-            }
+            return null;
         }
 
-        return null;
+        return connection.FirstObject.GetComponent<PlayerNetworkSetup>();
+    }
+
+    // A new round on the same server: every structure (and any crate,
+    // grenade, fire or flare still running) goes, and supplies restart.
+    public void ServerResetForNewMatch()
+    {
+        if (!IsServerInitialized)
+        {
+            return;
+        }
+
+        StopAllCoroutines();
+
+        foreach (StructureRecord record in serverStructures)
+        {
+            ObserversRemoveStructure(record.id);
+        }
+
+        serverStructures.Clear();
+        serverActiveBuilders.Clear();
+        wireLastPositions.Clear();
+        playersInWirePreviousTick.Clear();
+        playersInWireCurrentTick.Clear();
+
+        supplyTimer = 0f;
+        syncAlliedSupplies.Value = startingSupplies;
+        syncCentralSupplies.Value = startingSupplies;
     }
 
     // ---- Placement ----
@@ -785,7 +817,8 @@ public class FortificationManager : NetworkBehaviour
             yaw = 0f,
             progress = 1f,
             health = GetMaxHealth(type),
-            placerClientId = placerClientId
+            placerClientId = placerClientId,
+            inFlight = true
         };
 
         serverStructures.Add(record);
@@ -813,6 +846,7 @@ public class FortificationManager : NetworkBehaviour
         }
 
         record.position = landingPosition;
+        record.inFlight = false;
         record.terrainOffset = HeightAboveTerrain(landingPosition, 0f);
         ObserversSpawnStructure(record.id, record.type, record.team, landingPosition, 0f, record.placerClientId,
             record.terrainOffset);
@@ -820,7 +854,9 @@ public class FortificationManager : NetworkBehaviour
     }
 
     // Engineer teardown: full supply refund for blueprints, half for
-    // completed structures.
+    // completed structures. Thrown crates are excluded: they cost nothing to
+    // throw (so tearing one down minted free supplies) and belong to whoever
+    // threw them (so an engineer could delete a teammate's ammo or med crate).
     [ServerRpc(RequireOwnership = false)]
     public void RequestDeconstruct(int structureId, NetworkConnection sender = null)
     {
@@ -832,7 +868,14 @@ public class FortificationManager : NetworkBehaviour
         StructureRecord record = FindRecord(structureId);
         PlayerNetworkSetup setup = sender.FirstObject.GetComponent<PlayerNetworkSetup>();
 
-        if (record == null || setup == null)
+        if (record == null || setup == null || IsDeployableCrate(record.type))
+        {
+            return;
+        }
+
+        PlayerNetworkHealth health = sender.FirstObject.GetComponent<PlayerNetworkHealth>();
+
+        if (health != null && health.State != PlayerLifeState.Alive)
         {
             return;
         }
@@ -1219,6 +1262,13 @@ public class FortificationManager : NetworkBehaviour
 
         foreach (StructureRecord record in serverStructures)
         {
+            // Sent when it lands, through the same observers call everyone
+            // else gets; sending it now would freeze it mid-air on this client.
+            if (record.inFlight)
+            {
+                continue;
+            }
+
             TargetSpawnStructure(connection, record.id, record.type, record.team, record.position, record.yaw,
                 record.placerClientId, record.progress, record.health, record.terrainOffset);
         }

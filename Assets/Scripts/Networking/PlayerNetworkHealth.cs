@@ -174,6 +174,31 @@ public class PlayerNetworkHealth : NetworkBehaviour
         {
             ownerSpawnTime = Time.time;
         }
+
+        // Bodies that went down before this player existed only ignored the
+        // controllers present at that moment; extend that to this one.
+        foreach (PlayerNetworkHealth other in FindObjectsByType<PlayerNetworkHealth>(FindObjectsSortMode.None))
+        {
+            if (other != this && other.State != PlayerLifeState.Alive)
+            {
+                other.SetBodyCollisionIgnored(true);
+            }
+        }
+    }
+
+    // Leaving the game while downed would otherwise dodge the ticket the
+    // bleedout was about to cost. Only a real client disconnect counts: a
+    // server shutdown or a match restart despawns players too, and the Dead
+    // state has already paid its ticket.
+    public override void OnStopServer()
+    {
+        base.OnStopServer();
+
+        if (syncState.Value == PlayerLifeState.Downed && Owner != null && Owner.Disconnecting
+            && TeamTicketManager.Instance != null && playerTeam != null)
+        {
+            TeamTicketManager.Instance.ConsumeTickets(playerTeam.team, 1, gameObject.name + " left while downed");
+        }
     }
 
     private void OnHealthSynced(float previous, float next, bool asServer)
@@ -319,6 +344,13 @@ public class PlayerNetworkHealth : NetworkBehaviour
         GUI.color = Color.white;
     }
 
+    // Server-side: true when a hit landing now would actually do damage.
+    // Attackers check this first so a spawn-protected or already-dead target
+    // never produces a zero-damage hit marker.
+    public bool ServerCanTakeDamage => IsServerInitialized
+        && syncState.Value != PlayerLifeState.Dead
+        && Time.time >= serverSpawnProtectedUntil;
+
     // Called by the rifle when the owner fires: shooting ends protection.
     public void ServerCancelSpawnProtection()
     {
@@ -404,9 +436,10 @@ public class PlayerNetworkHealth : NetworkBehaviour
                     float burnTick = burnDamageAccumulator;
                     burnDamageAccumulator = 0f;
 
+                    bool landed = ServerCanTakeDamage;
                     bool killed = ServerTakeDamage(burnTick);
 
-                    if (serverBurnSource != null)
+                    if (landed && serverBurnSource != null)
                     {
                         serverBurnSource.ServerReportHit(burnTick, killed, false);
                     }
@@ -425,6 +458,13 @@ public class PlayerNetworkHealth : NetworkBehaviour
         if (IsOwner)
         {
             OwnerUpdate();
+
+            // The controller is disabled while incapacitated; keep the body
+            // falling so a player downed mid-air reaches the ground.
+            if (syncState.Value != PlayerLifeState.Alive && playerController != null)
+            {
+                playerController.ApplyIncapacitatedGravity(Time.deltaTime);
+            }
 
             if (damageFlashStrength > 0f)
             {
@@ -925,6 +965,14 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
         if (rifle != null)
         {
+            // A disabled rifle stops running its aim update, so ADS zoom and
+            // a latched toggle-ADS would otherwise survive the whole downed
+            // state and carry into the revive.
+            if (downed)
+            {
+                rifle.ForceStopAiming();
+            }
+
             rifle.enabled = !downed;
         }
 

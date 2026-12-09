@@ -31,6 +31,11 @@ public class TeamTicketManager : NetworkBehaviour
     public float bleedInterval = 10f;
     public ObjectiveCaptureZone[] objectives;
 
+    [Header("Match Restart")]
+    [Tooltip("Seconds the victory screen stays up before the server starts a fresh round: players go back to the deploy " +
+        "screen, tickets, objectives and fortifications reset. 0 keeps the old behavior (re-host to play again).")]
+    public float restartDelay = 15f;
+
     [Header("Debug")]
     public bool showDebugLogs = true;
 
@@ -44,7 +49,13 @@ public class TeamTicketManager : NetworkBehaviour
     private readonly SyncVar<MatchState> syncMatchState = new SyncVar<MatchState>();
     private MatchState matchState = MatchState.InProgress;
 
+    // Whole seconds until the next round, for the victory banner. 0 when no
+    // restart is pending.
+    private readonly SyncVar<int> syncRestartSeconds = new SyncVar<int>();
+    private float serverRestartTimer;
+
     public MatchState CurrentMatchState => matchState;
+    public int RestartSecondsRemaining => syncRestartSeconds.Value;
 
     private GUIStyle resultStyle;
     private GUIStyle resultSubStyle;
@@ -100,16 +111,62 @@ public class TeamTicketManager : NetworkBehaviour
     {
         base.OnStartServer();
 
+        ServerResetMatchState();
+    }
+
+    private void ServerResetMatchState()
+    {
         alliedPowersTickets = startingTickets;
         centralPowersTickets = startingTickets;
         matchState = MatchState.InProgress;
         bleedTimer = 0f;
+        serverRestartTimer = 0f;
 
         syncAlliedTickets.Value = alliedPowersTickets;
         syncCentralTickets.Value = centralPowersTickets;
         syncMatchState.Value = matchState;
+        syncRestartSeconds.Value = 0;
 
         OnTicketsChanged?.Invoke();
+    }
+
+    private void ServerTickRestartCountdown()
+    {
+        serverRestartTimer -= Time.deltaTime;
+        syncRestartSeconds.Value = Mathf.Max(1, Mathf.CeilToInt(serverRestartTimer));
+
+        if (serverRestartTimer <= 0f)
+        {
+            ServerRestartMatch();
+        }
+    }
+
+    // A fresh round on the same server: everyone drops back to the deploy
+    // screen (the same despawn a death uses), and every piece of match state
+    // returns to its starting value. Terrain dug during the round stays.
+    private void ServerRestartMatch()
+    {
+        foreach (PlayerNetworkHealth player in FindObjectsByType<PlayerNetworkHealth>(FindObjectsSortMode.None))
+        {
+            if (player.IsSpawned)
+            {
+                player.Despawn();
+            }
+        }
+
+        foreach (ObjectiveCaptureZone zone in FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            zone.ServerResetForNewMatch();
+        }
+
+        if (FortificationManager.Instance != null)
+        {
+            FortificationManager.Instance.ServerResetForNewMatch();
+        }
+
+        ServerResetMatchState();
+
+        Debug.Log("New round started.");
     }
 
     private void OnMatchStateSynced(MatchState previous, MatchState next, bool asServer)
@@ -157,6 +214,12 @@ public class TeamTicketManager : NetworkBehaviour
         {
             objectivesRefreshTimer = 0f;
             RefreshObjectivesList();
+        }
+
+        if (IsServerInitialized && matchState != MatchState.InProgress && restartDelay > 0f)
+        {
+            ServerTickRestartCountdown();
+            return;
         }
 
         if (!enableObjectiveTicketBleed || matchState != MatchState.InProgress)
@@ -290,6 +353,12 @@ public class TeamTicketManager : NetworkBehaviour
         if (IsServerInitialized)
         {
             syncMatchState.Value = result;
+
+            if (restartDelay > 0f)
+            {
+                serverRestartTimer = restartDelay;
+                syncRestartSeconds.Value = Mathf.CeilToInt(restartDelay);
+            }
         }
 
         Debug.Log("Match over: " + (result == MatchState.AlliedWin ? "Allied Powers" : "Central Powers") + " win.");
@@ -331,6 +400,14 @@ public class TeamTicketManager : NetworkBehaviour
             (alliedWon ? "ALLIED POWERS" : "CENTRAL POWERS") + " VICTORY", resultStyle);
         GUI.Label(new Rect(0f, height * 0.3f + 60f, width, 30f),
             (alliedWon ? "Central Powers" : "Allied Powers") + " ran out of tickets", resultSubStyle);
+
+        int restartSeconds = RestartSecondsRemaining;
+
+        if (restartSeconds > 0)
+        {
+            GUI.Label(new Rect(0f, height * 0.3f + 92f, width, 30f),
+                "Next round in " + restartSeconds + "s", resultSubStyle);
+        }
     }
 
     public int GetTickets(Team team)

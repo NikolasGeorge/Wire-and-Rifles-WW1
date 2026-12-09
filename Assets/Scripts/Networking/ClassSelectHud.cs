@@ -34,6 +34,7 @@ public class ClassSelectHud : MonoBehaviour
     private int selectedSpawnIndex = -1;
     private Team selectedTeam = Team.Neutral;
     private bool teamConfirmed;
+    private Team appliedKnownTeam = Team.Neutral;
 
     private Camera fallbackCamera;
     private bool cameraFramed;
@@ -216,6 +217,16 @@ public class ClassSelectHud : MonoBehaviour
         GuiScale.Begin();
         EnsureLoadout();
 
+        // The server has the final say on team (balancing can refuse a pick),
+        // so once a spawn reports the team actually assigned, show that one.
+        if (LastKnownTeam != Team.Neutral && LastKnownTeam != appliedKnownTeam)
+        {
+            appliedKnownTeam = LastKnownTeam;
+            selectedTeam = LastKnownTeam;
+            teamConfirmed = true;
+            selectedSpawnIndex = -1;
+        }
+
         if (!teamConfirmed && selectedTeam == Team.Neutral && LastKnownTeam != Team.Neutral)
         {
             selectedTeam = LastKnownTeam;
@@ -337,7 +348,11 @@ public class ClassSelectHud : MonoBehaviour
         {
             bool owned = zones[i].controllingTeam == selectedTeam;
 
-            if (selectedSpawnIndex == i && !owned)
+            // Same rule the server applies: a friendly point that is
+            // contested or not fully held cannot be spawned on.
+            bool spawnable = zones[i].IsSpawnableFor(selectedTeam);
+
+            if (selectedSpawnIndex == i && !spawnable)
             {
                 selectedSpawnIndex = -1;
             }
@@ -348,13 +363,17 @@ public class ClassSelectHud : MonoBehaviour
             {
                 markerColor = new Color(0.55f, 0.55f, 0.55f);
             }
+            else if (owned)
+            {
+                markerColor = spawnable ? new Color(0.25f, 0.5f, 0.95f) : new Color(0.25f, 0.4f, 0.65f);
+            }
             else
             {
-                markerColor = owned ? new Color(0.25f, 0.5f, 0.95f) : new Color(0.85f, 0.25f, 0.2f);
+                markerColor = new Color(0.85f, 0.25f, 0.2f);
             }
 
             if (DrawMapMarker(zones[i].transform.position, zones[i].objectiveLetter, markerColor,
-                selectedSpawnIndex == i, owned))
+                selectedSpawnIndex == i, spawnable))
             {
                 selectedSpawnIndex = i;
             }

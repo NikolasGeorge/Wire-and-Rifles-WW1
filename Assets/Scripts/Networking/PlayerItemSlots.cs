@@ -71,6 +71,7 @@ public class PlayerItemSlots : MonoBehaviour
             // not have a live weapon. Reviving re-enables it.
             if (rifle != null && rifle.enabled)
             {
+                rifle.ForceStopAiming();
                 rifle.enabled = false;
             }
 
