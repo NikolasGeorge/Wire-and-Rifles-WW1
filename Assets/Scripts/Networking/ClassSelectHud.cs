@@ -44,6 +44,11 @@ public class ClassSelectHud : MonoBehaviour
     // 3 equipment slot 1, 4 equipment slot 2.
     private int openDropdown;
 
+    // DEPLOY pressed during the pre-round countdown: this client spawns
+    // itself, with whatever is selected at that moment, when the round goes
+    // live.
+    private bool deployWhenRoundStarts;
+
     private bool ShouldShow()
     {
         if (!InstanceFinder.IsClientStarted)
@@ -65,6 +70,12 @@ public class ClassSelectHud : MonoBehaviour
         {
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
+
+            TickReadyDeploy();
+        }
+        else
+        {
+            deployWhenRoundStarts = false;
         }
 
         bool needFallbackCamera = !InstanceFinder.IsClientStarted
@@ -724,12 +735,71 @@ public class ClassSelectHud : MonoBehaviour
 
         Rect rect = new Rect(GuiScale.Width - 240f, GuiScale.Height - 218f, 210f, 54f);
 
-        if (GUI.Button(rect, "DEPLOY", deployStyle))
-        {
-            LoadoutData.Set(selectedClass, loadout);
+        RoundPhase phase = TeamTicketManager.Phase;
+        bool preRound = phase == RoundPhase.PreRound;
+        bool roundDecided = TeamTicketManager.IsMatchOver || RoundRules.IsRoundDecided(phase);
 
-            ClassSpawnManager.Instance.RequestSpawn(selectedTeam, selectedClass, loadout.weaponIndex,
-                loadout.grenade, loadout.equipment1, loadout.equipment2, selectedSpawnIndex);
+        string label = "DEPLOY";
+
+        if (roundDecided)
+        {
+            label = "ROUND OVER";
+        }
+        else if (preRound && deployWhenRoundStarts)
+        {
+            int seconds = TeamTicketManager.Instance != null ? TeamTicketManager.Instance.PhaseSecondsRemaining : 0;
+            label = "READY  (" + seconds + ")";
+        }
+
+        bool previousEnabled = GUI.enabled;
+        GUI.enabled = previousEnabled && !roundDecided;
+
+        if (GUI.Button(rect, label, deployStyle))
+        {
+            if (preRound)
+            {
+                // Toggle: a second click un-readies.
+                LoadoutData.Set(selectedClass, loadout);
+                deployWhenRoundStarts = !deployWhenRoundStarts;
+            }
+            else
+            {
+                SendDeploy();
+            }
+        }
+
+        GUI.enabled = previousEnabled;
+
+        if (preRound && !deployWhenRoundStarts && !roundDecided)
+        {
+            GUIStyle hintStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, alignment = TextAnchor.MiddleCenter };
+            hintStyle.normal.textColor = new Color(1f, 1f, 1f, 0.7f);
+            GUI.Label(new Rect(rect.x, rect.y - 22f, rect.width, 20f), "PRESS TO READY UP", hintStyle);
+        }
+    }
+
+    private void SendDeploy()
+    {
+        LoadoutData.Set(selectedClass, loadout);
+
+        ClassSpawnManager.Instance.RequestSpawn(selectedTeam, selectedClass, loadout.weaponIndex,
+            loadout.grenade, loadout.equipment1, loadout.equipment2, selectedSpawnIndex);
+    }
+
+    // Fires the readied deploy once the countdown ends. Leaving PreRound any
+    // other way (the round was decided, the host restarted) just un-readies.
+    private void TickReadyDeploy()
+    {
+        if (!deployWhenRoundStarts || TeamTicketManager.Phase == RoundPhase.PreRound)
+        {
+            return;
+        }
+
+        deployWhenRoundStarts = false;
+
+        if (TeamTicketManager.SpawnAllowed && teamConfirmed && ClassSpawnManager.Instance != null)
+        {
+            SendDeploy();
         }
     }
 
@@ -742,6 +812,7 @@ public class ClassSelectHud : MonoBehaviour
             teamConfirmed = false;
             selectedTeam = Team.Neutral;
             selectedSpawnIndex = -1;
+            deployWhenRoundStarts = false;
         }
     }
 }

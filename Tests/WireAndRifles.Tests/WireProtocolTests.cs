@@ -81,5 +81,44 @@ namespace WireAndRifles.Tests
                 Assert.That((int)Team.CentralPowers, Is.EqualTo(2));
             });
         }
+
+        [Test]
+        public void MatchStateValuesAreStable()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That((byte)MatchState.InProgress, Is.EqualTo(0));
+                Assert.That((byte)MatchState.AlliedWin, Is.EqualTo(1));
+                Assert.That((byte)MatchState.CentralWin, Is.EqualTo(2));
+                Assert.That((byte)MatchState.Draw, Is.EqualTo(3));
+            });
+        }
+
+        [Test]
+        public void RoundPhaseValuesAreStable()
+        {
+            // Live must stay 0: a client that has not received the first
+            // sync, and an offline game, both read the default value and
+            // must behave like a normal live round.
+            Assert.Multiple(() =>
+            {
+                Assert.That((byte)RoundPhase.Live, Is.EqualTo(0));
+                Assert.That((byte)RoundPhase.Warmup, Is.EqualTo(1));
+                Assert.That((byte)RoundPhase.PreRound, Is.EqualTo(2));
+                Assert.That((byte)RoundPhase.RoundOver, Is.EqualTo(3));
+                Assert.That((byte)RoundPhase.MatchOver, Is.EqualTo(4));
+            });
+        }
+
+        [Test]
+        public void RoundEndReasonValuesAreStable()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That((byte)RoundEndReason.None, Is.EqualTo(0));
+                Assert.That((byte)RoundEndReason.Tickets, Is.EqualTo(1));
+                Assert.That((byte)RoundEndReason.TimeLimit, Is.EqualTo(2));
+            });
+        }
     }
 }

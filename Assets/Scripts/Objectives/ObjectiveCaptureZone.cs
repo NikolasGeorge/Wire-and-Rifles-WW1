@@ -98,8 +98,9 @@ public class ObjectiveCaptureZone : NetworkBehaviour
             return;
         }
 
-        // Points freeze once the match is decided; the next round resets them.
-        if (!TeamTicketManager.IsMatchOver)
+        // Points freeze once the round is decided and on the pre-round deploy
+        // screen; the next round resets them.
+        if (TeamTicketManager.CaptureAllowed)
         {
             SimulateCapture();
         }

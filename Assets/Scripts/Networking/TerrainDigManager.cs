@@ -266,7 +266,34 @@ public class TerrainDigManager : NetworkBehaviour
         }
     }
 
+    // A new round: the ground goes back to how the map started, and late
+    // joiners stop replaying the previous round's digging.
+    public void ServerResetForNewMatch()
+    {
+        if (!IsServerInitialized)
+        {
+            return;
+        }
+
+        serverOps.Clear();
+        serverNextScoopTime.Clear();
+        ObserversResetTerrain();
+    }
+
     // ---- Client application ----
+
+    [ObserversRpc]
+    private void ObserversResetTerrain()
+    {
+        // Ops held for a terrain that was not ready yet belong to the old
+        // round; drop them so they are not replayed onto the fresh ground.
+        pendingOps.Clear();
+
+        if (terrainData != null && originalHeights != null)
+        {
+            terrainData.SetHeights(0, 0, originalHeights);
+        }
+    }
 
     [ObserversRpc]
     private void ObserversApplyDig(Vector3 point, bool fill, float radiusScale, float scoopMultiplier)

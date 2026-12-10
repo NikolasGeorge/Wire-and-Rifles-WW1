@@ -225,8 +225,10 @@ public class ClassSpawnManager : NetworkBehaviour
             return;
         }
 
-        // No reinforcements once a team has run out of tickets.
-        if (TeamTicketManager.IsMatchOver)
+        // Spawning follows the round: open in warmup and live play, closed
+        // during the pre-round countdown (ready players spawn themselves when
+        // it ends, so both teams go in together) and once the round is decided.
+        if (!TeamTicketManager.SpawnAllowed)
         {
             return;
         }
