@@ -175,8 +175,9 @@ public partial class TeamTicketManager
     }
 
     // Resets the battlefield and opens the deploy-screen countdown.
-    // newMatch: round 1 with the score cleared; otherwise the next round.
-    private void ServerStartPreRound(bool newMatch)
+    // newMatch: round 1 with the score cleared. replayRound: the same round
+    // number again with the score untouched. Otherwise the next round.
+    private void ServerStartPreRound(bool newMatch, bool replayRound = false)
     {
         ServerResetWorld();
 
@@ -186,7 +187,7 @@ public partial class TeamTicketManager
             alliedRoundWins = 0;
             centralRoundWins = 0;
         }
-        else
+        else if (!replayRound)
         {
             roundNumber++;
         }
@@ -235,6 +236,92 @@ public partial class TeamTicketManager
         }
 
         Debug.Log("Round " + roundNumber + " over: " + ResultName(result) + " (" + reason + ").");
+    }
+
+    // ---- Host controls ----
+    // Called directly by the host's connection panel (the host is the
+    // server, so no RPC). Each does nothing on a client.
+
+    // What the "move on" button does right now, or null when there is
+    // nothing to skip (a live round).
+    public string ServerAdvanceLabel
+    {
+        get
+        {
+            if (!IsServerInitialized)
+            {
+                return null;
+            }
+
+            switch (phase)
+            {
+                case RoundPhase.Warmup:
+                    return "Start match now";
+                case RoundPhase.PreRound:
+                    return "Skip countdown";
+                case RoundPhase.RoundOver:
+                    return "Next round now";
+                case RoundPhase.MatchOver:
+                    return "New match now";
+                default:
+                    return null;
+            }
+        }
+    }
+
+    public void ServerAdvanceNow()
+    {
+        if (!IsServerInitialized)
+        {
+            return;
+        }
+
+        Debug.Log("Host: " + ServerAdvanceLabel + ".");
+
+        switch (phase)
+        {
+            case RoundPhase.Warmup:
+                ServerStartPreRound(true);
+                break;
+            case RoundPhase.PreRound:
+                ServerGoLive();
+                break;
+            case RoundPhase.RoundOver:
+                ServerStartPreRound(false);
+                break;
+            case RoundPhase.MatchOver:
+                ServerStartPreRound(true);
+                break;
+        }
+    }
+
+    // Replay the current round from scratch, score unchanged. For when
+    // something breaks mid-round.
+    public bool ServerCanRestartRound => IsServerInitialized && (phase == RoundPhase.Live || phase == RoundPhase.PreRound);
+
+    public void ServerRestartRound()
+    {
+        if (!ServerCanRestartRound)
+        {
+            return;
+        }
+
+        Debug.Log("Host: restarted round " + roundNumber + ".");
+        ServerStartPreRound(false, true);
+    }
+
+    // Back to round 1 with the score cleared.
+    public bool ServerCanRestartMatch => IsServerInitialized && phase != RoundPhase.Warmup;
+
+    public void ServerRestartMatch()
+    {
+        if (!ServerCanRestartMatch)
+        {
+            return;
+        }
+
+        Debug.Log("Host: restarted the match.");
+        ServerStartPreRound(true);
     }
 
     // Everyone drops back to the deploy screen (the same despawn a death

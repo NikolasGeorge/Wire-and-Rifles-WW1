@@ -44,6 +44,14 @@ public static class GameSettings
     public static bool TapToBuild;   // tap Interact to latch build/repair, vs. hold
     public static bool ToggleAds;    // right-click toggles ADS, vs. hold
     public static bool ToggleSprint; // tap Sprint to latch, vs. hold
+    public static float MouseSensitivity = 1f; // multiplier on the player's base look speed
+
+    public const float MinSensitivity = 0.2f;
+    public const float MaxSensitivity = 3f;
+
+    // ---- Player ----
+    // Name shown to other players; typed on the connection panel.
+    public static string PlayerName = "";
 
     // ---- Keybinds ----
     private static readonly Dictionary<GameAction, Key> binds = new Dictionary<GameAction, Key>();
@@ -98,6 +106,8 @@ public static class GameSettings
         TapToBuild = PlayerPrefs.GetInt("gp_tapbuild", 0) == 1;
         ToggleAds = PlayerPrefs.GetInt("gp_toggleads", 0) == 1;
         ToggleSprint = PlayerPrefs.GetInt("gp_togglesprint", 0) == 1;
+        MouseSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat("gp_sensitivity", 1f), MinSensitivity, MaxSensitivity);
+        PlayerName = PlayerNameRules.Sanitize(PlayerPrefs.GetString("net_player_name", ""));
 
         binds.Clear();
 
@@ -106,6 +116,16 @@ public static class GameSettings
             int stored = PlayerPrefs.GetInt("kb_" + pair.Key, (int)pair.Value);
             binds[pair.Key] = (Key)stored;
         }
+    }
+
+    // Saved on its own: the connection panel changes it without touching
+    // (or re-applying) the rest of the settings.
+    public static void SetPlayerName(string name)
+    {
+        Load();
+        PlayerName = PlayerNameRules.Sanitize(name);
+        PlayerPrefs.SetString("net_player_name", PlayerName);
+        PlayerPrefs.Save();
     }
 
     public static void Save()
@@ -120,6 +140,7 @@ public static class GameSettings
         PlayerPrefs.SetInt("gp_tapbuild", TapToBuild ? 1 : 0);
         PlayerPrefs.SetInt("gp_toggleads", ToggleAds ? 1 : 0);
         PlayerPrefs.SetInt("gp_togglesprint", ToggleSprint ? 1 : 0);
+        PlayerPrefs.SetFloat("gp_sensitivity", MouseSensitivity);
 
         foreach (KeyValuePair<GameAction, Key> pair in binds)
         {

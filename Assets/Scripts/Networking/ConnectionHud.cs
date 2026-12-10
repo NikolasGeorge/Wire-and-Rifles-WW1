@@ -10,6 +10,10 @@ using UnityEngine.Networking;
 
 // Host / join panel, top-left.
 //
+// Name: required before Host or Join, remembered between launches, sent to
+// the host by JoinAuthenticator and shown over the player's head to
+// teammates.
+//
 // Join: type the host's address (81.2.3.4, 81.2.3.4:7771 or a host name).
 // It is remembered between launches; empty means this PC (localhost), which
 // is what Multiplayer Play Mode needs. Connecting shows progress, and a
@@ -20,12 +24,16 @@ using UnityEngine.Networking;
 // While the cursor is free (deploy screen, pause menu) it shows the address
 // friends should type. The public IP is fetched from api.ipify.org only when
 // the host presses SHOW or COPY, and stays hidden otherwise so it does not
-// end up in a stream or a screenshot.
+// end up in a stream or a screenshot. The host also gets round controls
+// there: start the match without waiting, skip a countdown, restart a round
+// or the whole match.
 public class ConnectionHud : MonoBehaviour
 {
     private const string AddressPrefKey = "net_join_address";
     private const string PublicIpUrl = "https://api.ipify.org";
     private const string AddressControlName = "JoinAddressField";
+
+    private string nameInput = "";
 
     private enum JoinStatus
     {
@@ -61,6 +69,9 @@ public class ConnectionHud : MonoBehaviour
     private void Awake()
     {
         joinAddress = PlayerPrefs.GetString(AddressPrefKey, "");
+
+        GameSettings.Load();
+        nameInput = GameSettings.PlayerName;
     }
 
     private void Update()
@@ -140,7 +151,12 @@ public class ConnectionHud : MonoBehaviour
         }
         else if (args.ConnectionState == LocalConnectionState.Stopped)
         {
-            if (joinStatus == JoinStatus.Connecting)
+            if (!string.IsNullOrEmpty(JoinAuthenticator.LastRejection))
+            {
+                joinStatus = JoinStatus.Failed;
+                statusMessage = JoinAuthenticator.LastRejection;
+            }
+            else if (joinStatus == JoinStatus.Connecting)
             {
                 joinStatus = JoinStatus.Failed;
                 statusMessage = "Couldn't reach " + joinTarget + ". Check the address, and that the host has " +
@@ -162,6 +178,7 @@ public class ConnectionHud : MonoBehaviour
 
     private void Host(NetworkManager networkManager)
     {
+        GameSettings.SetPlayerName(nameInput);
         joinStatus = JoinStatus.Idle;
         statusMessage = "";
         connectedTo = "";
@@ -176,6 +193,8 @@ public class ConnectionHud : MonoBehaviour
 
     private void Join(NetworkManager networkManager)
     {
+        GameSettings.SetPlayerName(nameInput);
+
         string input = string.IsNullOrWhiteSpace(joinAddress) ? "localhost" : joinAddress;
 
         if (!JoinAddress.TryParse(input, defaultPort, out string host, out ushort port))
@@ -330,6 +349,7 @@ public class ConnectionHud : MonoBehaviour
             if (GUILayout.Button("Disconnect", GUILayout.Height(35f), GUILayout.Width(160f)))
             {
                 Disconnect(networkManager);
+                GUIUtility.ExitGUI();
             }
 
             // Details only while the cursor is free, never over gameplay.
@@ -367,10 +387,31 @@ public class ConnectionHud : MonoBehaviour
     {
         GUILayout.BeginVertical(GUI.skin.box);
 
+        // Read before the text field so the hint below cannot appear or
+        // vanish halfway through a frame (IMGUI needs the same controls in
+        // every event of a frame).
+        bool hasName = PlayerNameRules.Sanitize(nameInput).Length > 0;
+
+        GUILayout.Label("Your name", infoStyle);
+        nameInput = GUILayout.TextField(nameInput, PlayerNameRules.MaxLength, GUILayout.Height(26f));
+
+        if (!hasName)
+        {
+            GUILayout.Label("Type a name to play.", statusStyle);
+        }
+
+        GUILayout.Space(6f);
+
+        bool previousEnabled = GUI.enabled;
+        GUI.enabled = previousEnabled && hasName;
+
         if (GUILayout.Button("Host", GUILayout.Height(35f)))
         {
             Host(networkManager);
+            GUIUtility.ExitGUI();
         }
+
+        GUI.enabled = previousEnabled;
 
         GUILayout.Space(8f);
         GUILayout.Label("Host's address (empty = this PC)", infoStyle);
@@ -392,7 +433,9 @@ public class ConnectionHud : MonoBehaviour
 
         GUILayout.EndHorizontal();
 
-        if (GUILayout.Button("Join", GUILayout.Height(35f)) || enterPressed)
+        GUI.enabled = previousEnabled && hasName;
+
+        if (GUILayout.Button("Join", GUILayout.Height(35f)) || (enterPressed && hasName))
         {
             if (enterPressed)
             {
@@ -400,7 +443,10 @@ public class ConnectionHud : MonoBehaviour
             }
 
             Join(networkManager);
+            GUIUtility.ExitGUI();
         }
+
+        GUI.enabled = previousEnabled;
 
         if (joinStatus == JoinStatus.Failed && statusMessage.Length > 0)
         {
@@ -420,6 +466,7 @@ public class ConnectionHud : MonoBehaviour
             joinStatus = JoinStatus.Idle;
             userDisconnected = true;
             networkManager.ClientManager.StopConnection();
+            GUIUtility.ExitGUI();
         }
 
         GUILayout.EndVertical();
@@ -471,6 +518,52 @@ public class ConnectionHud : MonoBehaviour
         GUILayout.Label("Friends need UDP " + defaultPort + " forwarded on your router to this PC, and the game " +
             "allowed through Windows Firewall.", infoStyle);
 
+        DrawRoundControls();
+
         GUILayout.EndVertical();
+    }
+
+    // Host-only shortcuts for the round flow (see TeamTicketManager.Rounds).
+    private void DrawRoundControls()
+    {
+        TeamTicketManager rounds = TeamTicketManager.Instance;
+
+        if (rounds == null)
+        {
+            return;
+        }
+
+        string advance = rounds.ServerAdvanceLabel;
+
+        if (advance == null && !rounds.ServerCanRestartRound && !rounds.ServerCanRestartMatch)
+        {
+            return;
+        }
+
+        GUILayout.Space(6f);
+        GUILayout.Label("ROUND CONTROLS", infoStyle);
+        GUILayout.BeginHorizontal();
+
+        // Each action changes which buttons exist, so stop drawing this
+        // frame right after it.
+        if (advance != null && GUILayout.Button(advance, GUILayout.Height(28f)))
+        {
+            rounds.ServerAdvanceNow();
+            GUIUtility.ExitGUI();
+        }
+
+        if (rounds.ServerCanRestartRound && GUILayout.Button("Restart round", GUILayout.Height(28f)))
+        {
+            rounds.ServerRestartRound();
+            GUIUtility.ExitGUI();
+        }
+
+        if (rounds.ServerCanRestartMatch && GUILayout.Button("Restart match", GUILayout.Height(28f)))
+        {
+            rounds.ServerRestartMatch();
+            GUIUtility.ExitGUI();
+        }
+
+        GUILayout.EndHorizontal();
     }
 }

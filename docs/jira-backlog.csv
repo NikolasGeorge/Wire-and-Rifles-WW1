@@ -82,9 +82,9 @@ Delete both on GitHub once nobody needs them. Local backup branches can go too."
 23,2,Task,Write a hosting guide (port forwarding and firewall),Medium,Networking,docs,,v0.3.0 Playtest 1,,"Tugboat needs UDP port 7770 reachable on the host. Write a short guide covering router port forwarding, the Windows Firewall prompt, and how to find your public IP."
 24,2,Story,"Version, FPS and ping overlay",Medium,UI,,,v0.3.0 Playtest 1,,"A toggleable overlay (e.g. F3) showing the build version, FPS and round-trip time, so playtest reports and screenshots carry that information."
 25,2,Task,Collect logs from playtesters,Medium,Tooling,,,v0.3.0 Playtest 1,,"Document where Player.log is written:
-%USERPROFILE%\AppData\LocalLow\DefaultCompany\Wire and Warfare WW1\Player.log
+%USERPROFILE%\AppData\LocalLow\Wire and Rifles\Wire and Warfare WW1\Player.log
 
-Ask testers to attach it to the GitHub bug form. Consider setting a real company name in Player Settings first, since it changes this path."
+Ask testers to attach it to the GitHub bug form. (Company Name in Player Settings is part of this path; it is set to Wire and Rifles, so do not change it casually.)"
 26,2,Task,Run Playtest 1 and triage the feedback,High,Tooling,playtest,,v0.3.0 Playtest 1,,"8-12 players, 2 sessions. Testers fill in the GitHub 'Playtest feedback' form. Triage every submission into Jira within 48 hours (see docs/project-management.md)."
 27,3,Story,Server-side colliders for ladders and built floors,Highest,Fortifications,server-authority,,v0.4.0 Dedicated Server,,"Built structures only exist on machines that run a game client. A dedicated server would see players on ladders and built floors as flying, and the movement-correction kick would remove them.
 

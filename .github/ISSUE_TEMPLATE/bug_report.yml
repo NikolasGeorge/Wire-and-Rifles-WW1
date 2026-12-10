@@ -99,5 +99,5 @@ body:
       label: Logs and screenshots
       description: |
         Attach Player.log from a build:
-        `%USERPROFILE%\AppData\LocalLow\DefaultCompany\Wire and Warfare WW1\Player.log`
+        `%USERPROFILE%\AppData\LocalLow\Wire and Rifles\Wire and Warfare WW1\Player.log`
         From the editor, copy the relevant Console errors.

@@ -30,6 +30,7 @@
     <Compile Include="../../Assets/Scripts/Networking/PlayerClasses.cs" Link="Game/PlayerClasses.cs" />
     <Compile Include="../../Assets/Scripts/Networking/DamageTypes.cs" Link="Game/DamageTypes.cs" />
     <Compile Include="../../Assets/Scripts/Networking/JoinAddress.cs" Link="Game/JoinAddress.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/PlayerNameRules.cs" Link="Game/PlayerNameRules.cs" />
     <Compile Include="../../Assets/Scripts/Teams/Teams.cs" Link="Game/Teams.cs" />
     <Compile Include="../../Assets/Scripts/Teams/RoundRules.cs" Link="Game/RoundRules.cs" />
     <Compile Include="../../Assets/Scripts/UI/ObjectiveEventType.cs" Link="Game/ObjectiveEventType.cs" />

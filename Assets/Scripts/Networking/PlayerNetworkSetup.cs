@@ -40,6 +40,16 @@ public class PlayerNetworkSetup : NetworkBehaviour
     // Chosen primary weapon (only Assault has more than one option).
     private readonly SyncVar<WeaponId> syncWeapon = new SyncVar<WeaponId>();
 
+    // The owner's name from the connection panel, checked and made unique by
+    // JoinAuthenticator when they joined.
+    private readonly SyncVar<string> syncPlayerName = new SyncVar<string>();
+
+    [Header("Name Tags")]
+    [Tooltip("Teammates' names are drawn over their heads within this many meters.")]
+    public float nameTagRange = 60f;
+
+    private static GUIStyle nameTagStyle;
+
     [Header("Scout Flare Spotting")]
     public float flareCooldown = 10f;
     public float spotRadius = 20f;
@@ -445,6 +455,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
     public Team AssignedTeam => syncTeam.Value;
     public PlayerClass AssignedClass => syncClass.Value;
+    public string PlayerName => string.IsNullOrEmpty(syncPlayerName.Value) ? PlayerNameRules.Fallback : syncPlayerName.Value;
 
     [Header("Owner Only")]
     [Tooltip("First-person camera root. Also holds the AudioListener and weapon view-model. Disabled on non-owned players.")]
@@ -1088,8 +1099,66 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
     private void OnGUI()
     {
+        DrawTeammateNameTag();
         DrawSpottedMarker();
         DrawFlareCooldown();
+    }
+
+    // Teammate's name over their head, so friends can tell who is who.
+    // Teammates only, and only in range: enemies never get a tag.
+    private void DrawTeammateNameTag()
+    {
+        if (IsOwner || AssignedTeam == Team.Neutral || AssignedTeam != ClassSelectHud.LastKnownTeam)
+        {
+            return;
+        }
+
+        PlayerNetworkHealth targetHealth = GetComponent<PlayerNetworkHealth>();
+
+        if (targetHealth != null && targetHealth.IsDead)
+        {
+            return;
+        }
+
+        Camera viewer = LocalPlayerCamera;
+
+        if (viewer == null || !viewer.isActiveAndEnabled)
+        {
+            return;
+        }
+
+        if (Vector3.Distance(viewer.transform.position, transform.position) > nameTagRange)
+        {
+            return;
+        }
+
+        Vector3 screenPoint = viewer.WorldToScreenPoint(transform.position + Vector3.up * 2.05f);
+
+        if (screenPoint.z <= 0f)
+        {
+            return;
+        }
+
+        if (nameTagStyle == null)
+        {
+            nameTagStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 13,
+                fontStyle = FontStyle.Bold
+            };
+        }
+
+        float x = screenPoint.x;
+        float y = Screen.height - screenPoint.y;
+        Rect rect = new Rect(x - 90f, y - 12f, 180f, 22f);
+        string label = PlayerName;
+
+        nameTagStyle.normal.textColor = new Color(0f, 0f, 0f, 0.8f);
+        GUI.Label(new Rect(rect.x + 1f, rect.y + 1f, rect.width, rect.height), label, nameTagStyle);
+
+        nameTagStyle.normal.textColor = new Color(0.55f, 0.75f, 1f);
+        GUI.Label(rect, label, nameTagStyle);
     }
 
     // Red marker drawn over this player for enemies of the spotting team —
@@ -1190,6 +1259,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
         syncEquipment1.Value = pendingEquipment1;
         syncEquipment2.Value = pendingEquipment2;
         syncGrenadesLeft.Value = grenadesPerLife;
+        syncPlayerName.Value = JoinAuthenticator.GetPlayerName(Owner);
 
         ApplyTeam(team);
         ApplyClass();

@@ -195,9 +195,12 @@ public class PlayerController : NetworkBehaviour
     {
         Vector2 mouseDelta = Mouse.current.delta.ReadValue();
 
-        transform.Rotate(Vector3.up * mouseDelta.x * mouseSensitivity);
+        // mouseSensitivity is the tuned base; the player's own setting scales it.
+        float lookSpeed = mouseSensitivity * GameSettings.MouseSensitivity;
 
-        pitch -= mouseDelta.y * mouseSensitivity;
+        transform.Rotate(Vector3.up * mouseDelta.x * lookSpeed);
+
+        pitch -= mouseDelta.y * lookSpeed;
         pitch = Mathf.Clamp(pitch, minPitch, maxPitch);
 
         if (playerCamera != null)

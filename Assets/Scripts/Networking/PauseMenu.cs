@@ -277,6 +277,23 @@ public class PauseMenu : MonoBehaviour
 
     private void DrawGameplay()
     {
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("Mouse Sensitivity", RowLabelStyle(), GUILayout.Width(160f));
+
+        float sensitivity = GUILayout.HorizontalSlider(GameSettings.MouseSensitivity,
+            GameSettings.MinSensitivity, GameSettings.MaxSensitivity, GUILayout.Width(200f), GUILayout.Height(28f));
+        sensitivity = Mathf.Round(sensitivity * 20f) / 20f; // 0.05 steps
+
+        GUILayout.Label(sensitivity.ToString("0.00") + "x", CenterValueStyle(), GUILayout.Width(50f));
+        GUILayout.EndHorizontal();
+
+        if (!Mathf.Approximately(sensitivity, GameSettings.MouseSensitivity))
+        {
+            GameSettings.MouseSensitivity = sensitivity; // live, persisted on close
+        }
+
+        GUILayout.Space(10f);
+
         bool tap = ToggleRow("Tap to Build/Repair (instead of Hold)", GameSettings.TapToBuild);
         if (tap != GameSettings.TapToBuild)
         {
