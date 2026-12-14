@@ -212,7 +212,12 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
         // The victim has to be within reach of the swing on the server, not
         // just wherever the client says it is.
-        if (ServerValidation.DistanceToBody(targetObject.transform, hitPoint) > ServerMeleeTargetTolerance
+        // Where the victim is now, or where the swinger saw them during their
+        // latency.
+        float impactDistance = Mathf.Min(ServerValidation.DistanceToBody(targetObject.transform, hitPoint),
+            ServerValidation.DistanceToRecentBody(targetObject, hitPoint, Owner, out _));
+
+        if (impactDistance > ServerMeleeTargetTolerance
             || ServerValidation.DistanceToBody(targetObject.transform, origin) > range + ServerMeleeTargetTolerance)
         {
             return;
@@ -245,7 +250,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
-        bool killed = targetHealth.ServerTakeDamage(playerDamage, transform.position);
+        bool killed = targetHealth.ServerTakeDamage(playerDamage, transform.position, this, isAxe ? "Axe" : "Shovel");
         ServerReportHit(playerDamage, killed, false);
     }
 
@@ -764,6 +769,17 @@ public class PlayerNetworkSetup : NetworkBehaviour
     // May run after this player has been despawned (see the manager's
     // persistent-effect note), so every visual goes out through the manager
     // and anything that talks back to the thrower is null-guarded.
+    // What the kill feed calls a grenade death.
+    private static string GrenadeKillLabel(GrenadeType grenadeType)
+    {
+        switch (grenadeType)
+        {
+            case GrenadeType.Stick: return "Stick grenade";
+            case GrenadeType.Incendiary: return "Incendiary";
+            default: return grenadeType + " grenade";
+        }
+    }
+
     private void ServerExplode(Vector3 position, GrenadeType grenadeType, Team throwerTeam)
     {
         FortificationManager manager = FortificationManager.Instance;
@@ -834,7 +850,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
                 }
 
                 bool landed = target.ServerCanTakeDamage;
-                bool killed = target.ServerTakeDamage(damage, position);
+                bool killed = target.ServerTakeDamage(damage, position, this, GrenadeKillLabel(grenadeType));
 
                 // Self-damage is real, but it should not read as "you hit
                 // someone" on your own screen. A spawn-protected target took
@@ -1260,6 +1276,11 @@ public class PlayerNetworkSetup : NetworkBehaviour
         syncEquipment2.Value = pendingEquipment2;
         syncGrenadesLeft.Value = grenadesPerLife;
         syncPlayerName.Value = JoinAuthenticator.GetPlayerName(Owner);
+
+        if (TeamTicketManager.Instance != null && Owner != null && Owner.IsValid)
+        {
+            TeamTicketManager.Instance.ServerTrackPlayer(Owner.ClientId, syncPlayerName.Value, team);
+        }
 
         ApplyTeam(team);
         ApplyClass();
@@ -1812,7 +1833,11 @@ public class PlayerNetworkSetup : NetworkBehaviour
             controller.enabled = false;
         }
 
-        transform.position = spawnPoint.position;
+        // Same ground check as a fresh spawn: the base points sit below the
+        // terrain surface, and a teleport into the ground falls through it.
+        transform.position = ClassSpawnManager.TryFindGround(spawnPoint.position, out Vector3 ground)
+            ? ground
+            : spawnPoint.position;
         transform.rotation = Quaternion.Euler(0f, spawnPoint.eulerAngles.y, 0f);
 
         if (controller != null)

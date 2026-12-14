@@ -11,7 +11,6 @@ public class ReviveInteractor : MonoBehaviour
     public float reviveDistance = 3f;
     public float reviveRadius = 0.35f;
     public float reviveHoldTime = 2f;
-    public Key reviveKey = Key.E;
 
     [Header("Display")]
     public string reviverDisplayName = "Player";
@@ -21,6 +20,7 @@ public class ReviveInteractor : MonoBehaviour
     // (local practice dummy).
     private Component currentTarget;
     private float reviveTimer;
+    private float nextHoldReportTime;
     private PlayerNetworkSetup localPlayerSetup;
 
     // Only medics can revive networked players. Dummies stay revivable by
@@ -109,7 +109,8 @@ public class ReviveInteractor : MonoBehaviour
             reviveTimer = 0f;
         }
 
-        bool reviveHeld = Keyboard.current[reviveKey].isPressed;
+        // Rebindable in Options > Keybinds (Revive, default E).
+        bool reviveHeld = GameSettings.Held(GameAction.Revive);
         float holdTime = Mathf.Max(0.01f, reviveHoldTime);
 
         if (!reviveHeld)
@@ -120,7 +121,7 @@ public class ReviveInteractor : MonoBehaviour
 
             if (revivePromptUI != null)
             {
-                revivePromptUI.ShowAvailablePrompt(checkpoint);
+                revivePromptUI.ShowAvailablePrompt(checkpoint, GameSettings.DisplayName(GameAction.Revive));
             }
 
             return;
@@ -128,11 +129,26 @@ public class ReviveInteractor : MonoBehaviour
 
         reviveTimer += Time.deltaTime;
 
+        // Tell the downed player who is helping them, a few times a second.
+        if (currentTarget is PlayerNetworkHealth heldTarget && Time.time >= nextHoldReportTime)
+        {
+            nextHoldReportTime = Time.time + 0.25f;
+            heldTarget.ReportReviveHold();
+        }
+
         float progress01 = Mathf.Clamp01(reviveTimer / holdTime);
 
         if (revivePromptUI != null)
         {
-            if (useGettingRevivedStyleText)
+            if (currentTarget is PlayerNetworkHealth revivingPlayer)
+            {
+                // Online the medic sees who they are reviving; the downed
+                // player gets "BEING REVIVED BY <medic>" on their own screen.
+                PlayerNetworkSetup revivingSetup = revivingPlayer.GetComponent<PlayerNetworkSetup>();
+                string targetName = revivingSetup != null ? revivingSetup.PlayerName : revivingPlayer.name;
+                revivePromptUI.ShowReviving(progress01, targetName.ToUpperInvariant());
+            }
+            else if (useGettingRevivedStyleText)
             {
                 revivePromptUI.ShowGettingRevivedBy(progress01, reviverDisplayName);
             }

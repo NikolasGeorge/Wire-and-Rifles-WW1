@@ -20,6 +20,10 @@ public class ObjectiveUI : MonoBehaviour
     public Color enemyColor = new Color(1f, 0.15f, 0.1f, 1f);
     public Color neutralColor = new Color(0.45f, 0.45f, 0.45f, 0.65f);
 
+    [Tooltip("Opacity of a marker whose point is locked (Attack and Secure: behind or ahead of the front).")]
+    [Range(0f, 1f)]
+    public float lockedOpacity = 0.35f;
+
     private void Awake()
     {
         if (localPlayerTeam == null)
@@ -45,6 +49,7 @@ public class ObjectiveUI : MonoBehaviour
 
         float controlPercent = objective.ControlPercent;
         float absoluteProgress = Mathf.Abs(controlPercent) / 100f;
+        float opacity = objective.IsLocked ? lockedOpacity : 1f;
 
         if (objectiveLetterText != null)
         {
@@ -54,22 +59,34 @@ public class ObjectiveUI : MonoBehaviour
         if (progressText != null)
         {
             int percent = Mathf.RoundToInt(Mathf.Abs(controlPercent));
-            progressText.text = percent + "%";
+            progressText.text = objective.IsLocked ? "LOCKED" : percent + "%";
+            progressText.alpha = opacity;
         }
 
         if (ownershipBackground != null)
         {
-            ownershipBackground.color = GetTeamColor(objective.controllingTeam);
+            ownershipBackground.color = Faded(GetTeamColor(objective.controllingTeam), opacity);
         }
 
         if (progressFill != null)
         {
             progressFill.fillAmount = Mathf.Clamp01(absoluteProgress);
             progressFill.fillClockwise = controlPercent >= 0f;
-            progressFill.color = GetTeamColor(GetTeamFromControlPercent(controlPercent));
+            progressFill.color = Faded(GetTeamColor(GetTeamFromControlPercent(controlPercent)), opacity);
+        }
+
+        if (objectiveLetterText != null)
+        {
+            objectiveLetterText.alpha = opacity;
         }
 
         EnsureTextRendersOnTop();
+    }
+
+    private static Color Faded(Color color, float opacity)
+    {
+        color.a *= opacity;
+        return color;
     }
 
     private void SetupImages()

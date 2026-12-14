@@ -50,7 +50,7 @@ public class PlayerItemSlots : MonoBehaviour
 
     private void Update()
     {
-        if (Keyboard.current == null || Mouse.current == null || PauseMenu.IsOpen)
+        if (Keyboard.current == null || Mouse.current == null || PauseMenu.IsOpen || ChatBox.BlocksInput)
         {
             return;
         }
@@ -373,6 +373,11 @@ public class PlayerItemSlots : MonoBehaviour
                 structureId = structure.id;
                 ProceduralAudio.PlayAt(ProceduralAudio.MeleeHard, hitPoint, 0.7f);
             }
+            else if (IsPracticeDummy(hit.collider, out HealthComponent dummy))
+            {
+                HitPracticeDummy(dummy, damageType);
+                ProceduralAudio.PlayAt(ProceduralAudio.MeleeFlesh, hitPoint, 0.8f);
+            }
             else
             {
                 // Same resolution convention as the rifle's hitscan: hitbox
@@ -397,6 +402,37 @@ public class PlayerItemSlots : MonoBehaviour
         }
 
         setup.RequestMeleeAttack(origin, hitPoint, targetObject, structureId, damageType);
+    }
+
+    // Practice dummies run the older HealthComponent rather than the
+    // networked one, so the server's melee path never sees them (WAR-21).
+    // Like the rifle, the swing is applied to this client's own copy.
+    private static bool IsPracticeDummy(Collider collider, out HealthComponent dummy)
+    {
+        dummy = collider.GetComponentInParent<HealthComponent>();
+
+        return dummy != null && dummy.GetComponentInParent<PlayerNetworkSetup>() == null;
+    }
+
+    private void HitPracticeDummy(HealthComponent dummy, DamageType damageType)
+    {
+        if (dummy.IsDead)
+        {
+            return;
+        }
+
+        if (rifle != null && rifle.IsFriendlyFireBlocked(dummy.GetComponentInParent<PlayerTeam>()))
+        {
+            return;
+        }
+
+        float damage = damageType == DamageType.Axe ? setup.axePlayerDamage : setup.shovelPlayerDamage;
+        bool killed = dummy.TakeDamage(damage);
+
+        if (rifle != null && rifle.hitMarkerUI != null)
+        {
+            rifle.hitMarkerUI.ShowHitMarker(damage, killed, false);
+        }
     }
 
     // Throw power plus what is left of the fuse. The fuse bar runs red as it

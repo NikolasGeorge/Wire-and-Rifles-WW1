@@ -309,7 +309,7 @@ public class FortificationBuilder : MonoBehaviour
             return;
         }
 
-        if (PauseMenu.IsOpen)
+        if (PauseMenu.IsOpen || ChatBox.BlocksInput)
         {
             StopBuilding();
             return;
@@ -920,7 +920,6 @@ public class FortificationBuilder : MonoBehaviour
         DrawPlacementHud();
         DrawWorkableBar();
         DrawDeconstructBar();
-        DrawSuppliesOverlay();
     }
 
     private void DrawDeconstructBar()
@@ -951,39 +950,6 @@ public class FortificationBuilder : MonoBehaviour
         GUI.color = new Color(1f, 0.55f, 0.3f, 0.9f);
         GUI.DrawTexture(new Rect(x, y, barWidth * Mathf.Clamp01(deconstructTimer / deconstructHoldTime), barHeight), Texture2D.whiteTexture);
         GUI.color = Color.white;
-    }
-
-    // Tab shows both teams' supply pools (stand-in for the scoreboard).
-    private void DrawSuppliesOverlay()
-    {
-        if (Keyboard.current == null || !Keyboard.current.tabKey.isPressed || FortificationManager.Instance == null)
-        {
-            return;
-        }
-
-        float width = 340f;
-        float x = (Screen.width - width) * 0.5f;
-        float y = Screen.height * 0.18f;
-
-        GUI.color = new Color(0f, 0f, 0f, 0.75f);
-        GUI.DrawTexture(new Rect(x, y, width, 74f), Texture2D.whiteTexture);
-        GUI.color = Color.white;
-
-        GUIStyle titleStyle = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 14,
-            fontStyle = FontStyle.Bold,
-            alignment = TextAnchor.MiddleCenter
-        };
-        titleStyle.normal.textColor = Color.white;
-
-        GUI.Label(new Rect(x, y + 6f, width, 20f), "TEAM SUPPLIES", titleStyle);
-
-        GUIStyle rowStyle = new GUIStyle(titleStyle) { fontStyle = FontStyle.Normal, fontSize = 13 };
-        GUI.Label(new Rect(x, y + 28f, width, 20f),
-            "ALLIED POWERS: " + FortificationManager.Instance.GetSupplies(Team.AlliedPowers), rowStyle);
-        GUI.Label(new Rect(x, y + 48f, width, 20f),
-            "CENTRAL POWERS: " + FortificationManager.Instance.GetSupplies(Team.CentralPowers), rowStyle);
     }
 
     private void DrawPlacementHud()

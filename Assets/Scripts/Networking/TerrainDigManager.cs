@@ -212,6 +212,7 @@ public class TerrainDigManager : NetworkBehaviour
 
         serverOps.Add(new DigOp { point = point, fill = fill, radiusScale = 1f, scoopMultiplier = 1f });
         ObserversApplyDig(point, fill, 1f, 1f);
+        ServerApplyWithoutLocalClient(point, fill, 1f, 1f);
     }
 
     // Server-only: explosion crater — one big wide scoop. Only craters when
@@ -232,6 +233,7 @@ public class TerrainDigManager : NetworkBehaviour
 
         serverOps.Add(new DigOp { point = point, fill = false, radiusScale = radiusScale, scoopMultiplier = scoopMultiplier });
         ObserversApplyDig(point, false, radiusScale, scoopMultiplier);
+        ServerApplyWithoutLocalClient(point, false, radiusScale, scoopMultiplier);
     }
 
     public override void OnSpawnServer(NetworkConnection connection)
@@ -278,12 +280,34 @@ public class TerrainDigManager : NetworkBehaviour
         serverOps.Clear();
         serverNextScoopTime.Clear();
         ObserversResetTerrain();
+
+        if (!IsClientInitialized)
+        {
+            ResetTerrainLocal();
+        }
+    }
+
+    // Observers RPCs only run on clients. A host's client applies the dig
+    // for the server too (same scene), but a dedicated server has no client,
+    // so without this its terrain never changed: bullets and line-of-sight
+    // checks hit ground that every player had already dug away.
+    private void ServerApplyWithoutLocalClient(Vector3 point, bool fill, float radiusScale, float scoopMultiplier)
+    {
+        if (!IsClientInitialized)
+        {
+            ApplyDigLocal(point, fill, radiusScale, scoopMultiplier);
+        }
     }
 
     // ---- Client application ----
 
     [ObserversRpc]
     private void ObserversResetTerrain()
+    {
+        ResetTerrainLocal();
+    }
+
+    private void ResetTerrainLocal()
     {
         // Ops held for a terrain that was not ready yet belong to the old
         // round; drop them so they are not replayed onto the fresh ground.

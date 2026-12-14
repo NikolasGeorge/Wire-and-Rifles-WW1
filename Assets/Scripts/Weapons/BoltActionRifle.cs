@@ -105,6 +105,16 @@ public class BoltActionRifle : NetworkBehaviour
     // distance a target moves during latency plus interpolation.
     private const float ServerHitTargetTolerance = 2.5f;
 
+    [Header("Server Hit Check")]
+    [Tooltip("How close a reported impact must be to where the target was during the shooter's latency (the server's " +
+        "position history). Hits farther than this but within 2.5 m of the target now are still accepted and logged, " +
+        "unless Strict Hit History is on.")]
+    public float serverHitHistoryTolerance = 1.5f;
+
+    [Tooltip("Turn away hits that only pass the loose 2.5 m rule. Leave off until playtest logs show no " +
+        "\"Hit accepted on the 2.5 m rule only\" lines from honest players.")]
+    public bool strictHitHistory;
+
     // The largest per-pellet multiplier a non-head hitbox can carry.
     private const float ServerMaxBodyMultiplier = 1f;
 
@@ -390,7 +400,7 @@ public class BoltActionRifle : NetworkBehaviour
 
         if (playerCamera != null)
         {
-            playerCamera.fieldOfView = hipFieldOfView;
+            playerCamera.fieldOfView = HipFieldOfView;
         }
 
         if (weaponHolder != null && captureNormalPoseOnStart)
@@ -422,7 +432,7 @@ public class BoltActionRifle : NetworkBehaviour
 
         if (playerCamera != null)
         {
-            playerCamera.fieldOfView = hipFieldOfView;
+            playerCamera.fieldOfView = HipFieldOfView;
         }
 
         if (playerController != null)
@@ -466,7 +476,7 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        if (PauseMenu.IsOpen || FortificationBuilder.MenuOpen)
+        if (PauseMenu.IsOpen || FortificationBuilder.MenuOpen || ChatBox.BlocksInput)
         {
             return;
         }
@@ -577,6 +587,12 @@ public class BoltActionRifle : NetworkBehaviour
         playerController.SetWeaponMoveSpeedMultiplier(aiming ? weaponData.aimMoveSpeedMultiplier : 1f);
     }
 
+    // The weapon's hip FOV moved by the player's Field of View setting
+    // (Options > Graphics). Aiming zoom stays the weapon's own, so a scope
+    // magnifies the same for everyone.
+    private float HipFieldOfView =>
+        Mathf.Clamp(hipFieldOfView + GameSettings.FieldOfView - GameSettings.DefaultFieldOfView, 50f, 110f);
+
     private void UpdateCameraFov(bool aiming)
     {
         if (playerCamera == null)
@@ -584,7 +600,7 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        float targetFov = aiming ? aimFieldOfView : hipFieldOfView;
+        float targetFov = aiming ? aimFieldOfView : HipFieldOfView;
         playerCamera.fieldOfView = Mathf.Lerp(playerCamera.fieldOfView, targetFov, Time.deltaTime * aimFovSpeed);
     }
 
@@ -1436,9 +1452,8 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        if (ServerValidation.DistanceToBody(targetObject.transform, shotEndPoint) > ServerHitTargetTolerance)
+        if (!ServerHitIsNearTarget(targetObject, shotEndPoint))
         {
-            Debug.Log("[Rifle Server] Hit rejected: impact is not near the target.");
             return;
         }
 
@@ -1458,6 +1473,48 @@ public class BoltActionRifle : NetworkBehaviour
         }
 
         StartCoroutine(ServerApplyHitAfterTravel(Owner, targetObject, aimOrigin, shotEndPoint, shotDistance, clampedBodyMultiplier, clampedHeadHits));
+    }
+
+    // The impact has to be near the target: within 2.5 m of where it is now
+    // (the original rule) or within serverHitHistoryTolerance of where it was
+    // while the shooter could see it (the position history). The loose 2.5 m
+    // only ever applies to the current position, so a client claiming a huge
+    // ping gains nothing from it. Hits that pass only on the 2.5 m rule are
+    // logged so playtests show whether the tighter history check would hold;
+    // strictHitHistory turns them away instead.
+    private bool ServerHitIsNearTarget(NetworkObject targetObject, Vector3 impact)
+    {
+        float current = ServerValidation.DistanceToBody(targetObject.transform, impact);
+        float recent = ServerValidation.DistanceToRecentBody(targetObject, impact, Owner, out double lookBack);
+
+        if (current > ServerHitTargetTolerance && recent > serverHitHistoryTolerance)
+        {
+            Debug.Log("[Rifle Server] Hit rejected: impact is not near the target (" + current.ToString("0.0") + " m now, "
+                + (float.IsPositiveInfinity(recent) ? "no history" : recent.ToString("0.0") + " m in the last "
+                + (lookBack * 1000.0).ToString("0") + " ms") + ").");
+            return false;
+        }
+
+        // Downed bodies lie flat, so the upright body axis says nothing about
+        // them; the loose rule covers them as before.
+        PlayerNetworkHealth targetHealth = targetObject.GetComponent<PlayerNetworkHealth>();
+        bool downed = targetHealth != null && targetHealth.IsDowned;
+
+        if (float.IsPositiveInfinity(recent) || recent <= serverHitHistoryTolerance || downed)
+        {
+            return true;
+        }
+
+        if (strictHitHistory)
+        {
+            Debug.Log("[Rifle Server] Hit rejected: " + recent.ToString("0.0") + " m from the target in the last "
+                + (lookBack * 1000.0).ToString("0") + " ms (strict history check).");
+            return false;
+        }
+
+        Debug.Log("[Rifle Server] Hit accepted on the 2.5 m rule only: " + recent.ToString("0.0")
+            + " m from the target in the last " + (lookBack * 1000.0).ToString("0") + " ms.");
+        return true;
     }
 
     private void ServerTryStructureHit(Vector3 aimOrigin, int structureId, int pellets, Vector3 hitPoint)
@@ -1541,7 +1598,8 @@ public class BoltActionRifle : NetworkBehaviour
                 yield break;
             }
 
-            killedTarget = playerHealth.ServerTakeDamage(finalDamage, shotOrigin);
+            string weaponName = weaponData != null && !string.IsNullOrEmpty(weaponData.weaponName) ? weaponData.weaponName : "Rifle";
+            killedTarget = playerHealth.ServerTakeDamage(finalDamage, shotOrigin, GetComponent<PlayerNetworkSetup>(), weaponName);
         }
         else
         {

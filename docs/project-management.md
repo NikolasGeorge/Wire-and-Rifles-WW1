@@ -131,6 +131,24 @@ twice a week, someone on the team:
 Playtest feedback forms are usually summarised into a few tickets rather than
 one ticket per form.
 
+### Reading attached logs
+
+Drag a `Player.log`, `server.log` or `botN.log` onto
+`tools/SummarizeLog.bat` (or run `tools/Summarize-Log.ps1 <file>`). It
+prints, in order:
+
+- every F8 bug marker block (time, version, round, player state, screenshot name)
+- exceptions grouped by message, most frequent first
+- rounds, results and Attack and Secure sector changes
+- joins, refusals and kicks
+- shots the server turned away, grouped by reason, and hits that passed only
+  the loose 2.5 m rule (see docs/spikes/lag-compensation.md)
+- movement corrections per player
+- `[Stats]` lines: most players, worst frame times, lowest tick rate, memory
+
+Start from the bug marker nearest the reported problem; the screenshot named
+in it is in the same folder as the log.
+
 ## Mapping cheat sheet
 
 | Jira | GitHub |

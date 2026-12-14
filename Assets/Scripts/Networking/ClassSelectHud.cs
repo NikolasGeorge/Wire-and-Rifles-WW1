@@ -66,6 +66,12 @@ public class ClassSelectHud : MonoBehaviour
 
     private void Update()
     {
+        // A dedicated server has no screen: no deploy menu, no map camera.
+        if (DedicatedServerBoot.IsDedicated)
+        {
+            return;
+        }
+
         if (ShouldShow())
         {
             Cursor.lockState = CursorLockMode.None;
@@ -297,22 +303,72 @@ public class ClassSelectHud : MonoBehaviour
         {
             fontSize = 20,
             fontStyle = FontStyle.Bold,
-            alignment = TextAnchor.MiddleCenter
+            alignment = TextAnchor.MiddleCenter,
+            richText = true
         };
 
-        if (GUI.Button(new Rect(x, y, buttonWidth, buttonHeight), "ALLIED POWERS", buttonStyle))
+        GetTeamSizes(out int allied, out int central);
+        int maxImbalance = ClassSpawnManager.Instance != null ? ClassSpawnManager.Instance.maxTeamImbalance : -1;
+        bool alliedOpen = TeamBalanceRules.CanJoin(allied, central, maxImbalance);
+        bool centralOpen = TeamBalanceRules.CanJoin(central, allied, maxImbalance);
+
+        // A zero-gap setting can close both; then let the server place them.
+        if (!alliedOpen && !centralOpen)
+        {
+            alliedOpen = true;
+            centralOpen = true;
+        }
+
+        bool previousEnabled = GUI.enabled;
+
+        GUI.enabled = previousEnabled && alliedOpen;
+
+        if (GUI.Button(new Rect(x, y, buttonWidth, buttonHeight), TeamButtonLabel("ALLIED POWERS", Team.AlliedPowers, allied, alliedOpen), buttonStyle))
         {
             selectedTeam = Team.AlliedPowers;
             teamConfirmed = true;
             selectedSpawnIndex = -1;
         }
 
-        if (GUI.Button(new Rect(x + buttonWidth + spacing, y, buttonWidth, buttonHeight), "CENTRAL POWERS", buttonStyle))
+        GUI.enabled = previousEnabled && centralOpen;
+
+        if (GUI.Button(new Rect(x + buttonWidth + spacing, y, buttonWidth, buttonHeight),
+            TeamButtonLabel("CENTRAL POWERS", Team.CentralPowers, central, centralOpen), buttonStyle))
         {
             selectedTeam = Team.CentralPowers;
             teamConfirmed = true;
             selectedSpawnIndex = -1;
         }
+
+        GUI.enabled = previousEnabled;
+    }
+
+    // Team sizes as the scoreboard knows them, not counting this player, so
+    // switching sides is judged the same way the server judges it.
+    private static void GetTeamSizes(out int allied, out int central)
+    {
+        allied = 0;
+        central = 0;
+
+        TeamTicketManager manager = TeamTicketManager.Instance;
+
+        if (manager == null || !manager.IsClientInitialized)
+        {
+            return;
+        }
+
+        int me = manager.ClientManager.Connection.ClientId;
+        allied = manager.CountTeam(Team.AlliedPowers, me);
+        central = manager.CountTeam(Team.CentralPowers, me);
+    }
+
+    private static string TeamButtonLabel(string teamName, Team team, int players, bool open)
+    {
+        string count = players == 1 ? "1 player" : players + " players";
+        string role = TeamTicketManager.Instance != null ? TeamTicketManager.Instance.RoleLabel(team) : "";
+
+        return teamName + "\n<size=14>" + (role.Length > 0 ? role + " - " : "")
+            + (open ? count : "FULL (" + count + ")") + "</size>";
     }
 
     // ---- Deploy screen chrome ----
@@ -381,6 +437,12 @@ public class ClassSelectHud : MonoBehaviour
             else
             {
                 markerColor = new Color(0.85f, 0.25f, 0.2f);
+            }
+
+            // Attack and Secure: points away from the front are locked.
+            if (zones[i].IsLocked)
+            {
+                markerColor.a *= 0.55f;
             }
 
             if (DrawMapMarker(zones[i].transform.position, zones[i].objectiveLetter, markerColor,

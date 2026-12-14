@@ -103,6 +103,7 @@ public class PlayerController : NetworkBehaviour
     {
         base.OnStartServer();
 
+        ServerHistory = new PositionHistory(PositionHistory.CapacityFor(1.5, TimeManager.TickDelta));
         ServerResetMovementBaseline();
         TimeManager.OnTick += ServerOnTick;
     }
@@ -119,6 +120,9 @@ public class PlayerController : NetworkBehaviour
 
     private void ServerOnTick()
     {
+        Vector3 position = transform.position;
+        ServerHistory?.Add(Time.timeAsDouble, position.x, position.y, position.z);
+
         // The host's own player is not checked: the host is the authority.
         if (!IsOwner)
         {
@@ -154,12 +158,17 @@ public class PlayerController : NetworkBehaviour
         if (!PauseMenu.IsOpen && !FortificationBuilder.MenuOpen)
         {
             HandleLook();
-            HandleCursor();
+
+            // Esc while typing only closes the chat line.
+            if (!ChatBox.BlocksInput)
+            {
+                HandleCursor();
+            }
         }
 
         HandleMovement();
 
-        if (Keyboard.current.f9Key.wasPressedThisFrame)
+        if (Keyboard.current.f9Key.wasPressedThisFrame && !ChatBox.BlocksInput)
         {
             speedometerEnabled = !speedometerEnabled;
         }
@@ -523,6 +532,10 @@ public class PlayerController : NetworkBehaviour
     private int serverIgnoredCorrections;
     private PlayerNetworkHealth serverHealth;
 
+    // Where this player stood over the last ~1.5 s, recorded every tick on
+    // the server for hit checks (ServerValidation.DistanceToRecentBody).
+    public PositionHistory ServerHistory { get; private set; }
+
     private float ServerMaxSpeed => sprintSpeed * ServerFastestBoost * serverSpeedTolerance;
 
     private float ServerMaxBudget => ServerMaxSpeed * serverMoveBurstSeconds + ServerBudgetSlackMeters;
@@ -533,6 +546,10 @@ public class PlayerController : NetworkBehaviour
         serverGroundedY = transform.position.y;
         serverMoveBudget = ServerMaxBudget;
         serverIgnoredCorrections = 0;
+
+        // A respawn teleport: where the player was before is not where anyone
+        // can see them now.
+        ServerHistory?.Clear();
     }
 
     private void ServerValidateMovement(float deltaTime)
@@ -576,7 +593,7 @@ public class PlayerController : NetworkBehaviour
                 return;
             }
 
-            Debug.Log("[Movement Server] Corrected " + gameObject.name + ": "
+            Debug.Log("[Movement Server] Corrected " + ServerPlayerLabel() + ": "
                 + (tooFast ? "moved " + horizontal.ToString("0.0") + "m with " + serverMoveBudget.ToString("0.0") + "m budget" : "rose without support"));
 
             serverCorrectionGraceUntil = Time.time + ServerCorrectionGraceSeconds;
@@ -595,7 +612,7 @@ public class PlayerController : NetworkBehaviour
                 && Owner != null && Owner.IsActive)
             {
                 Owner.Kick(FishNet.Managing.Server.KickReason.ExploitAttempt, FishNet.Managing.Logging.LoggingType.Common,
-                    "[Movement Server] Kicked " + gameObject.name + " for ignoring " + serverIgnoredCorrections
+                    "[Movement Server] Kicked " + ServerPlayerLabel() + " for ignoring " + serverIgnoredCorrections
                     + " position corrections in a row.");
                 return;
             }
@@ -611,6 +628,15 @@ public class PlayerController : NetworkBehaviour
         serverIgnoredCorrections = 0;
         serverMoveBudget -= horizontal;
         serverLastValidPosition = position;
+    }
+
+    // "Name (client 3)" for the server log, so corrections can be traced to
+    // a player.
+    private string ServerPlayerLabel()
+    {
+        return Owner != null && Owner.IsValid
+            ? JoinAuthenticator.GetPlayerName(Owner) + " (client " + Owner.ClientId + ")"
+            : gameObject.name;
     }
 
     private bool ServerIsGroundedOrClimbing(Vector3 position)

@@ -130,6 +130,11 @@ public class FortificationManager : NetworkBehaviour
     [Tooltip("Entry damage multiplier cap: hitting wire at full sprint costs up to this many times the base entry bite.")]
     public float wireEntrySpeedCap = 3f;
 
+    [Tooltip("Damage multiplier for a DOWNED player lying in enemy wire. 1 = full damage (wire can finish them before a " +
+        "medic arrives), 0 = none (only bleedout or enemy fire can), in between = reduced.")]
+    [Range(0f, 1f)]
+    public float wireDamageToDownedMultiplier = 1f;
+
     // Last known positions, only used to measure how fast a player was
     // moving at the moment they FIRST hit wire (before the slow applies).
     private readonly Dictionary<int, Vector3> wireLastPositions = new Dictionary<int, Vector3>();
@@ -314,7 +319,7 @@ public class FortificationManager : NetworkBehaviour
 
         foreach (StructureRecord record in serverStructures)
         {
-            ObserversRemoveStructure(record.id);
+            BroadcastRemoveStructure(record.id);
         }
 
         serverStructures.Clear();
@@ -492,7 +497,7 @@ public class FortificationManager : NetworkBehaviour
         serverStructures.Add(record);
 
         Debug.Log("[Fortifications] Blueprint placed: " + type + " by client " + sender.ClientId);
-        ObserversSpawnStructure(record.id, type, record.team, position, yaw, sender.ClientId, record.terrainOffset);
+        BroadcastSpawnStructure(record.id, type, record.team, position, yaw, sender.ClientId, record.terrainOffset);
     }
 
     [Header("Placement Limits")]
@@ -768,7 +773,7 @@ public class FortificationManager : NetworkBehaviour
                 if (!wasComplete && record.Complete)
                 {
                     record.health = maxHealth;
-                    ObserversStructureCompleted(record.id);
+                    BroadcastStructureCompleted(record.id);
                 }
             }
             else if (record.health < maxHealth)
@@ -848,9 +853,9 @@ public class FortificationManager : NetworkBehaviour
         record.position = landingPosition;
         record.inFlight = false;
         record.terrainOffset = HeightAboveTerrain(landingPosition, 0f);
-        ObserversSpawnStructure(record.id, record.type, record.team, landingPosition, 0f, record.placerClientId,
+        BroadcastSpawnStructure(record.id, record.type, record.team, landingPosition, 0f, record.placerClientId,
             record.terrainOffset);
-        ObserversStructureCompleted(record.id);
+        BroadcastStructureCompleted(record.id);
     }
 
     // Engineer teardown: full supply refund for blueprints, half for
@@ -1034,7 +1039,7 @@ public class FortificationManager : NetworkBehaviour
     private void ServerRemoveStructure(StructureRecord record)
     {
         serverStructures.Remove(record);
-        ObserversRemoveStructure(record.id);
+        BroadcastRemoveStructure(record.id);
     }
 
     // ---- Wire and crate server effects ----
@@ -1113,6 +1118,21 @@ public class FortificationManager : NetworkBehaviour
                     // ongoing punishment.
                     float damage = wireDamagePerSecond * interval;
 
+                    // A downed body has no entry bite (it did not run in) and
+                    // takes the designer's share of the ongoing damage.
+                    if (health.IsDowned)
+                    {
+                        damage *= Mathf.Clamp01(wireDamageToDownedMultiplier);
+
+                        if (damage <= 0f)
+                        {
+                            continue;
+                        }
+
+                        health.ServerTakeHazardDamage(damage, "Barbed wire");
+                        continue;
+                    }
+
                     // Entry bite scales with how fast you HIT the wire
                     // (measured before the slow kicks in): walking in pays
                     // the base bite, sprinting in pays up to the cap.
@@ -1122,7 +1142,7 @@ public class FortificationManager : NetworkBehaviour
                         damage += wireDamagePerSecond * 0.3f * entryMultiplier;
                     }
 
-                    health.ServerTakeDamage(damage);
+                    health.ServerTakeHazardDamage(damage, "Barbed wire");
                 }
             }
         }
@@ -1251,7 +1271,7 @@ public class FortificationManager : NetworkBehaviour
             if (record.dirty)
             {
                 record.dirty = false;
-                ObserversSyncStructure(record.id, record.progress, record.health);
+                BroadcastSyncStructure(record.id, record.progress, record.health);
             }
         }
     }
@@ -1274,6 +1294,52 @@ public class FortificationManager : NetworkBehaviour
         }
     }
 
+    // Structures are scene objects every machine builds for itself from
+    // these calls. A host's client builds the server's copy too, but a
+    // dedicated server has no client: without its own copy, ladders and
+    // built floors did not exist there, so players standing on them looked
+    // like they were flying, and walls stopped nothing on the server.
+    private void BroadcastSpawnStructure(int id, FortificationType type, Team team, Vector3 position, float yaw,
+        int placerClientId, float terrainOffset)
+    {
+        ObserversSpawnStructure(id, type, team, position, yaw, placerClientId, terrainOffset);
+
+        if (!IsClientInitialized)
+        {
+            CreateClientStructure(id, type, team, position, yaw, placerClientId, 0f, 0f, terrainOffset);
+        }
+    }
+
+    private void BroadcastSyncStructure(int id, float progress, float health)
+    {
+        ObserversSyncStructure(id, progress, health);
+
+        if (!IsClientInitialized)
+        {
+            SyncStructureLocal(id, progress, health);
+        }
+    }
+
+    private void BroadcastStructureCompleted(int id)
+    {
+        ObserversStructureCompleted(id);
+
+        if (!IsClientInitialized)
+        {
+            CompleteStructureLocal(id);
+        }
+    }
+
+    private void BroadcastRemoveStructure(int id)
+    {
+        ObserversRemoveStructure(id);
+
+        if (!IsClientInitialized)
+        {
+            RemoveStructureLocal(id);
+        }
+    }
+
     [ObserversRpc]
     private void ObserversSpawnStructure(int id, FortificationType type, Team team, Vector3 position, float yaw,
         int placerClientId, float terrainOffset)
@@ -1291,6 +1357,11 @@ public class FortificationManager : NetworkBehaviour
     [ObserversRpc]
     private void ObserversSyncStructure(int id, float progress, float health)
     {
+        SyncStructureLocal(id, progress, health);
+    }
+
+    private void SyncStructureLocal(int id, float progress, float health)
+    {
         if (clientStructures.TryGetValue(id, out FortificationStructure structure) && structure != null)
         {
             bool wasComplete = structure.complete;
@@ -1307,6 +1378,11 @@ public class FortificationManager : NetworkBehaviour
     [ObserversRpc]
     private void ObserversStructureCompleted(int id)
     {
+        CompleteStructureLocal(id);
+    }
+
+    private void CompleteStructureLocal(int id)
+    {
         if (clientStructures.TryGetValue(id, out FortificationStructure structure) && structure != null)
         {
             structure.progress = 1f;
@@ -1317,6 +1393,11 @@ public class FortificationManager : NetworkBehaviour
 
     [ObserversRpc]
     private void ObserversRemoveStructure(int id)
+    {
+        RemoveStructureLocal(id);
+    }
+
+    private void RemoveStructureLocal(int id)
     {
         if (clientStructures.TryGetValue(id, out FortificationStructure structure))
         {

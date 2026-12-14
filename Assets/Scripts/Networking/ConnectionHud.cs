@@ -26,14 +26,25 @@ using UnityEngine.Networking;
 // the host presses SHOW or COPY, and stays hidden otherwise so it does not
 // end up in a stream or a screenshot. The host also gets round controls
 // there: start the match without waiting, skip a countdown, restart a round
-// or the whole match.
+// or the whole match, and the player list with a Kick button.
+//
+// Password: optional and remembered. When hosting, friends must type the
+// same one; when joining, it is sent to the host.
 public class ConnectionHud : MonoBehaviour
 {
     private const string AddressPrefKey = "net_join_address";
     private const string PublicIpUrl = "https://api.ipify.org";
     private const string AddressControlName = "JoinAddressField";
+    private const string PasswordPrefKey = "net_password";
+    private const float KickConfirmSeconds = 3f;
 
     private string nameInput = "";
+    private string passwordInput = "";
+    private bool showPassword;
+
+    private Vector2 playerListScroll;
+    private int kickConfirmClientId = -1;
+    private float kickConfirmUntil;
 
     private enum JoinStatus
     {
@@ -69,6 +80,7 @@ public class ConnectionHud : MonoBehaviour
     private void Awake()
     {
         joinAddress = PlayerPrefs.GetString(AddressPrefKey, "");
+        passwordInput = PlayerPrefs.GetString(PasswordPrefKey, "");
 
         GameSettings.Load();
         nameInput = GameSettings.PlayerName;
@@ -176,9 +188,19 @@ public class ConnectionHud : MonoBehaviour
 
     // ---- Actions ----
 
+    private void SavePassword()
+    {
+        string password = JoinRules.CleanPassword(passwordInput);
+        PlayerPrefs.SetString(PasswordPrefKey, password);
+        PlayerPrefs.Save();
+        JoinAuthenticator.ClientPassword = password;
+    }
+
     private void Host(NetworkManager networkManager)
     {
         GameSettings.SetPlayerName(nameInput);
+        SavePassword();
+        JoinAuthenticator.ServerPassword = passwordInput;
         joinStatus = JoinStatus.Idle;
         statusMessage = "";
         connectedTo = "";
@@ -194,6 +216,7 @@ public class ConnectionHud : MonoBehaviour
     private void Join(NetworkManager networkManager)
     {
         GameSettings.SetPlayerName(nameInput);
+        SavePassword();
 
         string input = string.IsNullOrWhiteSpace(joinAddress) ? "localhost" : joinAddress;
 
@@ -334,7 +357,7 @@ public class ConnectionHud : MonoBehaviour
         EnsureStyles();
 
         // Below the deploy screen's top bar.
-        GUILayout.BeginArea(new Rect(10f, 54f, 380f, 460f));
+        GUILayout.BeginArea(new Rect(10f, 54f, 380f, 720f));
 
         if (joinStatus == JoinStatus.Connecting && !clientStarted)
         {
@@ -399,6 +422,21 @@ public class ConnectionHud : MonoBehaviour
         {
             GUILayout.Label("Type a name to play.", statusStyle);
         }
+
+        GUILayout.Space(4f);
+        GUILayout.Label("Password (optional)", infoStyle);
+        GUILayout.BeginHorizontal();
+
+        passwordInput = showPassword
+            ? GUILayout.TextField(passwordInput, JoinRules.MaxPasswordLength, GUILayout.Height(26f))
+            : GUILayout.PasswordField(passwordInput, '*', JoinRules.MaxPasswordLength, GUILayout.Height(26f));
+
+        if (GUILayout.Button(showPassword ? "Hide" : "Show", GUILayout.Width(60f), GUILayout.Height(26f)))
+        {
+            showPassword = !showPassword;
+        }
+
+        GUILayout.EndHorizontal();
 
         GUILayout.Space(6f);
 
@@ -518,9 +556,88 @@ public class ConnectionHud : MonoBehaviour
         GUILayout.Label("Friends need UDP " + defaultPort + " forwarded on your router to this PC, and the game " +
             "allowed through Windows Firewall.", infoStyle);
 
+        GUILayout.Label(JoinRules.HasPassword(JoinAuthenticator.ServerPassword)
+            ? "Password on: friends type the same password to join."
+            : "No password: anyone with your address can join.", infoStyle);
+
         DrawRoundControls();
+        DrawPlayerList();
 
         GUILayout.EndVertical();
+    }
+
+    // Everyone connected, with a Kick button (click twice to confirm). A
+    // kicked player's address is refused until you stop hosting.
+    private void DrawPlayerList()
+    {
+        NetworkManager networkManager = InstanceFinder.NetworkManager;
+
+        if (networkManager == null || !networkManager.ServerManager.Started)
+        {
+            return;
+        }
+
+        List<FishNet.Connection.NetworkConnection> players = new List<FishNet.Connection.NetworkConnection>();
+
+        foreach (FishNet.Connection.NetworkConnection connection in networkManager.ServerManager.Clients.Values)
+        {
+            if (connection != null && connection.IsAuthenticated)
+            {
+                players.Add(connection);
+            }
+        }
+
+        players.Sort((a, b) => a.ClientId.CompareTo(b.ClientId));
+
+        GUILayout.Space(6f);
+        GUILayout.Label("PLAYERS (" + players.Count + ")", infoStyle);
+
+        float height = Mathf.Min(players.Count * 28f + 4f, 170f);
+        playerListScroll = GUILayout.BeginScrollView(playerListScroll, GUILayout.Height(height));
+
+        foreach (FishNet.Connection.NetworkConnection connection in players)
+        {
+            GUILayout.BeginHorizontal();
+
+            string label = JoinAuthenticator.GetPlayerName(connection);
+            Team team = TeamTicketManager.Instance != null ? TeamTicketManager.Instance.ServerGetTeam(connection.ClientId) : Team.Neutral;
+
+            if (team != Team.Neutral)
+            {
+                label += team == Team.AlliedPowers ? "  (Allied)" : "  (Central)";
+            }
+
+            GUILayout.Label(label, infoStyle);
+
+            if (connection.IsLocalClient)
+            {
+                GUILayout.Label("you", infoStyle, GUILayout.Width(70f));
+            }
+            else
+            {
+                bool confirming = kickConfirmClientId == connection.ClientId && Time.unscaledTime < kickConfirmUntil;
+
+                if (GUILayout.Button(confirming ? "Sure?" : "Kick", GUILayout.Width(70f), GUILayout.Height(24f)))
+                {
+                    if (confirming)
+                    {
+                        kickConfirmClientId = -1;
+                        JoinAuthenticator.ServerKick(connection);
+                    }
+                    else
+                    {
+                        kickConfirmClientId = connection.ClientId;
+                        kickConfirmUntil = Time.unscaledTime + KickConfirmSeconds;
+                    }
+
+                    GUIUtility.ExitGUI();
+                }
+            }
+
+            GUILayout.EndHorizontal();
+        }
+
+        GUILayout.EndScrollView();
     }
 
     // Host-only shortcuts for the round flow (see TeamTicketManager.Rounds).
@@ -538,6 +655,33 @@ public class ConnectionHud : MonoBehaviour
         if (advance == null && !rounds.ServerCanRestartRound && !rounds.ServerCanRestartMatch)
         {
             return;
+        }
+
+        GUILayout.Space(6f);
+        GUILayout.Label("GAME MODE", infoStyle);
+        GUILayout.BeginHorizontal();
+
+        foreach (GameMode mode in new[] { GameMode.Conquest, GameMode.AttackAndSecure })
+        {
+            bool current = rounds.gameMode == mode;
+            GUI.enabled = !current;
+
+            // Switching outside warmup restarts the match in the new mode.
+            if (GUILayout.Button((current ? "> " : "") + AttackSecureRules.DisplayName(mode), GUILayout.Height(28f)))
+            {
+                GUI.enabled = true;
+                rounds.ServerSetGameMode(mode);
+                GUIUtility.ExitGUI();
+            }
+
+            GUI.enabled = true;
+        }
+
+        GUILayout.EndHorizontal();
+
+        if (rounds.CurrentPhase != RoundPhase.Warmup)
+        {
+            GUILayout.Label("Switching mode restarts the match.", infoStyle);
         }
 
         GUILayout.Space(6f);

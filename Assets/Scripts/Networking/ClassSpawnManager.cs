@@ -101,15 +101,8 @@ public class ClassSpawnManager : NetworkBehaviour
             requestedTeam = alternate;
         }
 
-        if (maxTeamImbalance < 0)
-        {
-            return requestedTeam;
-        }
-
-        int requestedCount = CountTeam(requestedTeam, clientId) + 1;
-        int otherCount = CountTeam(OtherTeam(requestedTeam), clientId);
-
-        if (requestedCount - otherCount <= maxTeamImbalance)
+        if (TeamBalanceRules.CanJoin(CountTeam(requestedTeam, clientId), CountTeam(OtherTeam(requestedTeam), clientId),
+            maxTeamImbalance))
         {
             return requestedTeam;
         }
@@ -157,7 +150,10 @@ public class ClassSpawnManager : NetworkBehaviour
     // so a roof or overhang over the objective is never picked; only if that
     // finds nothing (the point sits below the terrain) retry from higher up.
     // Players are ignored, so a crowd on the point never becomes the floor.
-    private static bool TryFindGround(Vector3 point, out Vector3 ground)
+    // Ground under (or up to 6 m above) a point, ignoring players. Used so a
+    // spawn point placed slightly inside the terrain never starts a player
+    // underground.
+    public static bool TryFindGround(Vector3 point, out Vector3 ground)
     {
         return TryFindGroundFrom(point, 1.5f, out ground) || TryFindGroundFrom(point, 6f, out ground);
     }
@@ -262,6 +258,15 @@ public class ClassSpawnManager : NetworkBehaviour
             {
                 position = spawnPoint.position;
                 rotation = Quaternion.Euler(0f, spawnPoint.eulerAngles.y, 0f);
+
+                // Stand the player on whatever is under the spawn point. The
+                // base points sit at y 0.1 but the ground there is about 1 m
+                // up, and a player that starts inside a terrain collider can
+                // drop straight through the world.
+                if (TryFindGround(spawnPoint.position, out Vector3 ground))
+                {
+                    position = ground;
+                }
             }
         }
 

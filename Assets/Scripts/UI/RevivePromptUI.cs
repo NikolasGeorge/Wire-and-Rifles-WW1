@@ -18,6 +18,9 @@ public class RevivePromptUI : MonoBehaviour
 
     [Header("Messages")]
     public string availableText = "HOLD E TO REVIVE";
+
+    [Tooltip("Prompt with the player's revive key filled in for {0}.")]
+    public string availableTextFormat = "HOLD {0} TO REVIVE";
     public string revivingTextFormat = "REVIVING {0}";
     public string gettingRevivedTextFormat = "GETTING REVIVED BY {0}";
 
@@ -46,6 +49,11 @@ public class RevivePromptUI : MonoBehaviour
     public void ShowAvailablePrompt(float savedProgress01)
     {
         Show(savedProgress01, availableText);
+    }
+
+    public void ShowAvailablePrompt(float savedProgress01, string keyName)
+    {
+        Show(savedProgress01, string.Format(availableTextFormat, keyName));
     }
 
     public void ShowReviving(float progress01, string targetName)

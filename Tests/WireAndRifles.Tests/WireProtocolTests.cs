@@ -118,6 +118,19 @@ namespace WireAndRifles.Tests
                 Assert.That((byte)RoundEndReason.None, Is.EqualTo(0));
                 Assert.That((byte)RoundEndReason.Tickets, Is.EqualTo(1));
                 Assert.That((byte)RoundEndReason.TimeLimit, Is.EqualTo(2));
+                Assert.That((byte)RoundEndReason.SectorsTaken, Is.EqualTo(3));
+                Assert.That((byte)RoundEndReason.AttackHeld, Is.EqualTo(4));
+            });
+        }
+
+        [Test]
+        public void GameModeValuesAreStable()
+        {
+            // Conquest must stay 0 so an unsynced client plays the old mode.
+            Assert.Multiple(() =>
+            {
+                Assert.That((byte)GameMode.Conquest, Is.EqualTo(0));
+                Assert.That((byte)GameMode.AttackAndSecure, Is.EqualTo(1));
             });
         }
     }

@@ -68,7 +68,9 @@ public partial class TeamTicketManager : NetworkBehaviour
 
     // True on a connected client that is not the server. Offline single-player
     // keeps the original fully-local behavior.
-    private bool IsRemoteClientOnly => IsClientInitialized && !IsServerInitialized;
+    // Safe before Fish-Net has set the object up (Awake, OnEnable of UI that
+    // reads this early), when the NetworkObject reference is still empty.
+    private bool IsRemoteClientOnly => NetworkObject != null && IsClientInitialized && !IsServerInitialized;
 
     private void Awake()
     {
@@ -99,6 +101,8 @@ public partial class TeamTicketManager : NetworkBehaviour
         base.OnStartServer();
 
         ServerResetMatchState();
+        ServerStartScores();
+        ServerApplyPendingGameMode();
         ServerBeginMatchFlow();
     }
 
@@ -150,6 +154,8 @@ public partial class TeamTicketManager : NetworkBehaviour
 
     private void Update()
     {
+        ClientTickPingReport();
+
         if (IsRemoteClientOnly)
         {
             return;
@@ -168,7 +174,8 @@ public partial class TeamTicketManager : NetworkBehaviour
             ServerTickRoundFlow();
         }
 
-        if (!enableObjectiveTicketBleed || matchState != MatchState.InProgress || !RoundRules.CountsTickets(CurrentPhase))
+        if (!enableObjectiveTicketBleed || !UsesObjectiveBleed || matchState != MatchState.InProgress
+            || !RoundRules.CountsTickets(CurrentPhase))
         {
             return;
         }
@@ -202,7 +209,7 @@ public partial class TeamTicketManager : NetworkBehaviour
         }
 
         if (amount <= 0 || team == Team.Neutral || matchState != MatchState.InProgress
-            || !RoundRules.CountsTickets(CurrentPhase))
+            || !RoundRules.CountsTickets(CurrentPhase) || !PaysTickets(team))
         {
             return;
         }

@@ -1,3 +1,5 @@
+using FishNet.Connection;
+using FishNet.Object;
 using UnityEngine;
 
 // Shared sanity checks for client-reported values. Without lag compensation
@@ -31,11 +33,55 @@ public static class ServerValidation
     // enough for a downed body, which lies within ~1.8 m of its root.
     public static float DistanceToBody(Transform body, Vector3 point)
     {
-        Vector3 bottom = body.position + Vector3.up * BodyBottomHeight;
-        Vector3 axis = Vector3.up * (BodyTopHeight - BodyBottomHeight);
-        float t = Mathf.Clamp01(Vector3.Dot(point - bottom, axis) / axis.sqrMagnitude);
+        Vector3 feet = body.position;
 
-        return Vector3.Distance(point, bottom + axis * t);
+        return PositionHistory.DistanceToBodyAxis(feet.x, feet.y, feet.z, point.x, point.y, point.z,
+            BodyBottomHeight, BodyTopHeight);
+    }
+
+    // Interpolation delay on the way to the shooter's screen, in ticks: the
+    // player NetworkTransform interpolates 2 ticks, counted on the server and
+    // on the shooter's client.
+    private const int InterpolationTicks = 4;
+    private const double LookBackSlackSeconds = 0.1;
+    private const double MaxLookBackSeconds = 1.0;
+
+    // Clients report their own ping (for the scoreboard), so a cheat could
+    // claim a huge one to search further back in time. Pings past this are
+    // treated as this; a real player that laggy has bigger problems.
+    private const int MaxTrustedPingMs = 400;
+
+    // Distance from a point to where the target's body was at any time the
+    // shooter could have been seeing it: the last (round trip +
+    // interpolation + slack) seconds. PositiveInfinity for targets the server
+    // keeps no history for (practice dummies).
+    public static float DistanceToRecentBody(NetworkObject target, Vector3 point, NetworkConnection shooter,
+        out double lookBackSeconds)
+    {
+        lookBackSeconds = 0.0;
+
+        PlayerController controller = target != null ? target.GetComponent<PlayerController>() : null;
+
+        if (controller == null || controller.ServerHistory == null || controller.ServerHistory.Count == 0)
+        {
+            return float.PositiveInfinity;
+        }
+
+        int ping = shooter != null && TeamTicketManager.Instance != null
+            ? TeamTicketManager.Instance.ServerGetPing(shooter.ClientId)
+            : 0;
+
+        // Unknown (0) also gets the cap rather than the full look-back.
+        ping = ping <= 0 ? MaxTrustedPingMs : System.Math.Min(ping, MaxTrustedPingMs);
+
+        double tickDelta = controller.TimeManager != null ? controller.TimeManager.TickDelta : 1.0 / 30.0;
+        lookBackSeconds = PositionHistory.LookBackSeconds(ping, InterpolationTicks * tickDelta, LookBackSlackSeconds,
+            MaxLookBackSeconds);
+
+        double now = Time.timeAsDouble;
+
+        return controller.ServerHistory.MinDistanceToBody(now - lookBackSeconds, now, point.x, point.y, point.z,
+            BodyBottomHeight, BodyTopHeight);
     }
 
     // True when no world geometry sits between the two points. Players and

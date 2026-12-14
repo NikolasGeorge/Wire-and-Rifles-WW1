@@ -41,7 +41,8 @@ public class PauseMenu : MonoBehaviour
             return;
         }
 
-        if (Keyboard.current.escapeKey.wasPressedThisFrame)
+        // Esc while typing in chat only closes the chat line.
+        if (Keyboard.current.escapeKey.wasPressedThisFrame && !ChatBox.BlocksInput)
         {
             if (rebindTarget != null)
             {
@@ -157,8 +158,33 @@ public class PauseMenu : MonoBehaviour
             SetOpen(false);
         }
 
+        GUILayout.Space(8f);
+
+        if (GUILayout.Button("OPEN LOG FOLDER", ButtonStyle(), GUILayout.Height(36f)))
+        {
+            OpenLogFolder();
+        }
+
         GUILayout.Space(14f);
         GUILayout.Label("The game keeps running while paused.", HintStyle());
+        GUILayout.Label("Found a bug? Send Player.log with your report (Player-prev.log if the game crashed).",
+            new GUIStyle(HintStyle()) { wordWrap = true });
+    }
+
+    // Player.log sits in a folder few people would find on their own
+    // (AppData\LocalLow\<company>\<product>).
+    private static void OpenLogFolder()
+    {
+        string logPath = Application.consoleLogPath;
+
+        if (string.IsNullOrEmpty(logPath))
+        {
+            Debug.LogWarning("This platform has no log file.");
+            return;
+        }
+
+        string folder = System.IO.Path.GetDirectoryName(logPath);
+        Application.OpenURL(new Uri(folder).AbsoluteUri);
     }
 
     private void DrawOptions()
@@ -240,6 +266,23 @@ public class PauseMenu : MonoBehaviour
             GameSettings.Save();
         }
 
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("Field of View", RowLabelStyle(), GUILayout.Width(160f));
+
+        float fov = GUILayout.HorizontalSlider(GameSettings.FieldOfView,
+            GameSettings.MinFieldOfView, GameSettings.MaxFieldOfView, GUILayout.Width(200f), GUILayout.Height(28f));
+        fov = Mathf.Round(fov);
+
+        GUILayout.Label(fov.ToString("0"), CenterValueStyle(), GUILayout.Width(50f));
+        GUILayout.EndHorizontal();
+
+        if (!Mathf.Approximately(fov, GameSettings.FieldOfView))
+        {
+            GameSettings.FieldOfView = fov; // live, persisted on close
+        }
+
+        GUILayout.Space(10f);
+
         bool vsync = ToggleRow("VSync", GameSettings.VSync);
         if (vsync != GameSettings.VSync)
         {
@@ -312,6 +355,13 @@ public class PauseMenu : MonoBehaviour
         if (toggleSprint != GameSettings.ToggleSprint)
         {
             GameSettings.ToggleSprint = toggleSprint;
+            GameSettings.Save();
+        }
+
+        bool showPerformance = ToggleRow("Show FPS and Ping", GameSettings.ShowPerformance);
+        if (showPerformance != GameSettings.ShowPerformance)
+        {
+            GameSettings.ShowPerformance = showPerformance;
             GameSettings.Save();
         }
     }

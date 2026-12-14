@@ -96,6 +96,10 @@ public partial class TeamTicketManager
         endReason = RoundEndReason.None;
         ServerSyncScore();
 
+        // Warmup is free play in any mode; the attack starts with round 1.
+        attacker = Team.Neutral;
+        ServerSyncAttackState();
+
         ServerSetPhase(RoundPhase.Warmup, 0f);
     }
 
@@ -123,7 +127,11 @@ public partial class TeamTicketManager
                 break;
 
             case RoundPhase.Live:
-                if (roundTimeLimitMinutes > 0f && TickPhaseTimer())
+                if (IsAttackRound)
+                {
+                    ServerTickAttackRound();
+                }
+                else if (roundTimeLimitMinutes > 0f && TickPhaseTimer())
                 {
                     EndRound(RoundRules.ResultForTimeLimit(alliedPowersTickets, centralPowersTickets),
                         RoundEndReason.TimeLimit);
@@ -180,6 +188,7 @@ public partial class TeamTicketManager
     private void ServerStartPreRound(bool newMatch, bool replayRound = false)
     {
         ServerResetWorld();
+        ServerClearScores();
 
         if (newMatch)
         {
@@ -194,6 +203,7 @@ public partial class TeamTicketManager
 
         endReason = RoundEndReason.None;
         ServerSyncScore();
+        ServerSetUpGameModeForRound();
 
         if (preRoundSeconds > 0f)
         {
@@ -209,7 +219,8 @@ public partial class TeamTicketManager
     private void ServerGoLive()
     {
         bleedTimer = 0f;
-        ServerSetPhase(RoundPhase.Live, roundTimeLimitMinutes > 0f ? roundTimeLimitMinutes * 60f : 0f);
+        float seconds = IsAttackRound ? SectorSeconds : roundTimeLimitMinutes > 0f ? roundTimeLimitMinutes * 60f : 0f;
+        ServerSetPhase(RoundPhase.Live, seconds);
 
         Debug.Log("Round " + roundNumber + " is live.");
     }
@@ -379,6 +390,13 @@ public partial class TeamTicketManager
         else
         {
             DrawRoundStatus();
+            DrawSectorBanner();
+        }
+
+        if (networked)
+        {
+            DrawKillFeed();
+            DrawScoreboard();
         }
     }
 
@@ -436,10 +454,22 @@ public partial class TeamTicketManager
             case RoundPhase.PreRound:
                 title = "ROUND " + RoundNumber + " STARTS IN " + PhaseSecondsRemaining;
                 sub = ScoreLine();
+
+                if (IsAttackRound)
+                {
+                    string role = RoleLabel(LocalPlayerTeam());
+                    sub = "ATTACK AND SECURE   |   " + (role.Length > 0 ? "YOU ARE " + role + "   |   " : "") + sub;
+                }
                 titleColor = new Color(1f, 0.85f, 0.4f);
                 break;
 
             case RoundPhase.Live:
+                if (IsAttackRound)
+                {
+                    DrawAttackRoundStatus(out title, out sub, out titleColor);
+                    break;
+                }
+
                 if (roundTimeLimitMinutes > 0f)
                 {
                     int secondsLeft = PhaseSecondsRemaining;
@@ -521,6 +551,11 @@ public partial class TeamTicketManager
     {
         int allied = GetTickets(Team.AlliedPowers);
         int central = GetTickets(Team.CentralPowers);
+
+        if (LastEndReason == RoundEndReason.SectorsTaken || LastEndReason == RoundEndReason.AttackHeld)
+        {
+            return AttackReasonLine(result);
+        }
 
         if (LastEndReason == RoundEndReason.TimeLimit)
         {

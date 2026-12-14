@@ -37,7 +37,13 @@ public enum RoundEndReason : byte
 {
     None = 0,
     Tickets = 1,
-    TimeLimit = 2
+    TimeLimit = 2,
+
+    // Attack and Secure: the attackers took the last sector.
+    SectorsTaken = 3,
+
+    // Attack and Secure: the sector clock ran out with no attacker on a point.
+    AttackHeld = 4
 }
 
 public static class RoundRules

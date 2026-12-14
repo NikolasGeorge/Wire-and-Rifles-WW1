@@ -60,15 +60,22 @@ public class TeamTicketUI : MonoBehaviour
 
         if (alliedPowersTicketText != null)
         {
-            alliedPowersTicketText.text = "Allied Powers: " + ticketManager.GetTickets(Team.AlliedPowers);
+            alliedPowersTicketText.text = "Allied Powers: " + TicketText(Team.AlliedPowers);
             alliedPowersTicketText.color = GetTeamColor(Team.AlliedPowers);
         }
 
         if (centralPowersTicketText != null)
         {
-            centralPowersTicketText.text = "Central Powers: " + ticketManager.GetTickets(Team.CentralPowers);
+            centralPowersTicketText.text = "Central Powers: " + TicketText(Team.CentralPowers);
             centralPowersTicketText.color = GetTeamColor(Team.CentralPowers);
         }
+    }
+
+    // Attack and Secure defenders have no ticket limit, so a count would
+    // only mislead.
+    private string TicketText(Team team)
+    {
+        return ticketManager.PaysTickets(team) ? ticketManager.GetTickets(team).ToString() : "DEFENDING";
     }
 
     private Color GetTeamColor(Team team)

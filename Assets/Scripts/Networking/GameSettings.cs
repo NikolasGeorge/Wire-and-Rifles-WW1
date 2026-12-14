@@ -20,7 +20,8 @@ public enum GameAction
     Slot1,
     Slot2,
     Slot3,
-    Slot4
+    Slot4,
+    Revive
 }
 
 // Central, persistent client settings (Graphics / Audio / Keybinds /
@@ -35,6 +36,11 @@ public static class GameSettings
     public static int QualityLevel;
     public static bool Fullscreen;
     public static bool VSync;
+    public static float FieldOfView = DefaultFieldOfView; // hip-fire vertical FOV; aiming zoom is per weapon
+
+    public const float DefaultFieldOfView = 80f;
+    public const float MinFieldOfView = 65f;
+    public const float MaxFieldOfView = 100f;
 
     // ---- Audio ----
     public static float MasterVolume;
@@ -45,6 +51,7 @@ public static class GameSettings
     public static bool ToggleAds;    // right-click toggles ADS, vs. hold
     public static bool ToggleSprint; // tap Sprint to latch, vs. hold
     public static float MouseSensitivity = 1f; // multiplier on the player's base look speed
+    public static bool ShowPerformance = true;  // FPS and ping in the top-right corner
 
     public const float MinSensitivity = 0.2f;
     public const float MaxSensitivity = 3f;
@@ -75,7 +82,8 @@ public static class GameSettings
         { GameAction.Slot1, Key.Digit1 },
         { GameAction.Slot2, Key.Digit2 },
         { GameAction.Slot3, Key.Digit3 },
-        { GameAction.Slot4, Key.Digit4 }
+        { GameAction.Slot4, Key.Digit4 },
+        { GameAction.Revive, Key.E }
     };
 
     // Apply saved settings at startup, before any scene input runs.
@@ -99,6 +107,7 @@ public static class GameSettings
         QualityLevel = PlayerPrefs.GetInt("gfx_quality", QualitySettings.GetQualityLevel());
         Fullscreen = PlayerPrefs.GetInt("gfx_fullscreen", Screen.fullScreen ? 1 : 0) == 1;
         VSync = PlayerPrefs.GetInt("gfx_vsync", QualitySettings.vSyncCount > 0 ? 1 : 0) == 1;
+        FieldOfView = Mathf.Clamp(PlayerPrefs.GetFloat("gfx_fov", DefaultFieldOfView), MinFieldOfView, MaxFieldOfView);
 
         MasterVolume = PlayerPrefs.GetFloat("aud_master", 1f);
         Muted = PlayerPrefs.GetInt("aud_muted", 0) == 1;
@@ -107,6 +116,7 @@ public static class GameSettings
         ToggleAds = PlayerPrefs.GetInt("gp_toggleads", 0) == 1;
         ToggleSprint = PlayerPrefs.GetInt("gp_togglesprint", 0) == 1;
         MouseSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat("gp_sensitivity", 1f), MinSensitivity, MaxSensitivity);
+        ShowPerformance = PlayerPrefs.GetInt("gp_showperf", 1) == 1;
         PlayerName = PlayerNameRules.Sanitize(PlayerPrefs.GetString("net_player_name", ""));
 
         binds.Clear();
@@ -133,6 +143,7 @@ public static class GameSettings
         PlayerPrefs.SetInt("gfx_quality", QualityLevel);
         PlayerPrefs.SetInt("gfx_fullscreen", Fullscreen ? 1 : 0);
         PlayerPrefs.SetInt("gfx_vsync", VSync ? 1 : 0);
+        PlayerPrefs.SetFloat("gfx_fov", FieldOfView);
 
         PlayerPrefs.SetFloat("aud_master", MasterVolume);
         PlayerPrefs.SetInt("aud_muted", Muted ? 1 : 0);
@@ -141,6 +152,7 @@ public static class GameSettings
         PlayerPrefs.SetInt("gp_toggleads", ToggleAds ? 1 : 0);
         PlayerPrefs.SetInt("gp_togglesprint", ToggleSprint ? 1 : 0);
         PlayerPrefs.SetFloat("gp_sensitivity", MouseSensitivity);
+        PlayerPrefs.SetInt("gp_showperf", ShowPerformance ? 1 : 0);
 
         foreach (KeyValuePair<GameAction, Key> pair in binds)
         {
@@ -204,7 +216,8 @@ public static class GameSettings
 
     public static bool Held(GameAction action)
     {
-        if (Keyboard.current == null)
+        // Typing in chat must not walk, reload or build.
+        if (Keyboard.current == null || ChatBox.BlocksInput)
         {
             return false;
         }
@@ -215,7 +228,8 @@ public static class GameSettings
 
     public static bool Pressed(GameAction action)
     {
-        if (Keyboard.current == null)
+        // Typing in chat must not walk, reload or build.
+        if (Keyboard.current == null || ChatBox.BlocksInput)
         {
             return false;
         }

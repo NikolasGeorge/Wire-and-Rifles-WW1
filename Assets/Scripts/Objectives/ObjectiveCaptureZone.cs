@@ -24,6 +24,12 @@ public class ObjectiveCaptureZone : NetworkBehaviour
     public bool allowContestedTugOfWar = true;
     public float contestedCaptureMultiplier = 1f;
 
+    [Header("Attack and Secure")]
+    [Tooltip("Sector for Attack and Secure, counted from the Allied base (1 = nearest it). Objectives with the same " +
+        "number are taken together. 0 = automatic: one sector per objective, ordered by distance between the bases. " +
+        "Numbers are only used when every objective has one.")]
+    public int attackSector;
+
     [Header("Decay")]
     public bool decayWhenNoTeamHasAdvantage = true;
     public float decayTimeToStableState = 10f;
@@ -40,10 +46,19 @@ public class ObjectiveCaptureZone : NetworkBehaviour
     private readonly SyncVar<float> syncControlPercent = new SyncVar<float>();
     private readonly SyncVar<Team> syncControllingTeam = new SyncVar<Team>();
     private readonly SyncVar<bool> syncIsContested = new SyncVar<bool>();
+    private readonly SyncVar<bool> syncIsLocked = new SyncVar<bool>();
+
+    private bool isLocked;
+
+    // Attack and Secure: a point behind or ahead of the front. It keeps its
+    // owner, cannot be captured and does not decay.
+    public bool IsLocked => IsRemoteClientOnly ? syncIsLocked.Value : isLocked;
 
     // True on a connected client that is not the server. Offline single-player
     // keeps the original fully-local simulation.
-    private bool IsRemoteClientOnly => IsClientInitialized && !IsServerInitialized;
+    // Safe before Fish-Net has set the object up (Awake, OnEnable of UI that
+    // reads this early), when the NetworkObject reference is still empty.
+    private bool IsRemoteClientOnly => NetworkObject != null && IsClientInitialized && !IsServerInitialized;
 
     public float ControlPercent => controlPercent;
     public float ControlProgress01 => Mathf.Clamp01(Mathf.Abs(controlPercent) / 100f);
@@ -86,6 +101,42 @@ public class ObjectiveCaptureZone : NetworkBehaviour
         SetControlPercentFromTeam(controllingTeam);
         IsContested = false;
         wasContested = false;
+        SetLocked(false);
+    }
+
+    // Attack and Secure: hand the point to a team, fully held, and lock or
+    // unlock it. No capture event: this is the mode setting up the front.
+    public void ServerSetAttackState(Team owner, bool locked)
+    {
+        controllingTeam = owner;
+        SetControlPercentFromTeam(owner);
+        IsContested = false;
+        wasContested = false;
+        SetLocked(locked);
+    }
+
+    public void ServerSetLocked(bool locked)
+    {
+        SetLocked(locked);
+    }
+
+    private void SetLocked(bool locked)
+    {
+        // A fight that was going on when the point locked is over; tell the
+        // HUD so a "contested" message does not hang around.
+        if (locked && wasContested)
+        {
+            wasContested = false;
+            IsContested = false;
+            RaiseObjectiveEvent(ObjectiveEventType.ContestedEnded, Team.Neutral);
+        }
+
+        isLocked = locked;
+
+        if (IsServerInitialized)
+        {
+            syncIsLocked.Value = locked;
+        }
     }
 
     private void Update()
@@ -100,9 +151,17 @@ public class ObjectiveCaptureZone : NetworkBehaviour
 
         // Points freeze once the round is decided and on the pre-round deploy
         // screen; the next round resets them.
-        if (TeamTicketManager.CaptureAllowed)
+        if (TeamTicketManager.CaptureAllowed && !isLocked)
         {
             SimulateCapture();
+        }
+        else if (isLocked)
+        {
+            // Nobody fights over a locked point; keep counts at zero so the
+            // round logic never reads stale attackers on it.
+            AlliedPowerCount = 0;
+            CentralPowerCount = 0;
+            IsContested = false;
         }
 
         if (IsServerInitialized)
@@ -365,12 +424,42 @@ public class ObjectiveCaptureZone : NetworkBehaviour
     {
         if (IsServerInitialized)
         {
+            if (eventType == ObjectiveEventType.Captured)
+            {
+                ServerCreditCapture(relatedTeam);
+            }
+
             // All clients (including the host's client) receive it via the RPC.
             ObserversRaiseObjectiveEvent(eventType, relatedTeam);
             return;
         }
 
         OnObjectiveEvent?.Invoke(this, eventType, relatedTeam);
+    }
+
+    // Everyone on the capturing team who is standing in the zone and able to
+    // capture at that moment gets a capture on the scoreboard.
+    private void ServerCreditCapture(Team capturingTeam)
+    {
+        if (TeamTicketManager.Instance == null)
+        {
+            return;
+        }
+
+        foreach (PlayerTeam playerTeam in playersInZone)
+        {
+            if (playerTeam == null || playerTeam.team != capturingTeam || !playerTeam.CanCaptureObjective())
+            {
+                continue;
+            }
+
+            NetworkObject playerObject = playerTeam.GetComponentInParent<NetworkObject>();
+
+            if (playerObject != null && playerObject.Owner != null && playerObject.Owner.IsValid)
+            {
+                TeamTicketManager.Instance.ServerRecordCapture(playerObject.Owner.ClientId);
+            }
+        }
     }
 
     [ObserversRpc]

@@ -64,9 +64,24 @@ public class PlayerNetworkHealth : NetworkBehaviour
     public Vector3 downedBodyLocalEulerAngles = new Vector3(90f, 0f, 0f);
     public float downedCameraHeight = 0.5f;
 
+    [Tooltip("Lay the downed body where it fits: away from walls (it turns to the side or the other way if a wall is " +
+        "behind) and along a slope instead of sticking out of it.")]
+    public bool placeDownedBody = true;
+
+    [Tooltip("Room a lying body needs, feet to head, in metres.")]
+    public float downedBodyLength = 1.7f;
+
+    [Tooltip("Most the body tilts to follow a slope, in degrees.")]
+    public float downedMaxTiltDegrees = 25f;
+
     private readonly SyncVar<float> syncHealth = new SyncVar<float>();
     private readonly SyncVar<PlayerLifeState> syncState = new SyncVar<PlayerLifeState>();
     private readonly SyncVar<float> syncBleedOut = new SyncVar<float>();
+
+    // Name of the medic currently holding E on this downed player, or empty.
+    // Only the downed player's own screen shows it.
+    private readonly SyncVar<string> syncReviverName = new SyncVar<string>("");
+    private float serverReviverSeenUntil;
 
     private PlayerNetworkSetup setup;
     private PlayerController playerController;
@@ -242,6 +257,30 @@ public class PlayerNetworkHealth : NetworkBehaviour
         return killed;
     }
 
+    // Damage from another player (or yourself), so a death can be credited
+    // on the scoreboard and in the kill feed. method is what the feed shows,
+    // e.g. the weapon name.
+    public bool ServerTakeDamage(float damage, Vector3 sourcePosition, PlayerNetworkSetup attacker, string method)
+    {
+        if (attacker != null && ServerCanTakeDamage)
+        {
+            ServerNoteDamage(attacker, method);
+        }
+
+        return ServerTakeDamage(damage, sourcePosition);
+    }
+
+    // Damage nobody fired: barbed wire, a fire you walked into yourself.
+    public bool ServerTakeHazardDamage(float damage, string hazard)
+    {
+        if (ServerCanTakeDamage)
+        {
+            ServerNoteDamage(null, hazard);
+        }
+
+        return ServerTakeDamage(damage);
+    }
+
     [TargetRpc]
     private void TargetDamageFrom(NetworkConnection connection, Vector3 sourcePosition)
     {
@@ -363,6 +402,25 @@ public class PlayerNetworkHealth : NetworkBehaviour
     public void RequestSuicide()
     {
         serverSpawnProtectedUntil = 0f;
+
+        // Redeploying cannot dodge a kill: whoever downed you, or hurt you
+        // in the last few seconds, still gets it.
+        DamageCredit recent = ServerRecentCredit();
+
+        if (syncState.Value == PlayerLifeState.Downed)
+        {
+            serverLastCredit = null;
+            serverLastDamageMethod = serverDownedMethod;
+        }
+        else if (recent != null && recent.ClientId != (Owner != null ? Owner.ClientId : -1))
+        {
+            serverLastDamageMethod = recent.Method;
+        }
+        else
+        {
+            ServerNoteDamage(setup, "Redeploy");
+        }
+
         ServerTakeDamage(maxHealth + downedHealth + 100f);
     }
 
@@ -437,6 +495,12 @@ public class PlayerNetworkHealth : NetworkBehaviour
                     burnDamageAccumulator = 0f;
 
                     bool landed = ServerCanTakeDamage;
+
+                    if (landed)
+                    {
+                        ServerNoteDamage(serverBurnSource, "Fire");
+                    }
+
                     bool killed = ServerTakeDamage(burnTick);
 
                     if (landed && serverBurnSource != null)
@@ -484,6 +548,15 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
     private void ServerUpdate()
     {
+        // The medic's client refreshes this a few times a second while the
+        // key is held; it lapses on its own when they let go, look away,
+        // die or disconnect.
+        if (!string.IsNullOrEmpty(syncReviverName.Value)
+            && (Time.time > serverReviverSeenUntil || syncState.Value != PlayerLifeState.Downed))
+        {
+            syncReviverName.Value = "";
+        }
+
         if (syncState.Value == PlayerLifeState.Downed)
         {
             serverBleedOutRemaining -= Time.deltaTime;
@@ -572,6 +645,8 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
     private void ServerEnterDowned()
     {
+        serverDownedCredit = ServerRecentCredit();
+        serverDownedMethod = serverLastDamageMethod;
         serverBleedOutRemaining = bleedOutTime;
         syncBleedOut.Value = bleedOutTime;
         syncState.Value = PlayerLifeState.Downed;
@@ -597,9 +672,101 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
         Debug.Log(gameObject.name + " died. Reason: " + reason);
 
+        ServerReportDeath(reason == "Bleedout" || reason == "Gave up");
+
         if (TeamTicketManager.Instance != null && playerTeam != null)
         {
             TeamTicketManager.Instance.ConsumeTickets(playerTeam.team, 1, gameObject.name + " death");
+        }
+    }
+
+    // ---- Kill credit ----
+    // Who gets the kill. Names and ids are copied when the damage lands, so
+    // the credit survives the attacker dying and despawning during a long
+    // bleedout.
+
+    [Header("Kill Credit")]
+    [Tooltip("A player who hurt you this recently gets the kill if something else (wire, fire, a fall) finishes you.")]
+    public float killCreditSeconds = 10f;
+
+    private sealed class DamageCredit
+    {
+        public int ClientId;
+        public string Name;
+        public Team Team;
+        public string Method;
+        public float Time;
+    }
+
+    private DamageCredit serverLastCredit;
+    private string serverLastDamageMethod;
+    private DamageCredit serverDownedCredit;
+    private string serverDownedMethod;
+
+    private void ServerNoteDamage(PlayerNetworkSetup attacker, string method)
+    {
+        serverLastDamageMethod = method;
+
+        if (attacker == null || attacker.Owner == null || !attacker.Owner.IsValid)
+        {
+            return;
+        }
+
+        serverLastCredit = new DamageCredit
+        {
+            ClientId = attacker.Owner.ClientId,
+            Name = attacker.PlayerName,
+            Team = attacker.AssignedTeam,
+            Method = method,
+            Time = Time.time
+        };
+    }
+
+    private DamageCredit ServerRecentCredit()
+    {
+        return serverLastCredit != null && Time.time - serverLastCredit.Time <= killCreditSeconds
+            ? serverLastCredit
+            : null;
+    }
+
+    // Bleeding out credits whoever put you down, even if someone else shot
+    // the body since. Being finished credits the finisher.
+    private void ServerReportDeath(bool bledOut)
+    {
+        DamageCredit recent = ServerRecentCredit();
+        DamageCredit credit = bledOut ? serverDownedCredit ?? recent : recent ?? serverDownedCredit;
+
+        string method = bledOut ? serverDownedMethod : serverLastDamageMethod;
+
+        if (credit != null && string.IsNullOrEmpty(method))
+        {
+            method = credit.Method;
+        }
+
+        if (bledOut && credit == null && string.IsNullOrEmpty(method))
+        {
+            method = "Bled out";
+        }
+
+        KillReport report = new KillReport
+        {
+            VictimClientId = Owner != null && Owner.IsValid ? Owner.ClientId : -1,
+            VictimName = setup != null ? setup.PlayerName : gameObject.name,
+            VictimTeam = playerTeam != null ? playerTeam.team : Team.Neutral,
+            KillerClientId = credit != null ? credit.ClientId : -1,
+            KillerName = credit != null ? credit.Name : null,
+            KillerTeam = credit != null ? credit.Team : Team.Neutral,
+            Method = method
+        };
+
+        serverLastCredit = null;
+        serverLastDamageMethod = null;
+        serverDownedCredit = null;
+        serverDownedMethod = null;
+
+        if (TeamTicketManager.Instance != null)
+        {
+            TeamTicketManager.Instance.ServerRecordDeath(report);
         }
     }
 
@@ -634,6 +801,43 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
 
         return playerTeam != null && playerTeam.team == reviverTeam.team;
+    }
+
+    // Called on the reviver's client while hold-E is in progress, so the
+    // downed player can see help is on the way.
+    public void ReportReviveHold()
+    {
+        ServerReportReviveHold();
+    }
+
+    [ServerRpc(RequireOwnership = false)]
+    private void ServerReportReviveHold(NetworkConnection sender = null)
+    {
+        if (syncState.Value != PlayerLifeState.Downed || sender == null || sender.FirstObject == null)
+        {
+            return;
+        }
+
+        NetworkObject reviverObject = sender.FirstObject;
+        PlayerNetworkSetup reviverSetup = reviverObject.GetComponent<PlayerNetworkSetup>();
+        PlayerNetworkHealth reviverHealth = reviverObject.GetComponent<PlayerNetworkHealth>();
+
+        if (reviverSetup == null || playerTeam == null || reviverSetup.AssignedTeam != playerTeam.team
+            || (reviverHealth != null && reviverHealth.State != PlayerLifeState.Alive)
+            || !PlayerClasses.Get(reviverSetup.AssignedClass).canRevive
+            || Vector3.Distance(reviverObject.transform.position, transform.position) > maxReviveDistance + 1f)
+        {
+            return;
+        }
+
+        serverReviverSeenUntil = Time.time + 0.75f;
+
+        string reviverName = string.IsNullOrEmpty(reviverSetup.PlayerName) ? PlayerNameRules.Fallback : reviverSetup.PlayerName;
+
+        if (syncReviverName.Value != reviverName)
+        {
+            syncReviverName.Value = reviverName;
+        }
     }
 
     // Called on the reviver's client after their hold-E completes. This runs
@@ -688,10 +892,17 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
 
         ServerRevive(maxHealth);
+
+        if (TeamTicketManager.Instance != null)
+        {
+            TeamTicketManager.Instance.ServerRecordRevive(sender.ClientId);
+        }
     }
 
     private void ServerRevive(float restoredHealth)
     {
+        serverDownedCredit = null;
+        serverDownedMethod = null;
         serverBleedOutRemaining = 0f;
         syncBleedOut.Value = 0f;
         syncHealth.Value = Mathf.Clamp(restoredHealth, 1f, maxHealth);
@@ -822,6 +1033,17 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
 
         GUI.Label(new Rect(0f, GuiScale.Height * 0.55f, GuiScale.Width, 120f), text, style);
+
+        string reviverName = syncReviverName.Value;
+
+        if (!string.IsNullOrEmpty(reviverName))
+        {
+            GUIStyle reviveStyle = new GUIStyle(style) { fontSize = 22 };
+            reviveStyle.normal.textColor = new Color(0.45f, 1f, 0.5f);
+
+            GUI.Label(new Rect(0f, GuiScale.Height * 0.55f - 44f, GuiScale.Width, 36f),
+                "BEING REVIVED BY " + reviverName.ToUpper(), reviveStyle);
+        }
     }
 
     // Bottom-left health bar. While downed it shows the remaining downed pool.
@@ -892,6 +1114,146 @@ public class PlayerNetworkHealth : NetworkBehaviour
     private Quaternion modelStandingLocalRotation;
     private bool modelPoseCached;
 
+    // Downed body placement (clients only): re-placed when the body moves,
+    // e.g. a player downed mid-air landing.
+    private const float DownedPlacementCheckSeconds = 0.2f;
+    private const float DownedPlacementMoveThreshold = 0.2f;
+    private const float DownedWallCheckHeight = 0.4f;
+
+    private static readonly RaycastHit[] placementHits = new RaycastHit[16];
+    private readonly float[] placementClearances = new float[4];
+
+    private bool downedBodyLaid;
+    private Vector3 downedPlacedAt;
+    private float nextDownedPlacementCheck;
+
+    private void LateUpdate()
+    {
+        if (!downedBodyLaid || soldierModel == null || Time.time < nextDownedPlacementCheck)
+        {
+            return;
+        }
+
+        nextDownedPlacementCheck = Time.time + DownedPlacementCheckSeconds;
+
+        if ((transform.position - downedPlacedAt).sqrMagnitude > DownedPlacementMoveThreshold * DownedPlacementMoveThreshold)
+        {
+            LayDownedBody();
+        }
+    }
+
+    // Lies the soldier rig down: backwards from where the player faced if
+    // there is room, otherwise the other way or to a side, then tilted to
+    // follow the ground between feet and head. Visual only; each client
+    // works it out from the same position and world.
+    private void LayDownedBody()
+    {
+        downedPlacedAt = transform.position;
+
+        Quaternion lying = modelStandingLocalRotation * Quaternion.Euler(-90f, 0f, 0f);
+
+        if (!placeDownedBody)
+        {
+            soldierModel.localRotation = lying;
+            return;
+        }
+
+        Transform parent = soldierModel.parent;
+        Quaternion parentRotation = parent != null ? parent.rotation : Quaternion.identity;
+        Quaternion worldLying = parentRotation * lying;
+        Vector3 feet = soldierModel.position;
+        float[] yaws = DownedPoseRules.YawCandidates;
+
+        for (int i = 0; i < yaws.Length; i++)
+        {
+            Vector3 headDirection = HeadDirection(Quaternion.AngleAxis(yaws[i], Vector3.up) * worldLying);
+            placementClearances[i] = headDirection == Vector3.zero ? 0f : BodyClearance(feet, headDirection);
+        }
+
+        int pick = Mathf.Max(0, DownedPoseRules.PickDirection(placementClearances, downedBodyLength));
+        Quaternion worldBody = Quaternion.AngleAxis(yaws[pick], Vector3.up) * worldLying;
+        Vector3 head = HeadDirection(worldBody);
+
+        if (head != Vector3.zero)
+        {
+            float run = downedBodyLength * 0.85f;
+
+            if (TryGroundHeight(feet, out float feetGround) && TryGroundHeight(feet + head * run, out float headGround))
+            {
+                float pitch = DownedPoseRules.SlopePitchDegrees(headGround - feetGround, run, downedMaxTiltDegrees);
+
+                // Rotating about (head x up) by +pitch raises the head.
+                worldBody = Quaternion.AngleAxis(pitch, Vector3.Cross(head, Vector3.up)) * worldBody;
+            }
+        }
+
+        soldierModel.localRotation = Quaternion.Inverse(parentRotation) * worldBody;
+    }
+
+    // Flat direction from the feet to the head of a lying rig (its up axis).
+    private static Vector3 HeadDirection(Quaternion worldRotation)
+    {
+        Vector3 direction = worldRotation * Vector3.up;
+        direction.y = 0f;
+
+        return direction.sqrMagnitude < 0.01f ? Vector3.zero : direction.normalized;
+    }
+
+    // Free distance from the feet along the ground towards the head, at knee
+    // height so low cover and walls count but bumps in the ground do not.
+    private float BodyClearance(Vector3 feet, Vector3 direction)
+    {
+        float reach = downedBodyLength + 0.1f;
+        int count = Physics.RaycastNonAlloc(feet + Vector3.up * DownedWallCheckHeight, direction, placementHits, reach,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+        float clearance = reach;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (!IsBodyCollider(placementHits[i].collider))
+            {
+                clearance = Mathf.Min(clearance, placementHits[i].distance);
+            }
+        }
+
+        return clearance;
+    }
+
+    private bool TryGroundHeight(Vector3 point, out float height)
+    {
+        int count = Physics.RaycastNonAlloc(point + Vector3.up * 1.2f, Vector3.down, placementHits, 3f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+        height = float.NegativeInfinity;
+
+        // The highest surface under the point, ignoring anything well above
+        // the feet (a table, a wall top, an overhang): a body lies on the
+        // ground, not on whatever is above it.
+        float highestGround = point.y + 0.7f;
+
+        for (int i = 0; i < count; i++)
+        {
+            float y = placementHits[i].point.y;
+
+            if (y <= highestGround && !IsBodyCollider(placementHits[i].collider))
+            {
+                height = Mathf.Max(height, y);
+            }
+        }
+
+        return !float.IsNegativeInfinity(height);
+    }
+
+    // Players (this one included) and practice dummies are not walls or
+    // ground for a body to lie on.
+    private static bool IsBodyCollider(Collider collider)
+    {
+        return collider == null
+            || collider.GetComponentInParent<PlayerNetworkHealth>() != null
+            || collider.GetComponentInParent<HealthComponent>() != null;
+    }
+
     // Downed/dead bodies should not physically block living players.
     private void SetBodyCollisionIgnored(bool ignored)
     {
@@ -944,9 +1306,16 @@ public class PlayerNetworkHealth : NetworkBehaviour
                 }
 
                 soldierModel.localPosition = modelStandingLocalPosition;
-                soldierModel.localRotation = downed
-                    ? modelStandingLocalRotation * Quaternion.Euler(-90f, 0f, 0f)
-                    : modelStandingLocalRotation;
+                downedBodyLaid = downed;
+
+                if (downed)
+                {
+                    LayDownedBody();
+                }
+                else
+                {
+                    soldierModel.localRotation = modelStandingLocalRotation;
+                }
             }
             else
             {

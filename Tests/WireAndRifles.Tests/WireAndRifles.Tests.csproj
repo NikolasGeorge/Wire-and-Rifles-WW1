@@ -29,12 +29,23 @@
   <ItemGroup>
     <Compile Include="../../Assets/Scripts/Networking/PlayerClasses.cs" Link="Game/PlayerClasses.cs" />
     <Compile Include="../../Assets/Scripts/Networking/DamageTypes.cs" Link="Game/DamageTypes.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/BotSteering.cs" Link="Game/BotSteering.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/FrameStats.cs" Link="Game/FrameStats.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/PositionHistory.cs" Link="Game/PositionHistory.cs" />
+    <Compile Include="../../Assets/Scripts/Characters/DownedPoseRules.cs" Link="Game/DownedPoseRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/ChatRules.cs" Link="Game/ChatRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/JoinAddress.cs" Link="Game/JoinAddress.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/JoinRules.cs" Link="Game/JoinRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/PlayerNameRules.cs" Link="Game/PlayerNameRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/ServerLaunchOptions.cs" Link="Game/ServerLaunchOptions.cs" />
     <Compile Include="../../Assets/Scripts/Teams/Teams.cs" Link="Game/Teams.cs" />
     <Compile Include="../../Assets/Scripts/Teams/RoundRules.cs" Link="Game/RoundRules.cs" />
+    <Compile Include="../../Assets/Scripts/Teams/AttackSecureRules.cs" Link="Game/AttackSecureRules.cs" />
+    <Compile Include="../../Assets/Scripts/Teams/ScoreRules.cs" Link="Game/ScoreRules.cs" />
+    <Compile Include="../../Assets/Scripts/Teams/TeamBalanceRules.cs" Link="Game/TeamBalanceRules.cs" />
     <Compile Include="../../Assets/Scripts/UI/ObjectiveEventType.cs" Link="Game/ObjectiveEventType.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/WeaponProfiles.cs" Link="Game/WeaponProfiles.cs" />
+    <Compile Include="../../Assets/Editor/BuildVersion.cs" Link="Game/BuildVersion.cs" />
   </ItemGroup>
 
   <ItemGroup>
