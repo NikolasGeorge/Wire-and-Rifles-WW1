@@ -169,3 +169,7 @@ Packages/packages-lock.json linguist-generated
 
 # Exceptions for .asset files such as lightning pre-baking
 LightingData.asset     binary
+
+# Terrain heightmaps are binary even with Force Text serialization: no
+# line-ending conversion, or the heights get corrupted on commit.
+Assets/New[[:space:]]Terrain.asset binary

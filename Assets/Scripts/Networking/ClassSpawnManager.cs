@@ -115,11 +115,53 @@ public class ClassSpawnManager : NetworkBehaviour
         return OtherTeam(requestedTeam);
     }
 
-    // A spot on the ring around an objective with ground under it and room
-    // for a standing player. Falls back to the plain ring point if every
-    // attempt is blocked.
-    private Vector3 FindObjectiveSpawnPosition(Vector3 center)
+    // One of the objective's own spawn points for the team if it has any,
+    // otherwise a spot on the ring around it; either way with ground under it
+    // and room for a standing player. Falls back to the last candidate if
+    // every attempt is blocked.
+    private Vector3 FindObjectiveSpawnPosition(ObjectiveCaptureZone zone, Team team)
     {
+        Transform[] points = zone.SpawnPointsFor(team);
+        int pointCount = 0;
+
+        if (points != null)
+        {
+            foreach (Transform point in points)
+            {
+                if (point != null) pointCount++;
+            }
+        }
+
+        if (pointCount > 0)
+        {
+            Vector3 last = Vector3.zero;
+            int start = Random.Range(0, points.Length);
+
+            for (int i = 0; i < points.Length; i++)
+            {
+                Transform point = points[(start + i) % points.Length];
+
+                if (point == null || !TryFindGround(point.position, out Vector3 ground))
+                {
+                    continue;
+                }
+
+                last = ground;
+
+                if (!Physics.CheckCapsule(ground + Vector3.up * 0.45f, ground + Vector3.up * 1.6f, 0.35f,
+                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                {
+                    return ground;
+                }
+            }
+
+            if (last != Vector3.zero)
+            {
+                return last;
+            }
+        }
+
+        Vector3 center = zone.transform.position;
         Vector3 fallback = center + Vector3.up * 0.5f;
 
         for (int attempt = 0; attempt < 8; attempt++)
@@ -245,7 +287,7 @@ public class ClassSpawnManager : NetworkBehaviour
             // the fight.
             if (spawnObjectiveIndex < zones.Count && zones[spawnObjectiveIndex].IsSpawnableFor(team))
             {
-                position = FindObjectiveSpawnPosition(zones[spawnObjectiveIndex].transform.position);
+                position = FindObjectiveSpawnPosition(zones[spawnObjectiveIndex], team);
                 positioned = true;
             }
         }

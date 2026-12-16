@@ -607,6 +607,12 @@ public class FortificationBuilder : MonoBehaviour
         ghost.transform.position = targetPoint;
         ghost.transform.rotation = Quaternion.Euler(0f, ghostYaw, 0f);
 
+        // A trench wall shows where it will really stand: base on the dig limit.
+        if (FortificationManager.LockedToDigLimit(ghostType) && grounded && supporting == null)
+        {
+            ghost.transform.position = new Vector3(targetPoint.x, FortificationManager.TrenchWallBaseY(targetPoint, ghostYaw), targetPoint.z);
+        }
+
         ghostValid = true;
         ghostInvalidReason = "";
 
@@ -622,6 +628,11 @@ public class FortificationBuilder : MonoBehaviour
         {
             ghostValid = false;
             ghostInvalidReason = "GROUND TOO STEEP";
+        }
+        else if (FortificationManager.LockedToDigLimit(ghostType) && supporting != null)
+        {
+            ghostValid = false;
+            ghostInvalidReason = "TRENCH WALLS GO ON THE GROUND";
         }
         else if (CountNearbySameType(targetPoint)
             >= FortificationManager.GetStackLimit(ghostType, FortificationManager.Instance != null ? FortificationManager.Instance.maxSameTypeStack : 2))
@@ -644,7 +655,9 @@ public class FortificationBuilder : MonoBehaviour
         // Confirm.
         if (ghostValid && GameSettings.Pressed(GameAction.Interact) && FortificationManager.Instance != null)
         {
-            FortificationManager.Instance.RequestPlace(ghostType, ghost.transform.position, ghostYaw);
+            // Trench walls send the ground point; the server sinks them itself.
+            FortificationManager.Instance.RequestPlace(ghostType,
+                FortificationManager.LockedToDigLimit(ghostType) ? targetPoint : ghost.transform.position, ghostYaw);
             ClearGhost();
         }
     }

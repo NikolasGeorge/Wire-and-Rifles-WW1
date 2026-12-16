@@ -65,7 +65,7 @@ public class FortificationManager : NetworkBehaviour
 
     [Header("Team Supplies")]
     [Tooltip("Each team's build pool at round start. Placing costs supplies; the pool grows over time.")]
-    public int startingSupplies = 60;
+    public int startingSupplies = 600;
     public int suppliesPerTick = 10;
     public float supplyTickInterval = 10f;
     public int suppliesCap = 300;
@@ -91,6 +91,25 @@ public class FortificationManager : NetworkBehaviour
     {
         return type == FortificationType.MakeshiftFloor
             || type == FortificationType.CorrugatedRoof;
+    }
+
+    // Trench walls stand with their base locked on the dig limit (the lowest
+    // the ground can ever be dug there) and never move. On open ground only
+    // the top shows, about as much cover as sandbags; dig in front of one and
+    // it becomes a full-height trench wall. Terrain only, not on structures.
+    public static bool LockedToDigLimit(FortificationType type)
+    {
+        return type == FortificationType.TrenchWall;
+    }
+
+    public const float TrenchWallHalfLength = 1.5f;   // the model is 3.05 m long
+
+    // World y of a trench wall's base for a wall at this ground point.
+    public static float TrenchWallBaseY(Vector3 groundPoint, float yaw)
+    {
+        Vector3 along = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
+        TerrainDigManager dig = TerrainDigManager.Instance;
+        return dig != null ? dig.DigLimitY(groundPoint, along, TrenchWallHalfLength) : groundPoint.y - 1f;
     }
 
     // Thrown deployables (ammo/med/toolbox): no collision, no blueprint
@@ -243,6 +262,10 @@ public class FortificationManager : NetworkBehaviour
         // its visual when it lands, so late joiners must not be sent it yet.
         public bool inFlight;
 
+        // Built by the server from the map (MapFortification), not by a
+        // player: no supplies back when it is torn down.
+        public bool mapPlaced;
+
         public bool Complete => progress >= 1f;
     }
 
@@ -254,6 +277,10 @@ public class FortificationManager : NetworkBehaviour
     private float crateEffectTimer;
     private float wireDamageTimer;
     private float syncTimer;
+
+    // The map's own wire is built on the first server frame of every round:
+    // by then the terrain has been reset too, so it sits on the real ground.
+    private bool mapFortificationsPlaced;
 
     private void Awake()
     {
@@ -331,6 +358,56 @@ public class FortificationManager : NetworkBehaviour
         supplyTimer = 0f;
         syncAlliedSupplies.Value = startingSupplies;
         syncCentralSupplies.Value = startingSupplies;
+        mapFortificationsPlaced = false;
+    }
+
+    // Builds every MapFortification in the scene, finished and at full
+    // health, for the team it belongs to.
+    private void ServerPlaceMapFortifications()
+    {
+        int placed = 0;
+
+        foreach (MapFortification marker in FindObjectsByType<MapFortification>(FindObjectsSortMode.None))
+        {
+            if (IsDeployableCrate(marker.type) || marker.team == Team.Neutral)
+            {
+                continue;
+            }
+
+            Vector3 position = marker.transform.position;
+            float yaw = Mathf.Repeat(marker.transform.eulerAngles.y, 360f);
+
+            // Same rule as a player-built wall (the marker was put there by it too).
+            if (LockedToDigLimit(marker.type) && TerrainDigManager.Instance != null)
+            {
+                position.y = TrenchWallBaseY(position, yaw);
+            }
+
+            StructureRecord record = new StructureRecord
+            {
+                id = nextStructureId++,
+                type = marker.type,
+                team = marker.team,
+                position = position,
+                yaw = yaw,
+                progress = 1f,
+                health = GetMaxHealth(marker.type),
+                placerClientId = -1,
+                terrainOffset = HeightAboveTerrain(position, yaw),
+                buildCheckpoint = 0.75f,
+                mapPlaced = true
+            };
+
+            serverStructures.Add(record);
+            BroadcastSpawnStructure(record.id, record.type, record.team, position, yaw, -1, record.terrainOffset);
+            BroadcastStructureCompleted(record.id);
+            placed++;
+        }
+
+        if (placed > 0)
+        {
+            Debug.Log("[Fortifications] Map structures built: " + placed + ".");
+        }
     }
 
     // ---- Placement ----
@@ -428,6 +505,22 @@ public class FortificationManager : NetworkBehaviour
             }
 
             position = groundHit.point;
+
+            if (LockedToDigLimit(type))
+            {
+                if (onStructure)
+                {
+                    Debug.Log("[Fortifications] Place rejected: trench walls go on the ground.");
+                    return;
+                }
+
+                position.y = TrenchWallBaseY(position, yaw);
+            }
+        }
+        else if (LockedToDigLimit(type))
+        {
+            Debug.Log("[Fortifications] Place rejected: no ground for a trench wall.");
+            return;
         }
 
         // Stack rule: at most maxSameTypeStack structures of the SAME type
@@ -596,7 +689,8 @@ public class FortificationManager : NetworkBehaviour
     // height the same way the structure itself does.
     private static Vector3 SettledPosition(StructureRecord record)
     {
-        if (!FortificationStructure.TryGetTerrainSurfaceY(record.position, record.yaw, out float surfaceY))
+        if (LockedToDigLimit(record.type)
+            || !FortificationStructure.TryGetTerrainSurfaceY(record.position, record.yaw, out float surfaceY))
         {
             return record.position;
         }
@@ -659,6 +753,12 @@ public class FortificationManager : NetworkBehaviour
         if (!IsServerInitialized)
         {
             return;
+        }
+
+        if (!mapFortificationsPlaced)
+        {
+            mapFortificationsPlaced = true;
+            ServerPlaceMapFortifications();
         }
 
         AdvanceBuilders(Time.deltaTime);
@@ -892,7 +992,7 @@ public class FortificationManager : NetworkBehaviour
             return;
         }
 
-        int refund = record.Complete ? GetCost(record.type) / 2 : GetCost(record.type);
+        int refund = record.mapPlaced ? 0 : record.Complete ? GetCost(record.type) / 2 : GetCost(record.type);
         SyncVar<int> pool = record.team == Team.CentralPowers ? syncCentralSupplies : syncAlliedSupplies;
         pool.Value = Mathf.Min(suppliesCap, pool.Value + refund);
 
@@ -1707,8 +1807,10 @@ public class FortificationManager : NetworkBehaviour
                 AddSlowTrigger(root, new Vector3(0f, 0.6f, 0f), new Vector3(3.2f, 1.2f, 1.4f));
                 break;
 
+            // Measured from the model (about 3 x 2.2 x 0.6 m): the old fixed
+            // 2.4 x 1.8 m box let shots through the top of the visible wall.
             case FortificationType.TrenchWall:
-                AddBox(root, new Vector3(0f, 0.9f, 0f), new Vector3(2.4f, 1.8f, 0.35f), false);
+                AddMeasuredBox(root);
                 break;
 
             // Walkable surfaces: thin solid slabs you stand on. Sized to the
@@ -1748,18 +1850,46 @@ public class FortificationManager : NetworkBehaviour
 
     // Collider that matches whatever the prop actually is, so it stays
     // correct no matter which prefab is assigned to the type.
+    // Measured in the structure's own axes, so a piece placed at an angle
+    // gets a box that fits it rather than the larger world-aligned one.
     private static void AddMeasuredBox(GameObject root)
     {
-        Bounds bounds = MeasureBounds(root);
+        Transform rootTransform = root.transform;
+        bool found = false;
+        Vector3 min = Vector3.zero;
+        Vector3 max = Vector3.zero;
 
-        if (bounds.size.sqrMagnitude < 0.0001f)
+        foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
+        {
+            Bounds local = renderer.localBounds;
+            Matrix4x4 toRoot = rootTransform.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
+
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 c = local.center + Vector3.Scale(local.extents,
+                    new Vector3((corner & 1) == 0 ? -1f : 1f, (corner & 2) == 0 ? -1f : 1f, (corner & 4) == 0 ? -1f : 1f));
+                Vector3 inRoot = toRoot.MultiplyPoint3x4(c);
+
+                if (!found)
+                {
+                    min = max = inRoot;
+                    found = true;
+                }
+                else
+                {
+                    min = Vector3.Min(min, inRoot);
+                    max = Vector3.Max(max, inRoot);
+                }
+            }
+        }
+
+        if (!found || (max - min).sqrMagnitude < 0.0001f)
         {
             AddBox(root, new Vector3(0f, 0.1f, 0f), new Vector3(3f, 0.2f, 3f), false);
             return;
         }
 
-        Vector3 localCenter = root.transform.InverseTransformPoint(bounds.center);
-        AddBox(root, localCenter, bounds.size, false);
+        AddBox(root, (min + max) * 0.5f, max - min, false);
     }
 
     private static void AddBox(GameObject root, Vector3 center, Vector3 size, bool isTrigger)
@@ -1854,8 +1984,9 @@ public class FortificationStructure : MonoBehaviour
     public void SetTerrainOffset(float offset)
     {
         // Floors and roofs hold the height they were placed at; letting them
-        // chase the ground is what dragged snapped floors back down.
-        if (FortificationManager.KeepsPlacedHeight(type))
+        // chase the ground is what dragged snapped floors back down. Trench
+        // walls are locked on the dig limit.
+        if (FortificationManager.KeepsPlacedHeight(type) || FortificationManager.LockedToDigLimit(type))
         {
             terrainOffsetSet = false;
             return;
@@ -1869,7 +2000,7 @@ public class FortificationStructure : MonoBehaviour
         if (TryGetTerrainSurfaceY(out float surfaceY))
         {
             Vector3 position = transform.position;
-            position.y = surfaceY + terrainOffset;
+            position.y = SettleTarget(surfaceY);
             transform.position = position;
 
             targetY = position.y;
@@ -1903,6 +2034,11 @@ public class FortificationStructure : MonoBehaviour
         return true;
     }
 
+    private float SettleTarget(float surfaceY)
+    {
+        return surfaceY + terrainOffset;
+    }
+
     private bool TryGetTerrainSurfaceY(out float surfaceY)
     {
         return TryGetTerrainSurfaceY(transform.position, transform.eulerAngles.y, out surfaceY);
@@ -1925,7 +2061,7 @@ public class FortificationStructure : MonoBehaviour
 
             if (TryGetTerrainSurfaceY(out float surfaceY))
             {
-                targetY = surfaceY + terrainOffset;
+                targetY = SettleTarget(surfaceY);
                 hasTargetY = true;
             }
         }

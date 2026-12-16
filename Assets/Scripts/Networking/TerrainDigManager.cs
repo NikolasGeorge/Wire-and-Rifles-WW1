@@ -29,6 +29,9 @@ public class TerrainDigManager : NetworkBehaviour
     public float digRadius = 1.5f;
     [Tooltip("Meters of depth removed per scoop at the dig center.")]
     public float depthPerScoop = 0.1f;
+    [Tooltip("Shovel scoops dig to one level floor (maxDigDepth below the lowest ground the scoop covers). On a " +
+        "slope the uphill side may go this much deeper than maxDigDepth to keep the floor level; past that it steps.")]
+    public float levelFloorSlopeAllowance = 0.6f;
 
     [Header("Dig Rules")]
     public float maxDigDistance = 4f;
@@ -118,7 +121,9 @@ public class TerrainDigManager : NetworkBehaviour
                 + " Heightmap Resolution for finer digging.");
         }
 
-        float normalizedDepth = maxDigDepth / terrainData.size.y;
+        // Level floors may dig up to levelFloorSlopeAllowance past maxDigDepth.
+        float deepest = maxDigDepth + Mathf.Max(0f, levelFloorSlopeAllowance);
+        float normalizedDepth = deepest / terrainData.size.y;
         float minHeight = float.MaxValue;
 
         foreach (float height in originalHeights)
@@ -139,7 +144,7 @@ public class TerrainDigManager : NetworkBehaviour
             }
 
             terrainData.SetHeights(0, 0, raised);
-            terrain.transform.position += Vector3.down * maxDigDepth;
+            terrain.transform.position += Vector3.down * deepest;
             originalHeights = raised;
         }
     }
@@ -216,8 +221,9 @@ public class TerrainDigManager : NetworkBehaviour
     }
 
     // Server-only: explosion crater — one big wide scoop. Only craters when
-    // the blast is near the terrain surface.
-    public void ServerAddCrater(Vector3 point, float radiusScale = 2f, float scoopMultiplier = 5f)
+    // the blast is near the terrain surface. Scaled from digRadius (2.2 m in
+    // the Test Area), so a crater reaches about 2.6 m from the blast.
+    public void ServerAddCrater(Vector3 point, float radiusScale = 1.2f, float scoopMultiplier = 5f)
     {
         if (!IsServerStarted || terrain == null)
         {
@@ -335,8 +341,78 @@ public class TerrainDigManager : NetworkBehaviour
         }
     }
 
-    // Lower (or raise) a smooth circular patch of terrain around the point,
-    // clamped between originalHeight - maxDigDepth and originalHeight.
+    // The lowest anyone can ever dig the ground under a footprint (a line
+    // halfLength either side of center, along the horizontal direction
+    // along), in world y: where a trench wall's base goes. See
+    // DigRules.TrenchWallBase. Ground within two dig radii counts, since a
+    // scoop centred beside the wall can reach under it.
+    public float DigLimitY(Vector3 center, Vector3 along, float halfLength, Terrain onTerrain = null)
+    {
+        Terrain activeTerrain = onTerrain != null ? onTerrain : terrain != null ? terrain : Terrain.activeTerrain;
+
+        if (activeTerrain == null || !ServerValidation.IsFinite(center))
+        {
+            return center.y - maxDigDepth;
+        }
+
+        TerrainData data = activeTerrain.terrainData;
+        Vector3 size = data.size;
+        Vector3 origin = activeTerrain.transform.position;
+        int resolution = data.heightmapResolution;
+        float spacingX = size.x / (resolution - 1);
+        float spacingZ = size.z / (resolution - 1);
+        along.y = 0f;
+        along = along.sqrMagnitude > 0.0001f ? along.normalized : Vector3.right;
+
+        // Before the round's copy is taken (or with no manager running) the
+        // terrain as it is stands in for the original.
+        float OriginalAt(int sampleX, int sampleZ)
+        {
+            sampleX = Mathf.Clamp(sampleX, 0, resolution - 1);
+            sampleZ = Mathf.Clamp(sampleZ, 0, resolution - 1);
+            return originalHeights != null && activeTerrain == terrain
+                ? originalHeights[sampleZ, sampleX] * size.y
+                : data.GetHeight(sampleX, sampleZ);
+        }
+
+        float footprintLowest = float.MaxValue;
+
+        for (float t = -halfLength; t <= halfLength + 0.001f; t += 0.5f)
+        {
+            Vector3 local = center + along * t - origin;
+            footprintLowest = Mathf.Min(footprintLowest,
+                OriginalAt(Mathf.RoundToInt(local.x / spacingX), Mathf.RoundToInt(local.z / spacingZ)));
+        }
+
+        float reach = digRadius * 2f;
+        Vector3 a = center - along * halfLength - origin;
+        Vector3 b = center + along * halfLength - origin;
+        int minX = Mathf.FloorToInt((Mathf.Min(a.x, b.x) - reach) / spacingX);
+        int maxX = Mathf.CeilToInt((Mathf.Max(a.x, b.x) + reach) / spacingX);
+        int minZ = Mathf.FloorToInt((Mathf.Min(a.z, b.z) - reach) / spacingZ);
+        int maxZ = Mathf.CeilToInt((Mathf.Max(a.z, b.z) + reach) / spacingZ);
+        float nearbyLowest = footprintLowest;
+        Vector2 segA = new Vector2(a.x, a.z), segB = new Vector2(b.x, b.z), seg = segB - segA;
+
+        for (int sz = minZ; sz <= maxZ; sz++)
+        {
+            for (int sx = minX; sx <= maxX; sx++)
+            {
+                Vector2 p = new Vector2(sx * spacingX, sz * spacingZ);
+                float t = seg.sqrMagnitude > 0f ? Mathf.Clamp01(Vector2.Dot(p - segA, seg) / seg.sqrMagnitude) : 0f;
+
+                if (Vector2.Distance(p, segA + seg * t) <= reach)
+                {
+                    nearbyLowest = Mathf.Min(nearbyLowest, OriginalAt(sx, sz));
+                }
+            }
+        }
+
+        return origin.y + DigRules.TrenchWallBase(footprintLowest, nearbyLowest, maxDigDepth, Mathf.Max(0f, levelFloorSlopeAllowance));
+    }
+
+    // Lower (or raise) a circular patch of terrain around the point. Never
+    // above the original surface; how deep it may go is DigRules.LowestHeight.
     private void ApplyDigLocal(Vector3 point, bool fill, float radiusScale, float scoopMultiplier)
     {
         if (originalHeights == null)
@@ -386,7 +462,30 @@ public class TerrainDigManager : NetworkBehaviour
 
         float normalizedScoop = depthPerScoop * Mathf.Max(0.1f, scoopMultiplier) / size.y;
         float normalizedDepth = maxDigDepth / size.y;
+        float normalizedAllowance = levelFloorSlopeAllowance / size.y;
         float sampleSpacing = size.x / (resolution - 1);
+
+        // Shovel scoops (the 1x ops from RequestDig) have a flat bottom and dig
+        // to one level floor; explosion craters keep their bowl and dig a
+        // fixed depth below each spot (DigRules).
+        bool shovel = Mathf.Approximately(radiusScale, 1f) && Mathf.Approximately(scoopMultiplier, 1f);
+        float scoopLowestOriginal = float.MaxValue;
+
+        for (int z = 0; z < height; z++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int sampleX = minX + x;
+                int sampleZ = minZ + z;
+                float worldDistance = new Vector2((sampleX - centerX) * sampleSpacing,
+                    (sampleZ - centerZ) * sampleSpacing).magnitude;
+
+                if (worldDistance <= effectiveRadius)
+                {
+                    scoopLowestOriginal = Mathf.Min(scoopLowestOriginal, originalHeights[sampleZ, sampleX]);
+                }
+            }
+        }
 
         for (int z = 0; z < height; z++)
         {
@@ -403,14 +502,11 @@ public class TerrainDigManager : NetworkBehaviour
                     continue;
                 }
 
-                // Smooth falloff toward the rim of the scoop.
-                float falloff = Mathf.SmoothStep(1f, 0f, worldDistance / effectiveRadius);
-                float delta = normalizedScoop * falloff * (fill ? 1f : -1f);
-
+                float falloff = DigRules.Falloff(worldDistance / effectiveRadius, shovel);
                 float original = originalHeights[sampleZ, sampleX];
-                float current = patch[z, x];
+                float lowest = DigRules.LowestHeight(original, scoopLowestOriginal, normalizedDepth, normalizedAllowance, shovel && !fill);
 
-                patch[z, x] = Mathf.Clamp(current + delta, original - normalizedDepth, original);
+                patch[z, x] = DigRules.AfterScoop(patch[z, x], original, lowest, normalizedScoop * falloff, fill);
             }
         }
 

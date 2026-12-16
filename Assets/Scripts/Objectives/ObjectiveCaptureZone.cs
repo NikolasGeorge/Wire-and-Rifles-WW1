@@ -30,6 +30,19 @@ public class ObjectiveCaptureZone : NetworkBehaviour
         "Numbers are only used when every objective has one.")]
     public int attackSector;
 
+    [Header("Spawning")]
+    [Tooltip("Optional: where Allied players spawn on this objective. Empty = a ring round the zone centre " +
+        "(ClassSpawnManager.objectiveSpawnRingRadius). Use it where the ring would drop players somewhere bad, " +
+        "e.g. off a bridge.")]
+    public Transform[] alliedSpawnPoints;
+    [Tooltip("Optional: where Central players spawn on this objective. Empty = the ring.")]
+    public Transform[] centralSpawnPoints;
+
+    public Transform[] SpawnPointsFor(Team team)
+    {
+        return team == Team.AlliedPowers ? alliedSpawnPoints : team == Team.CentralPowers ? centralSpawnPoints : null;
+    }
+
     [Header("Decay")]
     public bool decayWhenNoTeamHasAdvantage = true;
     public float decayTimeToStableState = 10f;

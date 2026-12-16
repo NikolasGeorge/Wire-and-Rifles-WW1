@@ -34,6 +34,7 @@
     <Compile Include="../../Assets/Scripts/Networking/PositionHistory.cs" Link="Game/PositionHistory.cs" />
     <Compile Include="../../Assets/Scripts/Characters/DownedPoseRules.cs" Link="Game/DownedPoseRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/ChatRules.cs" Link="Game/ChatRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/DigRules.cs" Link="Game/DigRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/JoinAddress.cs" Link="Game/JoinAddress.cs" />
     <Compile Include="../../Assets/Scripts/Networking/JoinRules.cs" Link="Game/JoinRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/PlayerNameRules.cs" Link="Game/PlayerNameRules.cs" />
