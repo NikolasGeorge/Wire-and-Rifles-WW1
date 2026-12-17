@@ -51,13 +51,6 @@ public static class ProceduralAudio
         return (Noise(i) * 0.45f + knock * 0.55f) * envelope;
     }, lowPass: 0.2f);
 
-    // Spade through soil: grit, no tone at all.
-    public static AudioClip Dig => Build("dig", 0.42f, (t, i) =>
-    {
-        float envelope = Mathf.Sin(t * Mathf.PI) * Mathf.Exp(-2.2f * t);
-        return Noise(i) * envelope * 0.75f;
-    }, lowPass: 0.35f);
-
     // Pin leaving a grenade: small, bright, metallic.
     public static AudioClip PinPull => Build("pinPull", 0.16f, (t, i) =>
     {

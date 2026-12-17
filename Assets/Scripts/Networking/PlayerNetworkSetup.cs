@@ -88,12 +88,32 @@ public class PlayerNetworkSetup : NetworkBehaviour
     private readonly SyncVar<EquipmentType> syncEquipment1 = new SyncVar<EquipmentType>();
     private readonly SyncVar<EquipmentType> syncEquipment2 = new SyncVar<EquipmentType>();
 
+    public WeaponId AssignedWeapon => syncWeapon.Value;
     public GrenadeType AssignedGrenade => syncGrenade.Value;
     public EquipmentType AssignedEquipment1 => syncEquipment1.Value;
     public EquipmentType AssignedEquipment2 => syncEquipment2.Value;
 
     private readonly SyncVar<int> syncGrenadesLeft = new SyncVar<int>();
     public int GrenadesLeft => syncGrenadesLeft.Value;
+
+    // What other players see this soldier doing: crouch, aim, sprint and
+    // look pitch (SoldierPoseRules). The owner sends it when it changes; the
+    // owner never shows its own soldier, so it is not sent back.
+    private readonly SyncVar<ushort> syncPose = new SyncVar<ushort>(new SyncTypeSettings(ReadPermission.ExcludeOwner));
+    public ushort PoseBits => syncPose.Value;
+
+    [Header("Pose Sync")]
+    [Tooltip("Soonest a crouch/aim/sprint change is sent again (s).")]
+    public float poseFlagInterval = 0.05f;
+    [Tooltip("Soonest a look up/down change is sent again (s).")]
+    public float posePitchInterval = 0.2f;
+
+    private ushort sentPose;
+    private float lastPoseSendTime = -999f;
+    private PlayerController poseController;
+    private BoltActionRifle poseRifle;
+    private PlayerItemSlots poseSlots;
+    private SoldierAnimationDriver soldierDriver;
 
     // Ammo crates restock grenades one at a time up to the per-life cap.
     public void ServerRestockGrenade()
@@ -184,6 +204,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
         }
 
         serverNextMeleeDueTime = Mathf.Max(serverNextMeleeDueTime, Time.time - jitterSlack) + cooldown;
+        ObserversPlaySwing();
 
         if (ownHealth != null)
         {
@@ -510,6 +531,63 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
+        SendPoseIfChanged();
+    }
+
+    private void SendPoseIfChanged()
+    {
+        if (poseController == null)
+        {
+            poseController = GetComponent<PlayerController>();
+            poseRifle = GetComponent<BoltActionRifle>();
+            poseSlots = GetComponent<PlayerItemSlots>();
+
+            if (poseController == null)
+            {
+                return;
+            }
+        }
+
+        ushort pose = SoldierPoseRules.Pack(
+            poseController.IsCrouching,
+            poseRifle != null && poseRifle.isAiming,
+            poseController.IsSprinting,
+            poseController.Pitch,
+            poseSlots != null ? poseSlots.ActiveSlot : 1,
+            poseSlots != null && poseSlots.IsCooking);
+
+        if (!SoldierPoseRules.ShouldSend(sentPose, pose, Time.unscaledTime - lastPoseSendTime, poseFlagInterval, posePitchInterval))
+        {
+            return;
+        }
+
+        sentPose = pose;
+        lastPoseSendTime = Time.unscaledTime;
+        ServerSetPose(pose);
+    }
+
+    [ServerRpc]
+    private void ServerSetPose(ushort pose)
+    {
+        syncPose.Value = SoldierPoseRules.Sanitize(pose);
+    }
+
+    [ObserversRpc(ExcludeOwner = true)]
+    private void ObserversPlayThrow()
+    {
+        if (soldierDriver != null)
+        {
+            soldierDriver.PlayThrow();
+        }
+    }
+
+    [ObserversRpc(ExcludeOwner = true)]
+    private void ObserversPlaySwing()
+    {
+        if (soldierDriver != null)
+        {
+            soldierDriver.PlaySwing();
+        }
     }
 
     // Fired from the Flare Gun equipment slot (see PlayerItemSlots), not a
@@ -676,6 +754,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
         serverCooking = false;
         velocity = Vector3.ClampMagnitude(velocity, 26f);
         syncGrenadesLeft.Value--;
+        ObserversPlayThrow();
 
         // Handed to the fortification manager rather than run here: this
         // player may be dead and despawned before the fuse ends.
@@ -1041,7 +1120,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
-        manager.ObserversWorldCrateVisual(origin, velocity);
+        manager.ObserversWorldCrateVisual(origin, velocity, crateType);
         manager.RunPersistentEffect(ServerCrateLanding(origin, velocity, crateType));
     }
 
@@ -1311,6 +1390,14 @@ public class PlayerNetworkSetup : NetworkBehaviour
             }
 
             WireLocalPlayerUI();
+
+            // Hands and weapon motion in first person (not on headless
+            // servers or bots, which never draw).
+            if (!Application.isBatchMode && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null
+                && GetComponent<FirstPersonView>() == null)
+            {
+                gameObject.AddComponent<FirstPersonView>();
+            }
 
             // The viewer's team is now known (and may differ from last life):
             // every player already in the world re-checks its enemy boost.
@@ -1639,9 +1726,11 @@ public class PlayerNetworkSetup : NetworkBehaviour
             rigAnimator.applyRootMotion = false;
             rigAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
-            SoldierAnimationDriver driver = clone.AddComponent<SoldierAnimationDriver>();
-            driver.animator = rigAnimator;
-            driver.movementRoot = transform;
+            // On the Animator's own object: the crouch IK needs OnAnimatorIK.
+            soldierDriver = rigAnimator.gameObject.AddComponent<SoldierAnimationDriver>();
+            soldierDriver.animator = rigAnimator;
+            soldierDriver.movementRoot = transform;
+            soldierDriver.CacheRig();
         }
         else
         {
@@ -1667,11 +1756,43 @@ public class PlayerNetworkSetup : NetworkBehaviour
         }
 
         soldierModelCreated = true;
+        ApplyWorldWeapon();
 
         if (boostEnemyContrast)
         {
             RegisterEnemyContrast(clone, team);
         }
+    }
+
+    // What everyone else sees this soldier carry (WeaponVisuals.worldWeapons
+    // and worldItems): the class weapon (the team's own rifle for the plain
+    // bolt-action), the grenade, the shovel and the slot 4 equipment. The
+    // driver shows whichever the synced slot says is in hand.
+    private void ApplyWorldWeapon()
+    {
+        WeaponVisuals visuals = WeaponVisuals.Load();
+
+        if (soldierDriver == null || visuals == null)
+        {
+            return;
+        }
+
+        WeaponVisuals.WorldWeapon world = visuals.GetWorld(syncWeapon.Value, syncTeam.Value);
+        GameObject model = soldierDriver.SetPrimary(world);
+
+        if (model != null)
+        {
+            WeaponVisuals.WeaponModel firstPerson = visuals.Get(world.weapon);
+
+            if (firstPerson != null && firstPerson.model == world.model)
+            {
+                WeaponVisuals.Dress(model, firstPerson);
+            }
+        }
+
+        soldierDriver.SetItem(2, visuals.GetItem(WeaponVisuals.GrenadeItemId(AssignedGrenade)));
+        soldierDriver.SetItem(3, visuals.GetItem("Shovel"));
+        soldierDriver.SetItem(4, visuals.GetItem(WeaponVisuals.EquipmentItemId(AssignedEquipment1)));
     }
 
     private HealthComponent FindDummySource(Team team)
@@ -1731,6 +1852,8 @@ public class PlayerNetworkSetup : NetworkBehaviour
             rifle.ApplyWeaponProfile(WeaponProfiles.Get(syncWeapon.Value));
             ApplyWeaponViewModel(rifle, syncWeapon.Value);
         }
+
+        ApplyWorldWeapon();
 
         PlayerController controller = GetComponent<PlayerController>();
 

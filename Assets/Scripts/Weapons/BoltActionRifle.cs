@@ -724,6 +724,13 @@ public class BoltActionRifle : NetworkBehaviour
         Debug.Log("Ammo: " + currentAmmo + "/" + reserveAmmo);
 
         StartCoroutine(CycleBolt());
+
+        FirstPersonView firstPerson = GetComponent<FirstPersonView>();
+
+        if (firstPerson != null && fireMode == WeaponFireMode.BoltAction)
+        {
+            firstPerson.PlayBolt(weaponData.boltCycleTime);
+        }
     }
 
     private bool CanFireAfterSprint()
@@ -1341,8 +1348,17 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
+        int shells = Mathf.Min(weaponData.clipSize - currentAmmo, reserveAmmo);
         StartCoroutine(Reload());
         ServerReportReload();
+
+        FirstPersonView firstPerson = GetComponent<FirstPersonView>();
+
+        if (firstPerson != null)
+        {
+            firstPerson.PlayReload(HeldActionRules.ReloadSeconds(weaponData.reloadTime, shells, shellByShellReload),
+                HeldActionRules.ReloadStrokes(shells, shellByShellReload), fireMode == WeaponFireMode.BoltAction);
+        }
     }
 
     private IEnumerator Reload()
@@ -1682,6 +1698,13 @@ public class BoltActionRifle : NetworkBehaviour
     [ObserversRpc(ExcludeOwner = true)]
     private void ObserversPlayFireEffects(Vector3 shotStartPoint, Vector3 shotEndPoint, bool didHit, Vector3 hitNormal)
     {
+        SoldierAnimationDriver soldier = GetComponentInChildren<SoldierAnimationDriver>();
+
+        if (soldier != null)
+        {
+            soldier.PlayFire(fireMode == WeaponFireMode.BoltAction, weaponData != null ? weaponData.boltCycleTime : 1f);
+        }
+
         if (weaponData == null)
         {
             return;
@@ -1840,8 +1863,9 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
+        int shells = Mathf.Clamp(Mathf.Min(weaponData.clipSize - serverCurrentAmmo, serverReserveAmmo), 1, 255);
         StartCoroutine(ServerReload());
-        ObserversPlayReloadSound();
+        ObserversPlayReloadSound((byte)shells);
     }
 
     private IEnumerator ServerReload()
@@ -1873,8 +1897,17 @@ public class BoltActionRifle : NetworkBehaviour
     }
 
     [ObserversRpc(ExcludeOwner = true)]
-    private void ObserversPlayReloadSound()
+    private void ObserversPlayReloadSound(byte shells)
     {
+        SoldierAnimationDriver soldier = GetComponentInChildren<SoldierAnimationDriver>();
+
+        // The same reload the shooter sees (HeldActionRules).
+        if (soldier != null && weaponData != null)
+        {
+            soldier.PlayReload(HeldActionRules.ReloadSeconds(weaponData.reloadTime, shells, shellByShellReload),
+                HeldActionRules.ReloadStrokes(shells, shellByShellReload), fireMode == WeaponFireMode.BoltAction);
+        }
+
         if (weaponData == null || weaponData.reloadSound == null)
         {
             return;

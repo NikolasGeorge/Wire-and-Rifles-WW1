@@ -40,6 +40,65 @@ public class WeaponVisuals : ScriptableObject
 
         [Tooltip("Fully aimed, hide the model and draw a scope view (ScopeView).")]
         public bool scopeOverlay;
+
+        [Tooltip("Where the first-person hands go on this model (Set Up Soldier Animations).")]
+        public HandGrips grips = new HandGrips();
+    }
+
+    // Where the hands go on something held, in the model's own space so the
+    // same grips fit the model at any size: grip points in model units, the
+    // hand bone's offset from its grip in metres along the model's axes, hand
+    // rotations relative to the model. Filled by Set Up Soldier Animations
+    // from the soldier's own aim pose, for the first-person models and the
+    // third-person ones alike.
+    [System.Serializable]
+    public class HandGrips
+    {
+        public bool valid;
+
+        [Tooltip("Along the barrel (or where the item points) and up, in model space.")]
+        public Vector3 forward = Vector3.forward;
+        public Vector3 up = Vector3.up;
+
+        [Tooltip("Middle of the closed right hand, the hand bone from there, the hand bone's rotation.")]
+        public Vector3 rightGrip;
+        public Vector3 rightOffset;
+        public Vector3 rightEuler;
+
+        [Tooltip("Long guns: the left hand on the fore-end.")]
+        public bool leftHand;
+        public Vector3 leftGrip;
+        public Vector3 leftOffset;
+        public Vector3 leftEuler;
+
+        [Tooltip("Bolt actions: the bolt handle (the right hand works it).")]
+        public bool bolt;
+        public Vector3 boltPoint;
+
+        [Tooltip("Where rounds go in: the left hand while reloading, pressing along loadPush.")]
+        public bool load;
+        public Vector3 loadPoint;
+        public Vector3 loadOffset;
+        public Vector3 loadEuler;
+        public Vector3 loadPush = Vector3.down;
+
+        // The held thing's own frame (x right, y up, z forward) in the world,
+        // for a model at this pose.
+        public Quaternion Frame(Quaternion modelRotation)
+        {
+            Vector3 f = forward.sqrMagnitude > 1e-6f ? forward : Vector3.forward;
+            Vector3 u = up.sqrMagnitude > 1e-6f ? up : Vector3.up;
+            return modelRotation * Quaternion.LookRotation(f, u);
+        }
+
+        // A hand bone's pose for a grip at a model pose (uniform scale).
+        public static void Hand(Vector3 point, Vector3 offset, Vector3 euler,
+            Vector3 modelPosition, Quaternion modelRotation, float modelScale,
+            out Vector3 position, out Quaternion rotation)
+        {
+            rotation = modelRotation * Quaternion.Euler(euler);
+            position = modelPosition + modelRotation * (point * modelScale + offset);
+        }
     }
 
     public WeaponModel[] models = new WeaponModel[0];
@@ -49,6 +108,171 @@ public class WeaponVisuals : ScriptableObject
     public Vector3 shovelPosition = new Vector3(0.32f, -0.42f, 0.42f);
     public Vector3 shovelEuler = new Vector3(-40f, -12f, 90f);
     public float shovelScale = 1f;
+
+    [Header("First person: the Player prefab's own rifle, and the arms")]
+    [Tooltip("Hand grips on the default rifle (weapons without a model of their own), in the weapon holder's space.")]
+    public HandGrips defaultGrips = new HandGrips();
+
+    [Tooltip("Arms-only soldier rigs per team (Set Up Soldier Animations builds them).")]
+    public GameObject alliedArms;
+    public GameObject centralArms;
+
+    [Tooltip("Where the arms rig sits relative to the camera.")]
+    public Vector3 armsPosition = new Vector3(0f, -1.62f, -0.12f);
+
+    [Tooltip("The right hand holding a grenade or crate, relative to the camera.")]
+    public Vector3 itemHandPosition = new Vector3(0.2f, -0.24f, 0.38f);
+    public Vector3 itemHandEuler;
+
+    [Tooltip("Third person: share of the throw clip at full wind-up (held while cooking) and at release.")]
+    [Range(0f, 1f)] public float throwWindup = 0.35f;
+    [Range(0f, 1f)] public float throwRelease = 0.5f;
+
+    // What other players see in a soldier's hands, and how it is held. All
+    // fitted to the soldier's animations by Tools > Wire and Warfare > Set Up
+    // Soldier Animations (SoldierAnimationSetup).
+    public enum HeldStance : byte
+    {
+        Rifle,   // two hands, left hand pinned to the fore-end
+        Pistol,
+        Tool,    // shovel, axe
+        Grenade,
+        Kit      // a crate carried by its handle
+    }
+
+    [System.Serializable]
+    public class WorldWeapon
+    {
+        public WeaponId weapon;
+
+        [Tooltip("Neutral = either team.")]
+        public Team team = Team.Neutral;
+
+        public GameObject model;
+        public HeldStance stance;
+
+        [Tooltip("Relative to the soldier's right hand bone.")]
+        public Vector3 gripPosition;
+        public Vector3 gripEuler;
+        public float gripScale = 1f;
+
+        [Tooltip("Bolt, loading point and frame for the shared actions (bolt, reload).")]
+        public HandGrips grips = new HandGrips();
+
+        [Tooltip("Where the left hand bone goes, in the model's own space. Off when leftHand is false.")]
+        public bool leftHand;
+        public Vector3 leftHandPosition;
+        public Vector3 leftHandEuler;
+
+        [Tooltip("Pistols: only while aiming (two-handed aim).")]
+        public bool leftHandOnlyAiming;
+
+        [Tooltip("Carried when another item is in hand: rifle on the back, pistol in the holster.")]
+        public bool stow;
+        public HumanBodyBones stowBone = HumanBodyBones.Chest;
+        public Vector3 stowPosition;
+        public Vector3 stowEuler;
+        public float stowScale = 1f;
+    }
+
+    [System.Serializable]
+    public class WorldItem
+    {
+        [Tooltip("Shovel, Axe, FlareGun, AmmoCrate, MedicalKit, Toolbox, or Grenade.<type>.")]
+        public string id;
+        public GameObject model;
+        public HeldStance stance;
+
+        [Tooltip("Relative to the soldier's right hand bone.")]
+        public Vector3 gripPosition;
+        public Vector3 gripEuler;
+        public float gripScale = 1f;
+
+        [Tooltip("Where the first-person right hand closes on it.")]
+        public HandGrips grips = new HandGrips();
+
+        [Tooltip("First person: relative to the camera when the arms hold it (scale 0 = not fitted).")]
+        public Vector3 fpPosition;
+        public Vector3 fpEuler;
+        public float fpScale;
+    }
+
+    [Header("Weapons and items in other players' hands (third person)")]
+    public WorldWeapon[] worldWeapons = new WorldWeapon[0];
+    public WorldItem[] worldItems = new WorldItem[0];
+
+    public WorldItem GetItem(string id)
+    {
+        if (worldItems == null)
+        {
+            return null;
+        }
+
+        foreach (WorldItem item in worldItems)
+        {
+            if (item != null && item.model != null && item.id == id)
+            {
+                return item;
+            }
+        }
+
+        return null;
+    }
+
+    // Slot 4 equipment as held in the world.
+    public static string EquipmentItemId(EquipmentType equipment)
+    {
+        switch (equipment)
+        {
+            case EquipmentType.Axe: return "Axe";
+            case EquipmentType.FlareGun: return "FlareGun";
+            case EquipmentType.MedicalKit: return "MedicalKit";
+            case EquipmentType.Bandages: return "Bandages";
+            case EquipmentType.AmmoCrate:
+            case EquipmentType.AmmoPouch: return "AmmoCrate";
+            default: return "Toolbox";
+        }
+    }
+
+    public static string GrenadeItemId(GrenadeType grenade) => "Grenade." + grenade;
+
+    // This team's entry for the weapon, else one for either team, else the
+    // team's plain rifle.
+    public WorldWeapon GetWorld(WeaponId weapon, Team team)
+    {
+        WorldWeapon found = FindWorld(weapon, team);
+        return found ?? (weapon != WeaponId.BoltAction ? FindWorld(WeaponId.BoltAction, team) : null);
+    }
+
+    private WorldWeapon FindWorld(WeaponId weapon, Team team)
+    {
+        WorldWeapon anyTeam = null;
+
+        if (worldWeapons == null)
+        {
+            return null;
+        }
+
+        foreach (WorldWeapon entry in worldWeapons)
+        {
+            if (entry == null || entry.model == null || entry.weapon != weapon)
+            {
+                continue;
+            }
+
+            if (entry.team == team)
+            {
+                return entry;
+            }
+
+            if (entry.team == Team.Neutral && anyTeam == null)
+            {
+                anyTeam = entry;
+            }
+        }
+
+        return anyTeam;
+    }
 
     // Hidden parts off, part materials on.
     public static void Dress(GameObject model, WeaponModel entry)

@@ -11,14 +11,14 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: a8ce2fd7e85dfab9f2a3b4c5d6e7f8a9, type: 3}
   m_Name: FortificationVisuals
-  m_EditorClassIdentifier:
+  m_EditorClassIdentifier: 
   sandbags: {fileID: 7897347468822504030, guid: 3c15a5495ddf98640b4f2d554e8ad77a, type: 3}
   lowWire: {fileID: 62123926808099069, guid: 3c6fcebd3e2da6742ad1211455390957, type: 3}
   highWire: {fileID: 4220042282980353671, guid: 9245d68c3fa871d49bbf70a9ce68bbe6, type: 3}
   trenchWall: {fileID: 3365626964105700766, guid: 83c346741f711534a8ebd15b24e74276, type: 3}
-  ammoCrate: {fileID: 1880165442631628693, guid: 134aa0b8f77eb804092f779d4128ce10, type: 3}
-  medCrate: {fileID: 7923373667240700571, guid: 33add325a2f962341b6aa99e5dd88f21, type: 3}
-  toolbox: {fileID: 0}
+  ammoCrate: {fileID: 4790789092583090708, guid: 8c1377a9cb890e944973f5e2f7cb198b, type: 3}
+  medCrate: {fileID: 411877907298529762, guid: a6617ec9646d5734cbad18f11096f30b, type: 3}
+  toolbox: {fileID: 1587054724484091392, guid: 7217f79c126c7c24bbc576c953e6655d, type: 3}
   duckBoards: {fileID: 4027121698098277492, guid: ebb69a1645e7c0c4d8104d67cf30294b, type: 3}
   corrugatedRoof: {fileID: 8340346991286184225, guid: 4061dd907f49c594ba5959aa250b1722, type: 3}
   ladder: {fileID: 5432788632148711607, guid: 554bae790c8c91e42815d2f9248ddc0e, type: 3}

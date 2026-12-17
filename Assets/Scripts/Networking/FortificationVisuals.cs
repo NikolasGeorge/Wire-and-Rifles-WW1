@@ -44,7 +44,6 @@ public class FortificationVisuals : ScriptableObject
             case FortificationType.TrenchWall: return trenchWall;
             case FortificationType.AmmoCrate: return ammoCrate;
             case FortificationType.MedCrate: return medCrate;
-            // No dedicated prop yet — falls back to the generic box visual.
             case FortificationType.Toolbox: return toolbox != null ? toolbox : ammoCrate;
             case FortificationType.DuckBoards: return duckBoards;
             case FortificationType.CorrugatedRoof: return corrugatedRoof;

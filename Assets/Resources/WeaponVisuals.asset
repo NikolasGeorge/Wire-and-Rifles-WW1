@@ -23,6 +23,24 @@ MonoBehaviour:
     hiddenParts: []
     partMaterials: []
     scopeOverlay: 1
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.008627596, y: 0.02819293, z: -0.09800005}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: 0.008627596, y: 0.07584204, z: 0.24199995}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 1
+      boltPoint: {x: 0.038627595, y: 0.058737695, z: -0.02800005}
+      load: 1
+      loadPoint: {x: 0.008627596, y: 0.12873769, z: 0.021999951}
+      loadOffset: {x: 0.03462193, y: 0.03422549, z: -0.000000027451254}
+      loadEuler: {x: 71.87448, y: 84.36458, z: 184.97475}
+      loadPush: {x: 0, y: -1, z: 0}
   - weapon: 2
     model: {fileID: 1526090169149027592, guid: 3c18c3ab6106ff74689f5de7b8249ca5, type: 3}
     modelScale: 1
@@ -33,6 +51,24 @@ MonoBehaviour:
     hiddenParts: []
     partMaterials: []
     scopeOverlay: 0
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.013125844, y: -0.022374995, z: -0.15125003}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: 0.013125844, y: -0.017409012, z: 0.13874996}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: 0.013125844, y: -0.083749995, z: 0.118622385}
+      loadOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      loadEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      loadPush: {x: 0, y: 1, z: 0}
   - weapon: 3
     model: {fileID: 6758340239048193025, guid: 8dd42cfce9fbf934e97313e180757b63, type: 3}
     modelScale: 1
@@ -48,6 +84,24 @@ MonoBehaviour:
     - part: ShotGun_B_BarrelGuard
       material: {fileID: 2100000, guid: 48134b883f473b8489ddedabf9396b9c, type: 2}
     scopeOverlay: 0
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0, y: -0.025250003, z: -0.07810187}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: 0, y: 0.034721345, z: 0.28189814}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: 0, y: -0.0140000135, z: 0.027467694}
+      loadOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      loadEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      loadPush: {x: 0, y: 1, z: 0}
   - weapon: 4
     model: {fileID: 1768742856745986826, guid: 04d33a3ab7d2b8245a0c7c49473d8396, type: 3}
     modelScale: 1
@@ -58,6 +112,24 @@ MonoBehaviour:
     hiddenParts: []
     partMaterials: []
     scopeOverlay: 0
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.000000033527613, y: -0.04464163, z: -0.5256935}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: 0.000000033527613, y: 0.054625012, z: -0.16569346}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: 0.000000033527613, y: -0.0032500047, z: -0.43407407}
+      loadOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      loadEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      loadPush: {x: 0, y: 1, z: 0}
   - weapon: 5
     model: {fileID: 7867254334354444338, guid: 46ece3819d3463248aef26a50b6eae92, type: 3}
     modelScale: 1
@@ -68,7 +140,614 @@ MonoBehaviour:
     hiddenParts: []
     partMaterials: []
     scopeOverlay: 0
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.0014999984, y: -0.1167623, z: -0.10355125}
+      rightOffset: {x: 0.01943014, y: -0.0060686003, z: -0.043434463}
+      rightEuler: {x: 357.33047, y: 273.20105, z: 267.7724}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: -0.0014999984, y: -0.13381988, z: -0.10355125}
+      loadOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      loadEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      loadPush: {x: 0, y: 1, z: 0}
   shovel: {fileID: 1105500300884264864, guid: 9240eed90e8f6a145a384bf6eac91692, type: 3}
   shovelPosition: {x: 0.32, y: -0.42, z: 0.42}
   shovelEuler: {x: -40, y: -12, z: 90}
   shovelScale: 1
+  defaultGrips:
+    valid: 1
+    forward: {x: 0, y: 0, z: 1}
+    up: {x: 0, y: 1, z: 0}
+    rightGrip: {x: 0.024382804, y: -0.01945624, z: -0.33196494}
+    rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+    rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+    leftHand: 1
+    leftGrip: {x: 0.024382804, y: 0.035575613, z: 0.008035064}
+    leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+    leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+    bolt: 1
+    boltPoint: {x: 0.072543964, y: 0.012853309, z: -0.26866356}
+    load: 1
+    loadPoint: {x: 0.024382804, y: 0.066363364, z: -0.21866356}
+    loadOffset: {x: 0.03462193, y: 0.03422549, z: -0.000000027451254}
+    loadEuler: {x: 71.87448, y: 84.36458, z: 184.97475}
+    loadPush: {x: 0, y: -1, z: 0}
+  alliedArms: {fileID: 8850394370150387279, guid: a05d0e539d6760842aa2d166807f8af3, type: 3}
+  centralArms: {fileID: 5917572909255885396, guid: 45113add8bb984a45a907ffd60f7a451, type: 3}
+  armsPosition: {x: 0.06632098, y: -1.7118658, z: -0.016390353}
+  itemHandPosition: {x: 0.12121861, y: -0.10824971, z: 0.25910598}
+  itemHandEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+  throwWindup: 0.40000007
+  throwRelease: 0.45000008
+  worldWeapons:
+  - weapon: 0
+    team: 1
+    model: {fileID: 3532879031892803310, guid: 1eaefd59fa6d9b645a2141abd090a6ff, type: 3}
+    stance: 0
+    gripPosition: {x: -0.123180866, y: 0.28472495, z: -0.033055883}
+    gripEuler: {x: 297.22858, y: 239.65872, z: 212.51031}
+    gripScale: 0.99625444
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.007840823, y: -0.008727219, z: -0.27555782}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: 0.007840823, y: 0.0121524995, z: 0.065720215}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 1
+      boltPoint: {x: 0.044201184, y: -0.016433071, z: -0.22579145}
+      load: 1
+      loadPoint: {x: 0.007840823, y: 0.07329855, z: -0.17560351}
+      loadOffset: {x: 0.03462193, y: 0.03422549, z: -0.000000027451254}
+      loadEuler: {x: 71.87448, y: 84.36458, z: 184.97475}
+      loadPush: {x: 0, y: -1, z: 0}
+    leftHand: 1
+    leftHandPosition: {x: -0.026911255, y: -0.022201601, z: 0.06572018}
+    leftHandEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+    leftHandOnlyAiming: 0
+    stow: 1
+    stowBone: 8
+    stowPosition: {x: -0.015432891, y: -0.11028449, z: -0.19739965}
+    stowEuler: {x: 58.374043, y: 272.30765, z: 10.100414}
+    stowScale: 0.99625504
+  - weapon: 0
+    team: 2
+    model: {fileID: 1730643021000234786, guid: fbe472fb21e13ec4c9d170002517fce1, type: 3}
+    stance: 0
+    gripPosition: {x: -0.1555602, y: 0.3348595, z: -0.029170219}
+    gripEuler: {x: 297.22858, y: 239.65872, z: 212.51031}
+    gripScale: 0.998436
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.024382737, y: -0.019456256, z: -0.33151084}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: 0.024382737, y: 0.035575613, z: 0.009021538}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 1
+      boltPoint: {x: 0.072543904, y: 0.012853291, z: -0.26861945}
+      load: 1
+      loadPoint: {x: 0.024382737, y: 0.06641816, z: -0.21854116}
+      loadOffset: {x: 0.03462193, y: 0.03422549, z: -0.000000027451254}
+      loadEuler: {x: 71.87448, y: 84.36458, z: 184.97475}
+      loadPush: {x: 0, y: -1, z: 0}
+    leftHand: 1
+    leftHandPosition: {x: -0.010293409, y: 0.0012965816, z: 0.009021418}
+    leftHandEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+    leftHandOnlyAiming: 0
+    stow: 1
+    stowBone: 8
+    stowPosition: {x: -0.016680488, y: -0.10579524, z: -0.21465985}
+    stowEuler: {x: 58.374043, y: 272.30765, z: 10.100414}
+    stowScale: 0.99843657
+  - weapon: 1
+    team: 0
+    model: {fileID: 2020486829466578919, guid: 7bd41002c062cc1448fca0a5c77fe90a, type: 3}
+    stance: 0
+    gripPosition: {x: 0.02159146, y: 0.08334848, z: 0.019256733}
+    gripEuler: {x: 297.22858, y: 239.65872, z: 212.51031}
+    gripScale: 0.8149652
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.008627596, y: 0.051719572, z: -0.03215688}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: 0.008627596, y: 0.058737695, z: 0.38503855}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 1
+      boltPoint: {x: 0.041270636, y: 0.039361063, z: 0.059232127}
+      load: 1
+      loadPoint: {x: 0.008627596, y: 0.14463088, z: 0.1205844}
+      loadOffset: {x: 0.03462193, y: 0.03422549, z: -0.000000027451254}
+      loadEuler: {x: 71.87448, y: 84.36458, z: 184.97475}
+      loadPush: {x: 0, y: -1, z: 0}
+    leftHand: 1
+    leftHandPosition: {x: -0.03385509, y: 0.016741507, z: 0.38503852}
+    leftHandEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+    leftHandOnlyAiming: 0
+    stow: 1
+    stowBone: 8
+    stowPosition: {x: 0.16076463, y: 0.055430356, z: -0.19250298}
+    stowEuler: {x: 58.374043, y: 272.30765, z: 10.100414}
+    stowScale: 0.81496567
+  - weapon: 2
+    team: 0
+    model: {fileID: 1526090169149027592, guid: 3c18c3ab6106ff74689f5de7b8249ca5, type: 3}
+    stance: 0
+    gripPosition: {x: -0.01960063, y: 0.08583175, z: 0.02090071}
+    gripEuler: {x: 297.22858, y: 239.65872, z: 212.51031}
+    gripScale: 0.7461135
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.013125844, y: 0.006872153, z: -0.05937506}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: 0.013125844, y: 0.046433993, z: 0.32930544}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: 0.013125844, y: -0.07769445, z: 0.14806405}
+      loadOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      loadEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      loadPush: {x: 0, y: 1, z: 0}
+    leftHand: 1
+    leftHandPosition: {x: -0.033277165, y: 0.0005622629, z: 0.3293054}
+    leftHandEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+    leftHandOnlyAiming: 0
+    stow: 1
+    stowBone: 8
+    stowPosition: {x: 0.08721903, y: -0.01462714, z: -0.1969262}
+    stowEuler: {x: 58.374043, y: 272.30765, z: 10.100414}
+    stowScale: 0.74611396
+  - weapon: 3
+    team: 0
+    model: {fileID: 6758340239048193025, guid: 8dd42cfce9fbf934e97313e180757b63, type: 3}
+    stance: 0
+    gripPosition: {x: -0.030931849, y: 0.0844728, z: 0.0109824715}
+    gripEuler: {x: 297.22858, y: 239.65872, z: 212.51031}
+    gripScale: 0.92327356
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0, y: -0.0053750016, z: -0.054002333}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: 0, y: 0.031249996, z: 0.33591434}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: 0, y: -0.012337976, z: 0.038381986}
+      loadOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      loadEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      loadPush: {x: 0, y: 1, z: 0}
+    leftHand: 1
+    leftHandPosition: {x: -0.037499085, y: -0.00581972, z: 0.33591425}
+    leftHandEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+    leftHandOnlyAiming: 0
+    stow: 1
+    stowBone: 8
+    stowPosition: {x: 0.08818938, y: 0.013663163, z: -0.18955229}
+    stowEuler: {x: 58.374043, y: 272.30765, z: 10.100414}
+    stowScale: 0.9232741
+  - weapon: 4
+    team: 0
+    model: {fileID: 1768742856745986826, guid: 04d33a3ab7d2b8245a0c7c49473d8396, type: 3}
+    stance: 0
+    gripPosition: {x: -0.10653751, y: 0.07574051, z: 0.012140978}
+    gripEuler: {x: 297.22858, y: 239.65872, z: 212.51031}
+    gripScale: 0.7430335
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.000000033527613, y: -0.10481945, z: -0.09647094}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: 0.000000033527613, y: 0.08061609, z: 0.38802907}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: 0.000000033527613, y: -0.04605252, z: -0.020531103}
+      loadOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      loadEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      loadPush: {x: 0, y: 1, z: 0}
+    leftHand: 1
+    leftHandPosition: {x: -0.04659532, y: 0.03455434, z: 0.38802898}
+    leftHandEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+    leftHandOnlyAiming: 0
+    stow: 1
+    stowBone: 8
+    stowPosition: {x: 0.13644405, y: 0.013534475, z: -0.18419829}
+    stowEuler: {x: 58.374043, y: 272.30765, z: 10.100414}
+    stowScale: 0.743034
+  - weapon: 5
+    team: 0
+    model: {fileID: 7867254334354444338, guid: 46ece3819d3463248aef26a50b6eae92, type: 3}
+    stance: 1
+    gripPosition: {x: -0.09972366, y: 0.11847367, z: 0.02959556}
+    gripEuler: {x: 273.81296, y: 327.00995, z: 125.72175}
+    gripScale: 0.7729381
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.0014999984, y: -0.1167623, z: -0.10355125}
+      rightOffset: {x: 0.01943014, y: -0.0060686003, z: -0.043434463}
+      rightEuler: {x: 357.33047, y: 273.20105, z: 267.7724}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: -0.0014999984, y: -0.13088225, z: -0.10355125}
+      loadOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      loadEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      loadPush: {x: 0, y: 1, z: 0}
+    leftHand: 0
+    leftHandPosition: {x: 0, y: 0, z: 0}
+    leftHandEuler: {x: 0, y: 0, z: 0}
+    leftHandOnlyAiming: 0
+    stow: 1
+    stowBone: 0
+    stowPosition: {x: 0.21658099, y: -0.010935208, z: 0.049064957}
+    stowEuler: {x: 82.953995, y: 164.35052, z: 168.43628}
+    stowScale: 0.7729386
+  worldItems:
+  - id: Grenade.Frag
+    model: {fileID: 7389431462545359409, guid: 015ccf6faae2e92488353d9bca615885, type: 3}
+    stance: 3
+    gripPosition: {x: 0.060152072, y: 0.044645578, z: 0.04636578}
+    gripEuler: {x: 355.69672, y: 1.4631554, z: 100.19624}
+    gripScale: 1.0408688
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.010657223, y: 0.062699914, z: -0.02507679}
+      rightOffset: {x: -0.040937893, y: 0.000000022050472, z: -0.024999995}
+      rightEuler: {x: 357.79877, y: 356.0229, z: 259.8252}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+    fpPosition: {x: 0.06611733, y: -0.17679027, z: 0.2643355}
+    fpEuler: {x: 358.14084, y: 259.98972, z: 347.2679}
+    fpScale: 1.0408701
+  - id: Grenade.Smoke
+    model: {fileID: 3712279112849752512, guid: 51329a311b4be054d886961d454be7ab, type: 3}
+    stance: 3
+    gripPosition: {x: 0.008621225, y: 0.042807095, z: 0.042730775}
+    gripEuler: {x: 4.303296, y: 181.46315, z: 259.80377}
+    gripScale: 0.89965266
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.0038114653, y: 0.016000012, z: 0.023373501}
+      rightOffset: {x: 0.04093789, y: 0.000000021535115, z: 0.025000002}
+      rightEuler: {x: 357.79877, y: 176.02289, z: 259.8252}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+    fpPosition: {x: 0.0693942, y: -0.12905192, z: 0.28388906}
+    fpEuler: {x: 1.8591702, y: 79.98973, z: 12.732093}
+    fpScale: 0.89965385
+  - id: Grenade.Stick
+    model: {fileID: 3429175667724130998, guid: 15c42c8a46f94064d8b0e905dbc031b4, type: 3}
+    stance: 3
+    gripPosition: {x: 0.04642969, y: 0.05158638, z: 0.02000987}
+    gripEuler: {x: 281.0583, y: 248.81776, z: 203.02948}
+    gripScale: 1.030319
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.000000003732666, y: 0.052414145, z: -0.00000001876393}
+      rightOffset: {x: 0.025000004, y: 0.000000033564042, z: -0.040937893}
+      rightEuler: {x: 357.7988, y: 266.0229, z: 259.8252}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+    fpPosition: {x: 0.08976874, y: -0.16910407, z: 0.28201735}
+    fpEuler: {x: 12.72528, y: 349.56973, z: 358.09396}
+    fpScale: 1.0303203
+  - id: Grenade.Flare
+    model: {fileID: 7389431462545359409, guid: 015ccf6faae2e92488353d9bca615885, type: 3}
+    stance: 3
+    gripPosition: {x: 0.060152072, y: 0.044645578, z: 0.04636578}
+    gripEuler: {x: 355.69672, y: 1.4631554, z: 100.19624}
+    gripScale: 1.0408688
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.010657223, y: 0.062699914, z: -0.02507679}
+      rightOffset: {x: -0.040937893, y: 0.000000022050472, z: -0.024999995}
+      rightEuler: {x: 357.79877, y: 356.0229, z: 259.8252}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+    fpPosition: {x: 0.06611733, y: -0.17679027, z: 0.2643355}
+    fpEuler: {x: 358.14084, y: 259.98972, z: 347.2679}
+    fpScale: 1.0408701
+  - id: Grenade.Incendiary
+    model: {fileID: 7389431462545359409, guid: 015ccf6faae2e92488353d9bca615885, type: 3}
+    stance: 3
+    gripPosition: {x: 0.060152072, y: 0.044645578, z: 0.04636578}
+    gripEuler: {x: 355.69672, y: 1.4631554, z: 100.19624}
+    gripScale: 1.0408688
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.010657223, y: 0.062699914, z: -0.02507679}
+      rightOffset: {x: -0.040937893, y: 0.000000022050472, z: -0.024999995}
+      rightEuler: {x: 357.79877, y: 356.0229, z: 259.8252}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+    fpPosition: {x: 0.06611733, y: -0.17679027, z: 0.2643355}
+    fpEuler: {x: 358.14084, y: 259.98972, z: 347.2679}
+    fpScale: 1.0408701
+  - id: Shovel
+    model: {fileID: 1105500300884264864, guid: 9240eed90e8f6a145a384bf6eac91692, type: 3}
+    stance: 2
+    gripPosition: {x: 0.019387024, y: 0.046732955, z: 0.021065928}
+    gripEuler: {x: 10.167196, y: 272.2364, z: 4.372081}
+    gripScale: 0.85372674
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.000000023731529, y: -0.00000006116165, z: 0.031050047}
+      rightOffset: {x: -0.025, y: -0.040937893, z: 0.00000001618043}
+      rightEuler: {x: 3.974176, y: 87.793434, z: 349.6722}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+    fpPosition: {x: 0, y: 0, z: 0}
+    fpEuler: {x: 0, y: 0, z: 0}
+    fpScale: 0
+  - id: Axe
+    model: {fileID: 3885292357096256467, guid: ec111016c7e18aa489bc3f43c8c544f9, type: 3}
+    stance: 2
+    gripPosition: {x: 0.02941741, y: 0.041389745, z: 0.021211937}
+    gripEuler: {x: 281.0583, y: 248.81776, z: 203.02948}
+    gripScale: 1.1286373
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.0000000069004225, y: 0.031387243, z: 0.0062446846}
+      rightOffset: {x: 0.025000004, y: 0.000000033564042, z: -0.040937893}
+      rightEuler: {x: 357.7988, y: 266.0229, z: 259.8252}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+    fpPosition: {x: 0.090880595, y: -0.14943942, z: 0.27939048}
+    fpEuler: {x: 12.72528, y: 349.56973, z: 358.09396}
+    fpScale: 1.1286387
+  - id: FlareGun
+    model: {fileID: 8984823340621876856, guid: 7e83ca97b0064e843a287adc33e14831, type: 3}
+    stance: 1
+    gripPosition: {x: -0.045036387, y: 0.07426032, z: 0.025697744}
+    gripEuler: {x: 273.81296, y: 327.00995, z: 125.72175}
+    gripScale: 0.92859495
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.0000000022757998, y: -0.040058967, z: -0.03631895}
+      rightOffset: {x: 0.019430175, y: -0.006068635, z: -0.043434452}
+      rightEuler: {x: 357.33047, y: 273.20096, z: 267.77246}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+    fpPosition: {x: 0.09350013, y: -0.22656377, z: 0.50617445}
+    fpEuler: {x: 0.0000645545, y: 0.000085467094, z: -0.000015170482}
+    fpScale: 0.92859614
+  - id: AmmoCrate
+    model: {fileID: 4790789092583090708, guid: 8c1377a9cb890e944973f5e2f7cb198b, type: 3}
+    stance: 4
+    gripPosition: {x: -0.06446139, y: 0.336065, z: -0.1061762}
+    gripEuler: {x: 355.69672, y: 1.4631498, z: 190.19624}
+    gripScale: 0.66666573
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.00000011690709, y: 0.46166274, z: 0.1609003}
+      rightOffset: {x: 0.00000002734973, y: 0.040937886, z: -0.024999997}
+      rightEuler: {x: 356.02582, y: 2.20654, z: 169.67221}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+    fpPosition: {x: 0.28226706, y: -0.44871318, z: 0.40000015}
+    fpEuler: {x: 0.000031952422, y: 269.99997, z: 0.000009005598}
+    fpScale: 0.6666666
+  - id: MedicalKit
+    model: {fileID: 411877907298529762, guid: a6617ec9646d5734cbad18f11096f30b, type: 3}
+    stance: 4
+    gripPosition: {x: -0.06480977, y: 0.34749016, z: -0.06259016}
+    gripEuler: {x: 355.69672, y: 1.4631498, z: 190.19624}
+    gripScale: 0.66666573
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.0000000778856, y: 0.47404453, z: 0.094454065}
+      rightOffset: {x: 0.00000002734973, y: 0.040937886, z: -0.024999997}
+      rightEuler: {x: 356.02582, y: 2.20654, z: 169.67221}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+    fpPosition: {x: 0.23796959, y: -0.45696774, z: 0.4000001}
+    fpEuler: {x: 0.000031952422, y: 269.99997, z: 0.000009005598}
+    fpScale: 0.6666666
+  - id: Toolbox
+    model: {fileID: 1587054724484091392, guid: 7217f79c126c7c24bbc576c953e6655d, type: 3}
+    stance: 4
+    gripPosition: {x: -0.058642898, y: 0.30044097, z: -0.12090306}
+    gripEuler: {x: 355.69672, y: 1.4631498, z: 190.19624}
+    gripScale: 0.5999992
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.000000113689914, y: 0.45465428, z: 0.20745394}
+      rightOffset: {x: 0.00000002734973, y: 0.040937886, z: -0.024999997}
+      rightEuler: {x: 356.02582, y: 2.20654, z: 169.67221}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+    fpPosition: {x: 0.29947257, y: -0.41373056, z: 0.40000015}
+    fpEuler: {x: 0.000031952422, y: 269.99997, z: 0.000009005598}
+    fpScale: 0.59999996
+  - id: Bandages
+    model: {fileID: 216043043027239904, guid: b2ca064993d295c48bc82d03be79531a, type: 3}
+    stance: 3
+    gripPosition: {x: 0.04266625, y: 0.05477882, z: 0.04016456}
+    gripEuler: {x: 50.727066, y: 14.905394, z: 106.19203}
+    gripScale: 0.43732557
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.041525908, y: 0.11453977, z: -0.021139272}
+      rightOffset: {x: -0.04353739, y: 0.000000013109284, z: 0.02013473}
+      rightEuler: {x: 357.79874, y: 52.253628, z: 259.82523}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+    fpPosition: {x: 0.069398776, y: -0.16516441, z: 0.28168383}
+    fpEuler: {x: 348.39603, y: 204.1203, z: 354.40686}
+    fpScale: 0.43732613

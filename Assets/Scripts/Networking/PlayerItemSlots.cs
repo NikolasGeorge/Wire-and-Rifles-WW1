@@ -30,6 +30,14 @@ public class PlayerItemSlots : MonoBehaviour
 
     public int ActiveSlot => activeSlot;
     public bool RifleActive => activeSlot == 1 && switchRemaining <= 0f;
+    public bool IsCooking => cooking;
+
+    // The model in hand for slots 2-4 (first person) and its WorldItem id.
+    public GameObject HeldItem => heldPlaceholder;
+    public string HeldItemId { get; private set; }
+
+    private FirstPersonView view;
+    private FirstPersonView View => view != null ? view : view = GetComponent<FirstPersonView>();
 
     private void Start()
     {
@@ -158,10 +166,18 @@ public class PlayerItemSlots : MonoBehaviour
         }
 
         UpdateHeldPlaceholder();
+
+        if (View != null)
+        {
+            View.PlayDraw();
+        }
     }
 
-    // Simple in-hand stand-in for grenades/gadgets until real view models
-    // exist.
+    // What is in the hand for slots 2-4, under the first-person motion root
+    // (FirstPersonView) so it bobs and moves with the hands: the shovel where
+    // WeaponVisuals puts it, grenades and equipment as the arms hold them
+    // (WorldItem.fpPosition, fitted by Set Up Soldier Animations), else a
+    // simple stand-in.
     private void UpdateHeldPlaceholder()
     {
         if (heldPlaceholder != null)
@@ -170,33 +186,37 @@ public class PlayerItemSlots : MonoBehaviour
             heldPlaceholder = null;
         }
 
+        HeldItemId = null;
+
         if (activeSlot == 1 || playerCamera == null)
         {
             return;
         }
 
         bool grenade = activeSlot == 2;
+        FirstPersonView firstPerson = View;
+        Transform parent = firstPerson != null && firstPerson.MotionRoot != null ? firstPerson.MotionRoot : playerCamera.transform;
+        WeaponVisuals weaponVisuals = WeaponVisuals.Load();
+
+        if (setup != null)
+        {
+            HeldItemId = grenade ? WeaponVisuals.GrenadeItemId(setup.AssignedGrenade)
+                : activeSlot == 3 ? "Shovel" : WeaponVisuals.EquipmentItemId(setup.AssignedEquipment1);
+        }
 
         // The shovel model in hand (WeaponVisuals in Resources).
-        if (activeSlot == 3)
+        if (activeSlot == 3 && weaponVisuals != null && weaponVisuals.shovel != null)
         {
-            WeaponVisuals weaponVisuals = WeaponVisuals.Load();
+            heldPlaceholder = HeldModel(weaponVisuals.shovel, parent, weaponVisuals.shovelPosition, weaponVisuals.shovelEuler, weaponVisuals.shovelScale);
+            return;
+        }
 
-            if (weaponVisuals != null && weaponVisuals.shovel != null)
-            {
-                heldPlaceholder = Instantiate(weaponVisuals.shovel, playerCamera.transform);
-                heldPlaceholder.name = "HeldItemPlaceholder";
-                heldPlaceholder.transform.localPosition = weaponVisuals.shovelPosition;
-                heldPlaceholder.transform.localRotation = Quaternion.Euler(weaponVisuals.shovelEuler);
-                heldPlaceholder.transform.localScale = Vector3.one * weaponVisuals.shovelScale;
+        WeaponVisuals.WorldItem item = weaponVisuals != null ? weaponVisuals.GetItem(HeldItemId) : null;
 
-                foreach (Collider heldCollider in heldPlaceholder.GetComponentsInChildren<Collider>(true))
-                {
-                    Destroy(heldCollider);
-                }
-
-                return;
-            }
+        if (item != null && item.model != null && item.fpScale > 0f)
+        {
+            heldPlaceholder = HeldModel(item.model, parent, item.fpPosition, item.fpEuler, item.fpScale);
+            return;
         }
 
         // Real grenade model in hand when available.
@@ -207,16 +227,7 @@ public class PlayerItemSlots : MonoBehaviour
 
             if (model != null)
             {
-                heldPlaceholder = Instantiate(model, playerCamera.transform);
-                heldPlaceholder.name = "HeldItemPlaceholder";
-                heldPlaceholder.transform.localPosition = new Vector3(0.28f, -0.24f, 0.55f);
-                heldPlaceholder.transform.localRotation = Quaternion.Euler(-15f, 30f, 0f);
-
-                foreach (Collider heldCollider in heldPlaceholder.GetComponentsInChildren<Collider>(true))
-                {
-                    Destroy(heldCollider);
-                }
-
+                heldPlaceholder = HeldModel(model, parent, new Vector3(0.28f, -0.24f, 0.55f), new Vector3(-15f, 30f, 0f), 1f);
                 return;
             }
         }
@@ -225,7 +236,7 @@ public class PlayerItemSlots : MonoBehaviour
         heldPlaceholder.name = "HeldItemPlaceholder";
         Destroy(heldPlaceholder.GetComponent<Collider>());
 
-        heldPlaceholder.transform.SetParent(playerCamera.transform, false);
+        heldPlaceholder.transform.SetParent(parent, false);
         heldPlaceholder.transform.localPosition = new Vector3(0.28f, -0.24f, 0.55f);
         heldPlaceholder.transform.localScale = grenade
             ? Vector3.one * 0.14f
@@ -234,6 +245,27 @@ public class PlayerItemSlots : MonoBehaviour
         heldPlaceholder.GetComponent<Renderer>().material.color = grenade
             ? new Color(0.16f, 0.2f, 0.14f)
             : new Color(0.45f, 0.35f, 0.22f);
+    }
+
+    private static GameObject HeldModel(GameObject model, Transform parent, Vector3 position, Vector3 euler, float scale)
+    {
+        GameObject held = Instantiate(model, parent);
+        held.name = "HeldItemPlaceholder";
+        held.transform.SetLocalPositionAndRotation(position, Quaternion.Euler(euler));
+        held.transform.localScale = Vector3.one * scale;
+
+        foreach (Collider heldCollider in held.GetComponentsInChildren<Collider>(true))
+        {
+            heldCollider.enabled = false;
+            Destroy(heldCollider);
+        }
+
+        foreach (Rigidbody heldBody in held.GetComponentsInChildren<Rigidbody>(true))
+        {
+            Destroy(heldBody);
+        }
+
+        return held;
     }
 
     private void UseActiveItem()
@@ -319,6 +351,11 @@ public class PlayerItemSlots : MonoBehaviour
         {
             ThrowGrenade(Charge01);
             cooking = false;
+
+            if (View != null)
+            {
+                View.PlayThrow();
+            }
         }
     }
 
@@ -356,6 +393,11 @@ public class PlayerItemSlots : MonoBehaviour
             Vector3 origin = playerCamera.transform.position + playerCamera.transform.forward * 0.4f;
             Vector3 velocity = playerCamera.transform.forward * 12f + Vector3.up * 2.5f;
             setup.RequestThrowSupplyCrate(origin, velocity, crateType.Value);
+
+            if (View != null)
+            {
+                View.PlayThrow();
+            }
         }
     }
 
@@ -378,6 +420,11 @@ public class PlayerItemSlots : MonoBehaviour
 
         NetworkObject targetObject = null;
         int structureId = -1;
+
+        if (View != null)
+        {
+            View.PlaySwing();
+        }
 
         // Played locally off the client's own raycast so the swing lands on
         // the ear at the same instant it lands on screen; waiting for the

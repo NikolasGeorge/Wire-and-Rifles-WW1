@@ -1530,9 +1530,9 @@ public class FortificationManager : NetworkBehaviour
     }
 
     [ObserversRpc]
-    public void ObserversWorldCrateVisual(Vector3 origin, Vector3 velocity)
+    public void ObserversWorldCrateVisual(Vector3 origin, Vector3 velocity, FortificationType crateType)
     {
-        GrenadeVisual.Spawn(origin, velocity, true);
+        GrenadeVisual.Spawn(origin, velocity, true, crateType: crateType);
     }
 
     [ObserversRpc]

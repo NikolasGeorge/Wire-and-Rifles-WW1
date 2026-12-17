@@ -169,9 +169,33 @@ public class GrenadeVisual : MonoBehaviour
     // fuseSeconds below zero means "a full fuse" — cooked grenades pass the
     // shortened time the server worked out.
     public static void Spawn(Vector3 origin, Vector3 velocity, bool box = false,
-        GrenadeType grenadeType = GrenadeType.Frag, float fuseSeconds = -1f)
+        GrenadeType grenadeType = GrenadeType.Frag, float fuseSeconds = -1f,
+        FortificationType crateType = FortificationType.AmmoCrate)
     {
         GameObject visual = null;
+
+        // A thrown supply box flies as the box that lands.
+        if (box)
+        {
+            FortificationVisuals forts = FortificationVisuals.Load();
+            GameObject model = forts != null ? forts.GetPrefab(crateType) : null;
+
+            if (model != null)
+            {
+                visual = Object.Instantiate(model, origin, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
+                visual.name = "SupplyCrateVisual";
+
+                foreach (Collider collider in visual.GetComponentsInChildren<Collider>(true))
+                {
+                    Object.Destroy(collider);
+                }
+
+                foreach (Rigidbody body in visual.GetComponentsInChildren<Rigidbody>(true))
+                {
+                    Object.Destroy(body);
+                }
+            }
+        }
 
         // Real grenade model when available (Mills bomb / stick grenade).
         if (!box)

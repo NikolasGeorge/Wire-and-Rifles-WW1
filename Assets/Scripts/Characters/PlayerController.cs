@@ -71,6 +71,9 @@ public class PlayerController : NetworkBehaviour
 
     public bool IsCrouching => isCrouching;
 
+    // Camera pitch in degrees, positive looking down.
+    public float Pitch => pitch;
+
     public bool IsMoving => isMoving;
     public bool IsSprinting => isSprinting;
     public bool IsGrounded => characterController != null && characterController.isGrounded;

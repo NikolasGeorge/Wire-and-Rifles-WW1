@@ -384,7 +384,6 @@ public class FortificationBuilder : MonoBehaviour
         {
             digAimTimer = TerrainDigManager.Instance.scoopInterval / digMultiplier;
             digManager.RequestDig(hit.point, fill);
-            ProceduralAudio.PlayAt(ProceduralAudio.Dig, hit.point, 0.55f);
         }
     }
 

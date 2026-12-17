@@ -34,6 +34,7 @@
     <Compile Include="../../Assets/Scripts/Networking/PositionHistory.cs" Link="Game/PositionHistory.cs" />
     <Compile Include="../../Assets/Scripts/Characters/DownedPoseRules.cs" Link="Game/DownedPoseRules.cs" />
     <Compile Include="../../Assets/Scripts/Characters/LookRules.cs" Link="Game/LookRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/SoldierPoseRules.cs" Link="Game/SoldierPoseRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/ChatRules.cs" Link="Game/ChatRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/DigRules.cs" Link="Game/DigRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/JoinAddress.cs" Link="Game/JoinAddress.cs" />
@@ -47,6 +48,7 @@
     <Compile Include="../../Assets/Scripts/Teams/TeamBalanceRules.cs" Link="Game/TeamBalanceRules.cs" />
     <Compile Include="../../Assets/Scripts/UI/ObjectiveEventType.cs" Link="Game/ObjectiveEventType.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/WeaponProfiles.cs" Link="Game/WeaponProfiles.cs" />
+    <Compile Include="../../Assets/Scripts/Weapons/HeldActionRules.cs" Link="Game/HeldActionRules.cs" />
     <Compile Include="../../Assets/Editor/BuildVersion.cs" Link="Game/BuildVersion.cs" />
   </ItemGroup>
 
