@@ -11,12 +11,64 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e8ac2dbfb8fbdc29d2e3f4a5b6c7d8e9, type: 3}
   m_Name: WeaponVisuals
-  m_EditorClassIdentifier:
-  lmg: {fileID: 1768742856745986826, guid: 04d33a3ab7d2b8245a0c7c49473d8396, type: 3}
-  pistol: {fileID: 7867254334354444338, guid: 46ece3819d3463248aef26a50b6eae92, type: 3}
-  lmgAimPosition: {x: 0, y: -0.17, z: 0.18}
-  lmgAimEuler: {x: 0, y: 0, z: 0}
-  lmgModelScale: 1
-  pistolAimPosition: {x: 0, y: -0.058, z: 0.3}
-  pistolAimEuler: {x: 0, y: 0, z: 0}
-  pistolModelScale: 1
+  m_EditorClassIdentifier: 
+  models:
+  - weapon: 1
+    model: {fileID: 2020486829466578919, guid: 7bd41002c062cc1448fca0a5c77fe90a, type: 3}
+    modelScale: 1
+    modelOffset: {x: 0.000000059604645, y: -0.062811434, z: -0.23396492}
+    aimPosition: {x: -0.000000059604645, y: -0.061063588, z: 0.38928992}
+    aimEuler: {x: 0, y: 0, z: 0}
+    muzzle: {x: 0, y: 0.073999986, z: 0.96174985}
+    hiddenParts: []
+    partMaterials: []
+    scopeOverlay: 1
+  - weapon: 2
+    model: {fileID: 1526090169149027592, guid: 3c18c3ab6106ff74689f5de7b8249ca5, type: 3}
+    modelScale: 1
+    modelOffset: {x: 0.000000059604645, y: -0.0614262, z: -0.20071489}
+    aimPosition: {x: 0, y: -0.032, z: 0.35}
+    aimEuler: {x: 0, y: 0, z: 0}
+    muzzle: {x: 0, y: 0.07261475, z: 0.7849999}
+    hiddenParts: []
+    partMaterials: []
+    scopeOverlay: 0
+  - weapon: 3
+    model: {fileID: 6758340239048193025, guid: 8dd42cfce9fbf934e97313e180757b63, type: 3}
+    modelScale: 1
+    modelOffset: {x: 0.000000059604645, y: -0.03106143, z: -0.25386307}
+    aimPosition: {x: 0, y: -0.0475, z: 0.06}
+    aimEuler: {x: 0, y: 0, z: 0}
+    muzzle: {x: 0, y: 0.04224998, z: 0.715}
+    hiddenParts:
+    - ShotGun_B_Rail
+    partMaterials:
+    - part: ShotGun_B_Stock
+      material: {fileID: 2100000, guid: 48134b883f473b8489ddedabf9396b9c, type: 2}
+    - part: ShotGun_B_BarrelGuard
+      material: {fileID: 2100000, guid: 48134b883f473b8489ddedabf9396b9c, type: 2}
+    scopeOverlay: 0
+  - weapon: 4
+    model: {fileID: 1768742856745986826, guid: 04d33a3ab7d2b8245a0c7c49473d8396, type: 3}
+    modelScale: 1
+    modelOffset: {x: 0, y: 0, z: 0}
+    aimPosition: {x: 0, y: -0.17, z: 0.18}
+    aimEuler: {x: 0, y: 0, z: 0}
+    muzzle: {x: 0, y: 0.06937495, z: 1.05675}
+    hiddenParts: []
+    partMaterials: []
+    scopeOverlay: 0
+  - weapon: 5
+    model: {fileID: 7867254334354444338, guid: 46ece3819d3463248aef26a50b6eae92, type: 3}
+    modelScale: 1
+    modelOffset: {x: 0, y: 0, z: 0}
+    aimPosition: {x: 0, y: -0.058, z: 0.3}
+    aimEuler: {x: 0, y: 0, z: 0}
+    muzzle: {x: 0, y: 0.0343339, z: 0.17825001}
+    hiddenParts: []
+    partMaterials: []
+    scopeOverlay: 0
+  shovel: {fileID: 1105500300884264864, guid: 9240eed90e8f6a145a384bf6eac91692, type: 3}
+  shovelPosition: {x: 0.32, y: -0.42, z: 0.42}
+  shovelEuler: {x: -40, y: -12, z: 90}
+  shovelScale: 1

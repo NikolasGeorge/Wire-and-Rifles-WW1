@@ -1,0 +1,636 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using UnityEditor;
+using UnityEngine;
+
+// Keeps hand edits when the Western Front map is rebuilt.
+//
+// Every build writes a fingerprint of each generated piece to
+// MapBuilderBaseline.txt next to this script (commit it with the scene). A
+// piece is one object the builder made, or one prefab it placed together
+// with everything inside it. On the next build:
+//   - a piece whose fingerprint in the scene no longer matches the file was
+//     edited by hand. If the builder makes that piece exactly as last time,
+//     the edit is copied onto the new one: position, rotation, scale, on/off
+//     and materials, of the piece and everything inside it. If the builder
+//     now makes it differently, the builder wins and the report says so.
+//   - pieces deleted by hand stay deleted, and objects added under the map
+//     (or moved to another group in it) are carried into the new one.
+//   - the team spawn areas and the objective zones, which the builder
+//     places every run, keep a hand-set position the same way.
+// Component changes (added, removed or retuned components) are not carried
+// over; the report lists the pieces that had them. With no baseline file
+// yet, the new build serves as one: right as long as MapBuilder has not
+// changed since the scene was last built.
+internal static class MapHandEdits
+{
+    public const string PreviousName = "Map (previous build)";
+    private const string RootName = "Map (generated)";
+    private const string BaselinePath = "Assets/Editor/MapBuilderBaseline.txt";
+    private const string Header = "# MapBuilder baseline: piece, state hash, component hash. Written by every map build; do not edit.";
+    private const int ListLimit = 12;
+
+    private sealed class Piece
+    {
+        public string Id;
+        public string ParentId;
+        public GameObject Go;
+        public string State;
+        public string Parts;
+    }
+
+    private struct Values
+    {
+        public Vector3 Position;
+        public Quaternion Rotation;
+        public Vector3 Scale;
+        public bool Active;
+    }
+
+    private static GameObject previous;
+    private static List<Piece> oldPieces = new List<Piece>();
+    private static Dictionary<string, Piece> oldPlaced = new Dictionary<string, Piece>();
+    private static Dictionary<string, Dictionary<string, Values>> oldPlacedValues = new Dictionary<string, Dictionary<string, Values>>();
+
+    // Before anything is built: fingerprints of the map as it is now.
+    // Returns the map found (switched off or not).
+    public static GameObject Begin()
+    {
+        GameObject generatedRoot = null;
+        GameObject setAside = null;
+
+        foreach (GameObject sceneRoot in UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects())
+        {
+            if (sceneRoot.name == RootName && generatedRoot == null) generatedRoot = sceneRoot;
+            if (sceneRoot.name == PreviousName && setAside == null) setAside = sceneRoot;
+        }
+
+        // A build that failed part way leaves the old map set aside next to
+        // a half-built new one: start again from the old map.
+        if (setAside != null)
+        {
+            if (generatedRoot != null)
+            {
+                Object.DestroyImmediate(generatedRoot);
+            }
+
+            setAside.name = RootName;
+            setAside.SetActive(true);
+            generatedRoot = setAside;
+        }
+
+        previous = generatedRoot;
+        oldPieces = generatedRoot != null ? Collect(generatedRoot.transform) : new List<Piece>();
+        oldPlaced = CollectPlaced();
+        oldPlacedValues.Clear();
+
+        foreach (KeyValuePair<string, Piece> pair in oldPlaced)
+        {
+            var values = new Dictionary<string, Values>();
+
+            foreach ((string path, Transform t) in MembersOf(pair.Value.Go.transform, false))
+            {
+                values[path] = new Values
+                {
+                    Position = t.localPosition,
+                    Rotation = t.localRotation,
+                    Scale = t.localScale,
+                    Active = t.gameObject.activeSelf
+                };
+            }
+
+            oldPlacedValues[pair.Key] = values;
+        }
+
+        return generatedRoot;
+    }
+
+    // Where MapBuilder used to delete the old map: keep it, switched off and
+    // out of the way, until its edits have been carried over.
+    public static void SetAside()
+    {
+        if (previous != null)
+        {
+            previous.name = PreviousName;
+            previous.SetActive(false);
+        }
+    }
+
+    // After the new map is built: carry the hand edits over, write the new
+    // baseline and delete the old map.
+    public static void Finish(GameObject root, StringBuilder report)
+    {
+        List<Piece> fresh = Collect(root.transform);
+        Dictionary<string, Piece> placed = CollectPlaced();
+        var made = new Dictionary<string, (string state, string parts)>();
+
+        foreach (Piece piece in fresh) made[piece.Id] = (piece.State, piece.Parts);
+        foreach (KeyValuePair<string, Piece> pair in placed) made[pair.Key] = (pair.Value.State, pair.Value.Parts);
+
+        Dictionary<string, (string state, string parts)> baseline = Load();
+        bool firstRun = baseline == null;
+
+        if (firstRun)
+        {
+            baseline = made;
+        }
+
+        var freshById = new Dictionary<string, Piece>();
+        foreach (Piece piece in fresh) freshById[piece.Id] = piece;
+        Dictionary<string, Transform> newById = IndexAll(root.transform);
+        var oldIds = new HashSet<string>();
+        foreach (Piece piece in oldPieces) oldIds.Add(piece.Id);
+
+        int builderChanged = 0;
+
+        foreach (Piece piece in fresh)
+        {
+            if (baseline.TryGetValue(piece.Id, out var was) && (was.state != piece.State || was.parts != piece.Parts))
+            {
+                builderChanged++;
+            }
+        }
+
+        var kept = new List<string>();
+        var lost = new List<string>();
+        var partsLost = new List<string>();
+        var added = new List<Piece>();
+
+        // Edited pieces: copy the edit onto the new piece when the builder
+        // still makes it as before.
+        foreach (Piece old in oldPieces)
+        {
+            if (!baseline.TryGetValue(old.Id, out var was))
+            {
+                added.Add(old);
+                continue;
+            }
+
+            bool edited = old.State != was.state;
+            bool partsEdited = old.Parts != was.parts;
+
+            if (!edited && !partsEdited)
+            {
+                continue;
+            }
+
+            if (!freshById.TryGetValue(old.Id, out Piece now) || now.State != was.state || now.Parts != was.parts)
+            {
+                lost.Add(Short(old.Id) + (now == null ? " (no longer built)" : " (the builder changed it too)"));
+                continue;
+            }
+
+            if (edited)
+            {
+                CopyState(old.Go.transform, now.Go.transform);
+                kept.Add(Short(old.Id));
+            }
+
+            if (partsEdited)
+            {
+                partsLost.Add(Short(old.Id));
+            }
+        }
+
+        // Spawn areas and objective zones: the builder places them in the
+        // scene each run; a hand-set position wins if the builder's own
+        // placement has not changed.
+        foreach (KeyValuePair<string, Piece> pair in oldPlaced)
+        {
+            if (!baseline.TryGetValue(pair.Key, out var was) || pair.Value.State == was.state)
+            {
+                continue;
+            }
+
+            if (!placed.TryGetValue(pair.Key, out Piece now) || now.State != was.state)
+            {
+                lost.Add(Short(pair.Key) + " (the builder moved it too)");
+                continue;
+            }
+
+            Restore(now.Go.transform, oldPlacedValues[pair.Key]);
+            kept.Add(Short(pair.Key));
+        }
+
+        // Objects added by hand (or moved to another group): into the new
+        // map under the same parent, with everything inside them.
+        var carried = new List<string>();
+        var carriedObjects = new HashSet<GameObject>();
+
+        foreach (Piece old in added)
+        {
+            if (InsideAny(old.Go.transform, carriedObjects))
+            {
+                continue;
+            }
+
+            Transform parent = old.ParentId.Length == 0 ? root.transform
+                : newById.TryGetValue(old.ParentId, out Transform p) ? p : root.transform;
+            int index = old.Go.transform.GetSiblingIndex();
+            old.Go.transform.SetParent(parent, false);
+            old.Go.transform.SetSiblingIndex(Mathf.Min(index, parent.childCount - 1));
+            carriedObjects.Add(old.Go);
+            carried.Add(Short(old.Id) + (parent == root.transform && old.ParentId.Length > 0 ? " (its group is gone: put at the top)" : ""));
+        }
+
+        // Pieces deleted by hand stay deleted.
+        var removed = new List<string>();
+
+        foreach (Piece now in fresh)
+        {
+            if (now.Go == null || oldIds.Contains(now.Id) || !baseline.TryGetValue(now.Id, out var was))
+            {
+                continue;
+            }
+
+            if (now.State != was.state || now.Parts != was.parts)
+            {
+                lost.Add(Short(now.Id) + " (deleted by hand, but the builder changed it: built again)");
+                continue;
+            }
+
+            Object.DestroyImmediate(now.Go);
+            removed.Add(Short(now.Id));
+        }
+
+        if (previous != null)
+        {
+            Object.DestroyImmediate(previous);
+            previous = null;
+        }
+
+        Save(made);
+
+        report.AppendLine("Hand edits" + (firstRun ? " (no baseline yet: this build is the baseline)" : "") + ": "
+            + kept.Count + " kept, " + carried.Count + " added objects carried over, " + removed.Count + " deleted pieces left out, "
+            + lost.Count + " not kept; pieces the builder makes differently from last time: " + builderChanged
+            + " of " + fresh.Count);
+        ListItems("  kept", kept, report);
+        ListItems("  carried over", carried, report);
+        ListItems("  left out", removed, report);
+        ListItems("  NOT KEPT", lost, report);
+        ListItems("  component changes not kept on", partsLost, report);
+    }
+
+    // ---------------------------------------------------------------- pieces
+
+    private static List<Piece> Collect(Transform root)
+    {
+        var pieces = new List<Piece>();
+        Walk(root, "", pieces);
+        return pieces;
+    }
+
+    private static void Walk(Transform parent, string parentId, List<Piece> pieces)
+    {
+        var seen = new Dictionary<string, int>();
+
+        foreach (Transform child in parent)
+        {
+            string id = parentId + "/" + Segment(child, seen);
+
+            if (IsPieceRoot(child.gameObject))
+            {
+                var piece = new Piece { Id = id, ParentId = parentId, Go = child.gameObject };
+                Fingerprint(piece, true);
+                pieces.Add(piece);
+            }
+
+            Walk(child, id, pieces);
+        }
+    }
+
+    private static Dictionary<string, Transform> IndexAll(Transform root)
+    {
+        var all = new Dictionary<string, Transform>();
+
+        void Add(Transform parent, string parentId)
+        {
+            var seen = new Dictionary<string, int>();
+
+            foreach (Transform child in parent)
+            {
+                string id = parentId + "/" + Segment(child, seen);
+                all[id] = child;
+                Add(child, id);
+            }
+        }
+
+        Add(root, "");
+        return all;
+    }
+
+    // Spawn areas and objective zones, wherever they are in the scene,
+    // keyed by their path.
+    private static Dictionary<string, Piece> CollectPlaced()
+    {
+        var placed = new Dictionary<string, Piece>();
+        var objects = new List<GameObject>();
+
+        foreach (TeamSpawnArea area in Object.FindObjectsByType<TeamSpawnArea>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            objects.Add(area.gameObject);
+        }
+
+        foreach (ObjectiveCaptureZone zone in Object.FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            objects.Add(zone.gameObject);
+        }
+
+        foreach (GameObject go in objects)
+        {
+            if (go.transform.root.name == PreviousName || go.transform.root.name == RootName)
+            {
+                continue;
+            }
+
+            var piece = new Piece { Id = "scene:" + ScenePath(go.transform), ParentId = "", Go = go };
+            Fingerprint(piece, false);
+            placed[piece.Id] = piece;
+        }
+
+        return placed;
+    }
+
+    private static string ScenePath(Transform t)
+    {
+        var segments = new List<string>();
+
+        for (Transform at = t; at != null; at = at.parent)
+        {
+            int n = 0;
+
+            if (at.parent != null)
+            {
+                for (int i = 0; i < at.GetSiblingIndex(); i++)
+                {
+                    if (at.parent.GetChild(i).name == at.name) n++;
+                }
+            }
+            else
+            {
+                foreach (GameObject root in at.gameObject.scene.GetRootGameObjects())
+                {
+                    if (root.transform == at) break;
+                    if (root.name == at.name) n++;
+                }
+            }
+
+            segments.Insert(0, n == 0 ? at.name : at.name + "#" + n);
+        }
+
+        return string.Join("/", segments);
+    }
+
+    // Name, plus a count when earlier siblings have the same name.
+    private static string Segment(Transform t, Dictionary<string, int> seen)
+    {
+        seen.TryGetValue(t.name, out int n);
+        seen[t.name] = n + 1;
+        return n == 0 ? t.name : t.name + "#" + n;
+    }
+
+    // An object the builder made, or the root of a prefab it placed, or an
+    // object added to a placed prefab.
+    private static bool IsPieceRoot(GameObject go)
+    {
+        return !PrefabUtility.IsPartOfPrefabInstance(go) || PrefabUtility.IsOutermostPrefabInstanceRoot(go)
+            || PrefabUtility.IsAddedGameObjectOverride(go);
+    }
+
+    // The piece itself and what belongs to it (relative paths), stopping at
+    // pieces inside it when stopAtPieces.
+    private static List<(string path, Transform t)> MembersOf(Transform pieceRoot, bool stopAtPieces)
+    {
+        var members = new List<(string, Transform)>();
+
+        void Add(Transform t, string path)
+        {
+            members.Add((path, t));
+            var seen = new Dictionary<string, int>();
+
+            foreach (Transform child in t)
+            {
+                string segment = Segment(child, seen);
+
+                if (!stopAtPieces || !IsPieceRoot(child.gameObject))
+                {
+                    Add(child, path + "/" + segment);
+                }
+            }
+        }
+
+        Add(pieceRoot, "");
+        return members;
+    }
+
+    private static void Fingerprint(Piece piece, bool stopAtPieces)
+    {
+        var state = new StringBuilder();
+        var parts = new StringBuilder();
+
+        foreach ((string path, Transform t) in MembersOf(piece.Go.transform, stopAtPieces))
+        {
+            Vector3 p = t.localPosition;
+            Quaternion r = t.localRotation;
+            Vector3 s = t.localScale;
+
+            // q and -q are the same rotation.
+            if (r.w < 0f || (r.w == 0f && r.y < 0f))
+            {
+                r = new Quaternion(-r.x, -r.y, -r.z, -r.w);
+            }
+
+            state.Append(path).Append('|')
+                .Append(Q(p.x, 1000f)).Append(',').Append(Q(p.y, 1000f)).Append(',').Append(Q(p.z, 1000f)).Append('|')
+                .Append(Q(r.x, 10000f)).Append(',').Append(Q(r.y, 10000f)).Append(',').Append(Q(r.z, 10000f)).Append(',')
+                .Append(Q(r.w, 10000f)).Append('|')
+                .Append(Q(s.x, 10000f)).Append(',').Append(Q(s.y, 10000f)).Append(',').Append(Q(s.z, 10000f)).Append('|')
+                .Append(t.gameObject.activeSelf ? '1' : '0');
+
+            Renderer renderer = t.GetComponent<Renderer>();
+
+            if (renderer != null)
+            {
+                foreach (Material m in renderer.sharedMaterials)
+                {
+                    state.Append('|').Append(MaterialKey(m));
+                }
+            }
+
+            state.Append('\n');
+            parts.Append(path).Append(':');
+
+            foreach (Component c in t.GetComponents<Component>())
+            {
+                parts.Append(c == null ? "(missing script)" : c.GetType().Name).Append(',');
+            }
+
+            parts.Append('\n');
+        }
+
+        piece.State = Hash128.Compute(state.ToString()).ToString().Substring(0, 16);
+        piece.Parts = Hash128.Compute(parts.ToString()).ToString().Substring(0, 16);
+    }
+
+    private static long Q(float v, float scale)
+    {
+        return (long)System.Math.Round((double)v * scale);
+    }
+
+    private static string MaterialKey(Material m)
+    {
+        if (m == null)
+        {
+            return "-";
+        }
+
+        return AssetDatabase.TryGetGUIDAndLocalFileIdentifier(m, out string guid, out long id) ? guid + ":" + id : "scene:" + m.name;
+    }
+
+    // ---------------------------------------------------------------- copying
+
+    private static void CopyState(Transform from, Transform to)
+    {
+        var target = new Dictionary<string, Transform>();
+
+        foreach ((string path, Transform t) in MembersOf(to, true))
+        {
+            target[path] = t;
+        }
+
+        foreach ((string path, Transform t) in MembersOf(from, true))
+        {
+            if (!target.TryGetValue(path, out Transform into))
+            {
+                continue;
+            }
+
+            into.localPosition = t.localPosition;
+            into.localRotation = t.localRotation;
+            into.localScale = t.localScale;
+            Record(into);
+
+            if (into.gameObject.activeSelf != t.gameObject.activeSelf)
+            {
+                into.gameObject.SetActive(t.gameObject.activeSelf);
+                Record(into.gameObject);
+            }
+
+            Renderer source = t.GetComponent<Renderer>();
+            Renderer renderer = into.GetComponent<Renderer>();
+
+            if (source != null && renderer != null)
+            {
+                renderer.sharedMaterials = source.sharedMaterials;
+                Record(renderer);
+            }
+        }
+    }
+
+    private static void Restore(Transform to, Dictionary<string, Values> values)
+    {
+        foreach ((string path, Transform t) in MembersOf(to, false))
+        {
+            if (!values.TryGetValue(path, out Values v))
+            {
+                continue;
+            }
+
+            t.localPosition = v.Position;
+            t.localRotation = v.Rotation;
+            t.localScale = v.Scale;
+            Record(t);
+            EditorUtility.SetDirty(t);
+
+            if (t.gameObject.activeSelf != v.Active)
+            {
+                t.gameObject.SetActive(v.Active);
+                Record(t.gameObject);
+            }
+        }
+    }
+
+    private static void Record(Object o)
+    {
+        if (PrefabUtility.IsPartOfPrefabInstance(o))
+        {
+            PrefabUtility.RecordPrefabInstancePropertyModifications(o);
+        }
+    }
+
+    private static bool InsideAny(Transform t, HashSet<GameObject> objects)
+    {
+        for (Transform at = t.parent; at != null; at = at.parent)
+        {
+            if (objects.Contains(at.gameObject)) return true;
+        }
+
+        return false;
+    }
+
+    // ---------------------------------------------------------------- file
+
+    private static string FullPath => Path.Combine(Directory.GetParent(Application.dataPath).FullName, BaselinePath);
+
+    private static Dictionary<string, (string state, string parts)> Load()
+    {
+        if (!File.Exists(FullPath))
+        {
+            return null;
+        }
+
+        var baseline = new Dictionary<string, (string, string)>();
+
+        foreach (string line in File.ReadAllLines(FullPath))
+        {
+            if (line.Length == 0 || line[0] == '#')
+            {
+                continue;
+            }
+
+            string[] fields = line.Split('\t');
+
+            if (fields.Length == 3)
+            {
+                baseline[fields[0]] = (fields[1], fields[2]);
+            }
+        }
+
+        return baseline;
+    }
+
+    private static void Save(Dictionary<string, (string state, string parts)> made)
+    {
+        var text = new StringBuilder(Header).Append('\n');
+        var ids = new List<string>(made.Keys);
+        ids.Sort(System.StringComparer.Ordinal);
+
+        foreach (string id in ids)
+        {
+            text.Append(id.Replace('\t', ' ')).Append('\t').Append(made[id].state).Append('\t').Append(made[id].parts).Append('\n');
+        }
+
+        File.WriteAllText(FullPath, text.ToString());
+        AssetDatabase.ImportAsset(BaselinePath);
+    }
+
+    // ---------------------------------------------------------------- report
+
+    private static string Short(string id)
+    {
+        return id.StartsWith("/") ? id.Substring(1) : id;
+    }
+
+    private static void ListItems(string label, List<string> items, StringBuilder report)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        report.AppendLine(label + ": " + string.Join("; ", items.GetRange(0, Mathf.Min(items.Count, ListLimit)))
+            + (items.Count > ListLimit ? "; and " + (items.Count - ListLimit) + " more" : ""));
+    }
+}

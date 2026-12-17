@@ -71,6 +71,13 @@ public struct WeaponProfile
     public float aimRecoilMultiplier;
     public float cameraPitchKick;
     public float cameraYawRandom;
+
+    // Handling. Left unset (0) the Player prefab's value is kept.
+    public float aimMoveSpeed;            // gun up to the eye
+    public float aimFovSpeed;             // zoom in and out
+    public float weaponPoseMoveSpeed;     // hip <-> sprint pose
+    public float recoilPositionRecovery;
+    public float recoilRotationRecovery;
 }
 
 public static class WeaponProfiles
@@ -102,14 +109,22 @@ public static class WeaponProfiles
                     aimAccuracyBuildTime = 0.35f,
                     aimMoveSpeedMultiplier = 0.5f,
                     hipFieldOfView = 80f,
-                    // ~6x magnification.
-                    aimFieldOfView = 13f,
+                    // Tuned in game: the scope view (ScopeView) shows
+                    // below 4.2.
+                    aimFieldOfView = 3f,
                     pelletsPerShot = 1,
                     useRapidFirePenalty = true,
-                    hipRecoilMultiplier = 1f,
-                    aimRecoilMultiplier = 0.75f,
+                    suppressionMultiplier = 5f,
+                    hipRecoilMultiplier = 2f,
+                    aimRecoilMultiplier = 0.5f,
                     cameraPitchKick = 3.6f,
-                    cameraYawRandom = 0.35f
+                    cameraYawRandom = 0.35f,
+                    // Heavy and slow to settle.
+                    aimMoveSpeed = 1f,
+                    aimFovSpeed = 8f,
+                    weaponPoseMoveSpeed = 5f,
+                    recoilPositionRecovery = 7f,
+                    recoilRotationRecovery = 8f
                 };
 
             case WeaponId.SemiAutoRifle:
@@ -149,7 +164,7 @@ public static class WeaponProfiles
                 return new WeaponProfile
                 {
                     displayName = "Trench Shotgun",
-                    fireMode = WeaponFireMode.BoltAction,
+                    fireMode = WeaponFireMode.SemiAuto,
                     // Per pellet: 15 pellets, all landing close = 150 = full
                     // kill; 10 pellets close = 100 = down.
                     damageClose = 10f,
@@ -161,7 +176,7 @@ public static class WeaponProfiles
                     muzzleVelocity = 400f,
                     clipSize = 5,
                     reserveAmmo = 25,
-                    // Pump time.
+                    // Time between shots.
                     fireInterval = 0.8f,
                     // Per shell.
                     reloadTime = 0.55f,
@@ -173,7 +188,7 @@ public static class WeaponProfiles
                     aimAccuracyBuildTime = 0.15f,
                     aimMoveSpeedMultiplier = 0.8f,
                     hipFieldOfView = 80f,
-                    aimFieldOfView = 60f,
+                    aimFieldOfView = 70f,
                     pelletsPerShot = 15,
                     pelletSpreadAngle = 5f,
                     useRapidFirePenalty = false,

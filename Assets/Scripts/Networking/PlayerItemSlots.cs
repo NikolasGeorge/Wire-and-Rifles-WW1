@@ -177,6 +177,28 @@ public class PlayerItemSlots : MonoBehaviour
 
         bool grenade = activeSlot == 2;
 
+        // The shovel model in hand (WeaponVisuals in Resources).
+        if (activeSlot == 3)
+        {
+            WeaponVisuals weaponVisuals = WeaponVisuals.Load();
+
+            if (weaponVisuals != null && weaponVisuals.shovel != null)
+            {
+                heldPlaceholder = Instantiate(weaponVisuals.shovel, playerCamera.transform);
+                heldPlaceholder.name = "HeldItemPlaceholder";
+                heldPlaceholder.transform.localPosition = weaponVisuals.shovelPosition;
+                heldPlaceholder.transform.localRotation = Quaternion.Euler(weaponVisuals.shovelEuler);
+                heldPlaceholder.transform.localScale = Vector3.one * weaponVisuals.shovelScale;
+
+                foreach (Collider heldCollider in heldPlaceholder.GetComponentsInChildren<Collider>(true))
+                {
+                    Destroy(heldCollider);
+                }
+
+                return;
+            }
+        }
+
         // Real grenade model in hand when available.
         if (grenade && setup != null)
         {

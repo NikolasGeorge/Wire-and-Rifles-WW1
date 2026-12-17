@@ -1753,9 +1753,16 @@ public class PlayerNetworkSetup : NetworkBehaviour
         }
     }
 
+    // The default rifle's muzzle and aim pose, restored when a weapon
+    // without its own model is applied.
+    private bool defaultWeaponPoseCaptured;
+    private Transform defaultMuzzlePoint;
+    private Vector3 defaultAimPosition;
+    private Vector3 defaultAimEuler;
+
     // Swap the held weapon model for weapons that have a dedicated view
-    // model (LMG, pistol). The default rifle model is hidden, not destroyed,
-    // so weapons without an entry keep it.
+    // model (WeaponVisuals in Resources). The default rifle model is hidden,
+    // not destroyed, so weapons without an entry keep it.
     private void ApplyWeaponViewModel(BoltActionRifle rifle, WeaponId weapon)
     {
         if (rifle.weaponHolder == null)
@@ -1763,44 +1770,86 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
+        if (!defaultWeaponPoseCaptured)
+        {
+            defaultWeaponPoseCaptured = true;
+            defaultMuzzlePoint = rifle.muzzlePoint;
+            defaultAimPosition = rifle.aimWeaponLocalPosition;
+            defaultAimEuler = rifle.aimWeaponLocalRotation;
+        }
+
         Transform existing = rifle.weaponHolder.Find("WeaponViewModel");
 
         if (existing != null)
         {
+            // Destroy waits for the end of the frame: get it out of the way
+            // now so a second call in the same frame does not find it.
+            existing.name = "WeaponViewModel (old)";
+            existing.gameObject.SetActive(false);
             Destroy(existing.gameObject);
         }
 
         WeaponVisuals visuals = WeaponVisuals.Load();
-        GameObject prefab = visuals != null ? visuals.GetModel(weapon) : null;
+        WeaponVisuals.WeaponModel entry = visuals != null ? visuals.Get(weapon) : null;
 
         foreach (Renderer partRenderer in rifle.weaponHolder.GetComponentsInChildren<Renderer>(true))
         {
-            partRenderer.enabled = prefab == null;
+            partRenderer.enabled = entry == null;
         }
 
-        if (prefab == null)
+        rifle.muzzlePoint = defaultMuzzlePoint;
+        rifle.aimWeaponLocalPosition = defaultAimPosition;
+        rifle.aimWeaponLocalRotation = defaultAimEuler;
+
+        ScopeView scope = GetComponent<ScopeView>();
+
+        if (entry != null && entry.scopeOverlay)
+        {
+            if (scope == null)
+            {
+                scope = gameObject.AddComponent<ScopeView>();
+            }
+
+            scope.rifle = rifle;
+            scope.enabled = true;
+        }
+        else if (scope != null)
+        {
+            scope.enabled = false;
+        }
+
+        if (entry == null)
         {
             return;
         }
 
-        GameObject model = Instantiate(prefab, rifle.weaponHolder);
+        GameObject model = Instantiate(entry.model, rifle.weaponHolder);
         model.name = "WeaponViewModel";
-        model.transform.localPosition = Vector3.zero;
+        model.transform.localPosition = entry.modelOffset;
         model.transform.localRotation = Quaternion.identity;
-        model.transform.localScale = Vector3.one * visuals.GetModelScale(weapon);
+        model.transform.localScale = Vector3.one * entry.modelScale;
 
         foreach (Collider modelCollider in model.GetComponentsInChildren<Collider>(true))
         {
             Destroy(modelCollider);
         }
 
-        // Each model needs its own ADS pose so the iron sights line up
-        // (tunable on the WeaponVisuals asset in Resources).
-        if (visuals.TryGetAimPose(weapon, out Vector3 aimPosition, out Vector3 aimEuler))
+        WeaponVisuals.Dress(model, entry);
+
+        // Muzzle flash and tracers start at this model's barrel tip and
+        // follow it into the aim pose.
+        if (entry.muzzle != Vector3.zero)
         {
-            rifle.aimWeaponLocalPosition = aimPosition;
-            rifle.aimWeaponLocalRotation = aimEuler;
+            Transform muzzle = new GameObject("Muzzle").transform;
+            muzzle.SetParent(model.transform, false);
+            muzzle.localPosition = entry.muzzle;
+            rifle.muzzlePoint = muzzle;
         }
+
+        // Each model needs its own ADS pose so the sights line up
+        // (tunable on the WeaponVisuals asset in Resources).
+        rifle.aimWeaponLocalPosition = entry.aimPosition;
+        rifle.aimWeaponLocalRotation = entry.aimEuler;
     }
 
     public void MoveOwnerToTeamSpawn()

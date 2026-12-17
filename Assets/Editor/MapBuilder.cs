@@ -28,8 +28,10 @@ using UnityEngine;
 //     removed), C Central front trench; round B craters and cover to fight over
 //
 // Everything placed goes under one "Map (generated)" object, which is
-// deleted and rebuilt on every run, and the layout is seeded, so running it
-// again gives the same map. Every piece gets collision: prefabs from the WW1
+// rebuilt on every run, and the layout is seeded, so running it again gives
+// the same map. Hand edits under it (moved, switched off, re-materialled,
+// deleted or added objects) and hand-set spawn area and objective
+// positions are carried over to the new build: see MapHandEdits. Every piece gets collision: prefabs from the WW1
 // pack that ship without colliders (several buildings, the bridges) get
 // mesh colliders, including the copies already standing in the village.
 //
@@ -238,7 +240,9 @@ public static class MapBuilder
                 "Rebuilds the terrain and everything under \"" + RootName + "\" in " + ScenePath +
                 ", moves the team spawn areas into the spawn trenches, sets up the objectives (A and C are the front " +
                 "trenches), switches off the old practice range and adds missing colliders to the WW1 pack buildings " +
-                "already in the scene.\n\nThe scene is saved afterwards.", "Build", "Cancel"))
+                "already in the scene.\n\nHand edits under \"" + RootName + "\" (moved, switched off, re-materialled, " +
+                "deleted or added objects) and moved spawn areas and objectives are kept, unless the builder now makes " +
+                "that piece differently. Component changes are not kept.\n\nThe scene is saved afterwards.", "Build", "Cancel"))
         {
             return;
         }
@@ -288,6 +292,7 @@ public static class MapBuilder
             return;
         }
 
+        MapHandEdits.Begin();
         ConvertPackMaterials();
         footprints.Clear();
         RetireOldVillage();
@@ -295,13 +300,7 @@ public static class MapBuilder
         ShapeTerrain();
         PaintTerrain();
 
-        GameObject old = GameObject.Find(RootName);
-
-        if (old != null)
-        {
-            Object.DestroyImmediate(old);
-        }
-
+        MapHandEdits.SetAside();
         GameObject root = new GameObject(RootName);
         PlaceProps(root.transform);
         PlaceWire(root.transform);
@@ -311,6 +310,7 @@ public static class MapBuilder
         MoveSpawnAreas();
         SetUpObjectives(scene);
         int fixedExisting = AddMissingCollidersToScene(root);
+        MapHandEdits.Finish(root, report);
         SetAtmosphere();
         Physics.SyncTransforms();
         CheckCollision(root.transform);
@@ -1398,7 +1398,7 @@ public static class MapBuilder
 
         foreach (GameObject root in generatedRoot.scene.GetRootGameObjects())
         {
-            if (root == generatedRoot)
+            if (root == generatedRoot || root.name == MapHandEdits.PreviousName)
             {
                 continue;
             }
@@ -2016,6 +2016,14 @@ public static class MapBuilder
         if (splitMarker != null)
         {
             Object.DestroyImmediate(splitMarker);
+        }
+
+        // Only the first time: anything put in the village area since is
+        // the user's.
+        if (holder != null)
+        {
+            report.AppendLine("Old village: already retired; objects placed in the village since are left alone");
+            return;
         }
 
         foreach (GameObject root in roots)

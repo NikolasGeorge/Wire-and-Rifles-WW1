@@ -51,6 +51,13 @@ public class BoltActionRifle : NetworkBehaviour
     public float aimMoveSpeed = 12f;
     public float aimFovSpeed = 10f;
 
+    private bool handlingDefaultsCaptured;
+    private float defaultAimMoveSpeed;
+    private float defaultAimFovSpeed;
+    private float defaultWeaponPoseMoveSpeed;
+    private float defaultRecoilPositionRecovery = 14f;
+    private float defaultRecoilRotationRecovery = 16f;
+
     [Range(0f, 1f)]
     public float aimAccuracy01;
 
@@ -155,6 +162,25 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
+        // The prefab's handling, for weapons that leave it unset.
+        if (!handlingDefaultsCaptured)
+        {
+            handlingDefaultsCaptured = true;
+            defaultAimMoveSpeed = aimMoveSpeed;
+            defaultAimFovSpeed = aimFovSpeed;
+            defaultWeaponPoseMoveSpeed = weaponPoseMoveSpeed;
+
+            if (weaponRecoil != null)
+            {
+                defaultRecoilPositionRecovery = weaponRecoil.positionRecoverySpeed;
+                defaultRecoilRotationRecovery = weaponRecoil.rotationRecoverySpeed;
+            }
+        }
+
+        aimMoveSpeed = profile.aimMoveSpeed > 0f ? profile.aimMoveSpeed : defaultAimMoveSpeed;
+        aimFovSpeed = profile.aimFovSpeed > 0f ? profile.aimFovSpeed : defaultAimFovSpeed;
+        weaponPoseMoveSpeed = profile.weaponPoseMoveSpeed > 0f ? profile.weaponPoseMoveSpeed : defaultWeaponPoseMoveSpeed;
+
         weaponData = Instantiate(weaponData);
         weaponData.weaponName = profile.displayName;
         weaponData.damage = profile.damageClose;
@@ -195,6 +221,10 @@ public class BoltActionRifle : NetworkBehaviour
             weaponRecoil.aimRecoilMultiplier = profile.aimRecoilMultiplier;
             weaponRecoil.cameraPitchKick = profile.cameraPitchKick;
             weaponRecoil.cameraYawRandom = profile.cameraYawRandom;
+            weaponRecoil.positionRecoverySpeed = profile.recoilPositionRecovery > 0f
+                ? profile.recoilPositionRecovery : defaultRecoilPositionRecovery;
+            weaponRecoil.rotationRecoverySpeed = profile.recoilRotationRecovery > 0f
+                ? profile.recoilRotationRecovery : defaultRecoilRotationRecovery;
         }
 
         currentAmmo = weaponData.clipSize;
