@@ -355,7 +355,7 @@ public class BotClient : MonoBehaviour
             return;
         }
 
-        float lookSpeed = controller.mouseSensitivity * GameSettings.MouseSensitivity;
+        float lookSpeed = controller.LookSpeed;
         ScanForEnemy();
 
         if (enemy != null)

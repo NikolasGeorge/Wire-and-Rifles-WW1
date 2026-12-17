@@ -204,8 +204,7 @@ public class PlayerController : NetworkBehaviour
     {
         Vector2 mouseDelta = Mouse.current.delta.ReadValue();
 
-        // mouseSensitivity is the tuned base; the player's own setting scales it.
-        float lookSpeed = mouseSensitivity * GameSettings.MouseSensitivity;
+        float lookSpeed = LookSpeed;
 
         transform.Rotate(Vector3.up * mouseDelta.x * lookSpeed);
 
@@ -435,6 +434,34 @@ public class PlayerController : NetworkBehaviour
     public void SetWeaponMoveSpeedMultiplier(float multiplier)
     {
         weaponMoveSpeedMultiplier = Mathf.Max(0f, multiplier);
+    }
+
+    // The unzoomed field of view, set by the weapon; look slows down when
+    // the camera is zoomed in past it. 0 = no scaling.
+    private float lookReferenceFieldOfView;
+
+    // Degrees turned per unit of mouse movement now. mouseSensitivity is the
+    // tuned base and the player's own setting scales it; zoomed in (aiming,
+    // scopes) it is slower by the zoom, so the view moves about as far on
+    // screen as at the hip (LookRules). Bots steer with it too.
+    public float LookSpeed
+    {
+        get
+        {
+            float lookSpeed = mouseSensitivity * GameSettings.MouseSensitivity;
+
+            if (playerCamera != null && lookReferenceFieldOfView > 0f)
+            {
+                lookSpeed *= LookRules.LookScale(playerCamera.fieldOfView, lookReferenceFieldOfView, GameSettings.AimSensitivity);
+            }
+
+            return lookSpeed;
+        }
+    }
+
+    public void SetLookReferenceFieldOfView(float fieldOfView)
+    {
+        lookReferenceFieldOfView = fieldOfView;
     }
 
     public void ApplyEnvironmentSlow(float multiplier, float duration = 0.25f)

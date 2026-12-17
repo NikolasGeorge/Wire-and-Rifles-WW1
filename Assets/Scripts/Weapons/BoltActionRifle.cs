@@ -632,6 +632,11 @@ public class BoltActionRifle : NetworkBehaviour
 
         float targetFov = aiming ? aimFieldOfView : HipFieldOfView;
         playerCamera.fieldOfView = Mathf.Lerp(playerCamera.fieldOfView, targetFov, Time.deltaTime * aimFovSpeed);
+
+        if (playerController != null)
+        {
+            playerController.SetLookReferenceFieldOfView(HipFieldOfView);
+        }
     }
 
     private void UpdateWeaponSprintPose()

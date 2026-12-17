@@ -517,7 +517,9 @@ public static class WeaponModelSetup
         }
     }
 
-    private static void Shoot(string folder, string name, float fieldOfView)
+    // Renders the current scene from the origin (looking down +z) to
+    // <folder>/<name>.png with a red cross on the screen centre.
+    internal static void Shoot(string folder, string name, float fieldOfView)
     {
         const int width = 1280, height = 720;
         var go = new GameObject("ShotCamera");

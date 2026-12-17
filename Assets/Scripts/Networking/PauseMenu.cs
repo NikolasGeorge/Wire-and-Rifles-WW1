@@ -335,6 +335,23 @@ public class PauseMenu : MonoBehaviour
             GameSettings.MouseSensitivity = sensitivity; // live, persisted on close
         }
 
+        // While zoomed in look already slows by the zoom; this scales it
+        // further.
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("Aim Sensitivity", RowLabelStyle(), GUILayout.Width(160f));
+
+        float aimSensitivity = GUILayout.HorizontalSlider(GameSettings.AimSensitivity,
+            GameSettings.MinSensitivity, GameSettings.MaxSensitivity, GUILayout.Width(200f), GUILayout.Height(28f));
+        aimSensitivity = Mathf.Round(aimSensitivity * 20f) / 20f;
+
+        GUILayout.Label(aimSensitivity.ToString("0.00") + "x", CenterValueStyle(), GUILayout.Width(50f));
+        GUILayout.EndHorizontal();
+
+        if (!Mathf.Approximately(aimSensitivity, GameSettings.AimSensitivity))
+        {
+            GameSettings.AimSensitivity = aimSensitivity; // live, persisted on close
+        }
+
         GUILayout.Space(10f);
 
         bool tap = ToggleRow("Tap to Build/Repair (instead of Hold)", GameSettings.TapToBuild);

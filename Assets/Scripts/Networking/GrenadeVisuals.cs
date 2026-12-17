@@ -1,13 +1,16 @@
 using UnityEngine;
 
-// Real grenade models (Stylized WW1 pack) and particle effects (War FX)
-// used by the grenade system. Loaded from Resources so no scene or
+// Real grenade models (Stylized WW1 pack: Mills bomb, stick grenade; a
+// smoke canister from Low Poly Weapon Series V 4) and particle effects (War
+// FX) used by the grenade system. Tools > Wire and Warfare > Set Up Grenade
+// Models fills in missing models. Loaded from Resources so no scene or
 // Inspector wiring is needed; every consumer falls back to primitives if a
 // prefab is missing.
 public class GrenadeVisuals : ScriptableObject
 {
     public GameObject fragGrenade;
     public GameObject stickGrenade;
+    public GameObject smokeGrenade;
     public GameObject explosionFx;
     public GameObject smokeFx;
 
@@ -25,6 +28,11 @@ public class GrenadeVisuals : ScriptableObject
 
     public GameObject GetGrenadeModel(GrenadeType type)
     {
-        return type == GrenadeType.Stick ? stickGrenade : fragGrenade;
+        switch (type)
+        {
+            case GrenadeType.Stick: return stickGrenade;
+            case GrenadeType.Smoke: return smokeGrenade != null ? smokeGrenade : fragGrenade;
+            default: return fragGrenade;
+        }
     }
 }

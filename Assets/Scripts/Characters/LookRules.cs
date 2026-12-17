@@ -1,0 +1,32 @@
+using System;
+
+// Mouse look while zoomed. Without it a 3 degree scope swings the view as
+// fast as the 80 degree hip view, about 30 times too fast for what is on
+// screen. The look speed is scaled by how much smaller the view is (ratio of
+// the tangents of the half angles), so a mouse movement moves things on
+// screen about as far as it does at the hip. Pure for unit tests.
+public static class LookRules
+{
+    public const float MinScale = 0.01f;
+
+    // currentFov: the camera's vertical field of view now; referenceFov: the
+    // hip field of view (no zoom). 1 when not zoomed in.
+    public static float ZoomScale(float currentFov, float referenceFov)
+    {
+        if (currentFov <= 0f || referenceFov <= 0f || currentFov >= referenceFov)
+        {
+            return 1f;
+        }
+
+        double scale = Math.Tan(currentFov * 0.5 * Math.PI / 180.0) / Math.Tan(referenceFov * 0.5 * Math.PI / 180.0);
+        return (float)Math.Max(MinScale, Math.Min(1.0, scale));
+    }
+
+    // The zoom scale times the player's Aim Sensitivity setting, which only
+    // applies while zoomed in.
+    public static float LookScale(float currentFov, float referenceFov, float aimSensitivity)
+    {
+        float zoom = ZoomScale(currentFov, referenceFov);
+        return zoom < 1f ? zoom * aimSensitivity : 1f;
+    }
+}

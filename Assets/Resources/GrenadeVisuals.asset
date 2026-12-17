@@ -11,8 +11,9 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c6ea0bf5a6dfba07b0c1d2e3f4a5b6c7, type: 3}
   m_Name: GrenadeVisuals
-  m_EditorClassIdentifier:
-  fragGrenade: {fileID: 0}
-  stickGrenade: {fileID: 0}
+  m_EditorClassIdentifier: 
+  fragGrenade: {fileID: 7389431462545359409, guid: 015ccf6faae2e92488353d9bca615885, type: 3}
+  stickGrenade: {fileID: 3429175667724130998, guid: 15c42c8a46f94064d8b0e905dbc031b4, type: 3}
+  smokeGrenade: {fileID: 3712279112849752512, guid: 51329a311b4be054d886961d454be7ab, type: 3}
   explosionFx: {fileID: 100002, guid: b46890100828db6429ff69c322b45893, type: 3}
   smokeFx: {fileID: 0}

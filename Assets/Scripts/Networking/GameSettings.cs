@@ -51,6 +51,7 @@ public static class GameSettings
     public static bool ToggleAds;    // right-click toggles ADS, vs. hold
     public static bool ToggleSprint; // tap Sprint to latch, vs. hold
     public static float MouseSensitivity = 1f; // multiplier on the player's base look speed
+    public static float AimSensitivity = 1f;   // extra multiplier while zoomed in (look already slows by the zoom)
     public static bool ShowPerformance = true;  // FPS and ping in the top-right corner
 
     public const float MinSensitivity = 0.2f;
@@ -116,6 +117,7 @@ public static class GameSettings
         ToggleAds = PlayerPrefs.GetInt("gp_toggleads", 0) == 1;
         ToggleSprint = PlayerPrefs.GetInt("gp_togglesprint", 0) == 1;
         MouseSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat("gp_sensitivity", 1f), MinSensitivity, MaxSensitivity);
+        AimSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat("gp_aimsensitivity", 1f), MinSensitivity, MaxSensitivity);
         ShowPerformance = PlayerPrefs.GetInt("gp_showperf", 1) == 1;
         PlayerName = PlayerNameRules.Sanitize(PlayerPrefs.GetString("net_player_name", ""));
 
@@ -152,6 +154,7 @@ public static class GameSettings
         PlayerPrefs.SetInt("gp_toggleads", ToggleAds ? 1 : 0);
         PlayerPrefs.SetInt("gp_togglesprint", ToggleSprint ? 1 : 0);
         PlayerPrefs.SetFloat("gp_sensitivity", MouseSensitivity);
+        PlayerPrefs.SetFloat("gp_aimsensitivity", AimSensitivity);
         PlayerPrefs.SetInt("gp_showperf", ShowPerformance ? 1 : 0);
 
         foreach (KeyValuePair<GameAction, Key> pair in binds)
