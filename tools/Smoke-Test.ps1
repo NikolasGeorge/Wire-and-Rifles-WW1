@@ -22,7 +22,7 @@ game through the firewall; the test only uses this PC, so Cancel is fine.
 param(
     [switch]$Build,
     [string]$UnityExe = "",
-    [ValidateSet("attack", "conquest")][string]$Mode = "attack",
+    [ValidateSet("attack", "conquest", "front")][string]$Mode = "attack",
     [int]$Bots = 3,
     [int]$Seconds = 240,
     [int]$Port = 7790,

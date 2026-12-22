@@ -33,6 +33,7 @@ public class ObjectiveUI : MonoBehaviour
 
         SetupImages();
         EnsureTextRendersOnTop();
+        GuiFonts.Heading(objectiveLetterText);
     }
 
     private void OnValidate()

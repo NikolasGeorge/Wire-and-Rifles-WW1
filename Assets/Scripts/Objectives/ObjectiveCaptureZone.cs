@@ -23,6 +23,9 @@ public class ObjectiveCaptureZone : NetworkBehaviour
     public float captureTimeFromNeutral = 8f;
     public bool allowContestedTugOfWar = true;
     public float contestedCaptureMultiplier = 1f;
+    [Tooltip("A team starting to take this point again within this many seconds sends no second " +
+        "CaptureStarted (someone stepping in and out at the edge). The HUD has its own repeat limit.")]
+    public float captureStartedRepeatSeconds = 10f;
 
     [Header("Attack and Secure")]
     [Tooltip("Sector for Attack and Secure, counted from the Allied base (1 = nearest it). Objectives with the same " +
@@ -54,6 +57,12 @@ public class ObjectiveCaptureZone : NetworkBehaviour
 
     private bool wasContested;
 
+    // The team the capture is moving for (Neutral = nobody / even), and the
+    // last "started taking it" telegram, for captureStartedRepeatSeconds.
+    private Team pushingTeam = Team.Neutral;
+    private Team lastCaptureStartedTeam = Team.Neutral;
+    private float lastCaptureStartedTime = float.NegativeInfinity;
+
     // Server-written replicated capture state. The public fields above remain
     // what UI reads; connected clients copy the synced values into them.
     private readonly SyncVar<float> syncControlPercent = new SyncVar<float>();
@@ -63,7 +72,25 @@ public class ObjectiveCaptureZone : NetworkBehaviour
 
     private bool isLocked;
 
-    // Attack and Secure: a point behind or ahead of the front. It keeps its
+    // Front Line, while both sides prepare: the only side that can take this point (its own
+    // trench). Neutral = both.
+    private readonly SyncVar<Team> syncOnlyTeam = new SyncVar<Team>();
+    private Team onlyTeam;
+    public Team OnlyTeam => IsRemoteClientOnly ? syncOnlyTeam.Value : onlyTeam;
+
+    public bool CanBeTakenBy(Team team) => !IsLocked && (OnlyTeam == Team.Neutral || OnlyTeam == team);
+
+    public void ServerSetOnlyTeam(Team team)
+    {
+        onlyTeam = team;
+
+        if (IsServerInitialized)
+        {
+            syncOnlyTeam.Value = team;
+        }
+    }
+
+    // Attack and Secure, Front Line: a point away from the fight. It keeps its
     // owner, cannot be captured and does not decay.
     public bool IsLocked => IsRemoteClientOnly ? syncIsLocked.Value : isLocked;
 
@@ -114,7 +141,16 @@ public class ObjectiveCaptureZone : NetworkBehaviour
         SetControlPercentFromTeam(controllingTeam);
         IsContested = false;
         wasContested = false;
+        ResetCaptureStarted();
         SetLocked(false);
+        ServerSetOnlyTeam(Team.Neutral);
+    }
+
+    private void ResetCaptureStarted()
+    {
+        pushingTeam = Team.Neutral;
+        lastCaptureStartedTeam = Team.Neutral;
+        lastCaptureStartedTime = float.NegativeInfinity;
     }
 
     // Attack and Secure: hand the point to a team, fully held, and lock or
@@ -125,6 +161,7 @@ public class ObjectiveCaptureZone : NetworkBehaviour
         SetControlPercentFromTeam(owner);
         IsContested = false;
         wasContested = false;
+        ResetCaptureStarted();
         SetLocked(locked);
     }
 
@@ -192,6 +229,7 @@ public class ObjectiveCaptureZone : NetworkBehaviour
         UpdateContestState();
 
         float capturePower = GetCapturePower();
+        UpdatePushingTeam(capturePower);
 
         if (Mathf.Approximately(capturePower, 0f))
         {
@@ -267,7 +305,10 @@ public class ObjectiveCaptureZone : NetworkBehaviour
 
         if (IsContested)
         {
-            RaiseObjectiveEvent(ObjectiveEventType.ContestedStarted, Team.Neutral);
+            // Carries the side fighting the owner (Neutral on a neutral point).
+            Team attacker = controllingTeam == Team.AlliedPowers ? Team.CentralPowers
+                : controllingTeam == Team.CentralPowers ? Team.AlliedPowers : Team.Neutral;
+            RaiseObjectiveEvent(ObjectiveEventType.ContestedStarted, attacker);
 
             if (showDebugLogs)
             {
@@ -276,12 +317,52 @@ public class ObjectiveCaptureZone : NetworkBehaviour
         }
         else
         {
-            RaiseObjectiveEvent(ObjectiveEventType.ContestedEnded, Team.Neutral);
+            // Whoever is still standing on it (Neutral = nobody). The pushing
+            // team is looked at afresh, so an attacker who won the fight on
+            // someone else's point counts as starting to take it.
+            Team remaining = AlliedPowerCount > 0 ? Team.AlliedPowers : CentralPowerCount > 0 ? Team.CentralPowers : Team.Neutral;
+            pushingTeam = Team.Neutral;
+            RaiseObjectiveEvent(ObjectiveEventType.ContestedEnded, remaining);
 
             if (showDebugLogs)
             {
-                Debug.Log(objectiveName + " no longer contested.");
+                Debug.Log(objectiveName + " no longer contested, held by " + remaining + ".");
             }
+        }
+    }
+
+    // A team starting to move the capture their way on a point they do not
+    // hold: neutral (taking it) or the enemy's (attacking it). Silent while
+    // contested (the contest has its own telegram) and when the owner tops
+    // their own point back up.
+    private void UpdatePushingTeam(float capturePower)
+    {
+        Team pushing = capturePower > 0f ? Team.AlliedPowers : capturePower < 0f ? Team.CentralPowers : Team.Neutral;
+
+        if (pushing == pushingTeam)
+        {
+            return;
+        }
+
+        pushingTeam = pushing;
+
+        if (pushing == Team.Neutral || pushing == controllingTeam || IsContested)
+        {
+            return;
+        }
+
+        if (pushing == lastCaptureStartedTeam && Time.time - lastCaptureStartedTime < captureStartedRepeatSeconds)
+        {
+            return;
+        }
+
+        lastCaptureStartedTeam = pushing;
+        lastCaptureStartedTime = Time.time;
+        RaiseObjectiveEvent(ObjectiveEventType.CaptureStarted, pushing);
+
+        if (showDebugLogs)
+        {
+            Debug.Log(pushing + " started taking " + objectiveName + " (held by " + controllingTeam + ").");
         }
     }
 
@@ -316,7 +397,8 @@ public class ObjectiveCaptureZone : NetworkBehaviour
 
         foreach (PlayerTeam playerTeam in playersInZone)
         {
-            if (playerTeam == null || !playerTeam.CanCaptureObjective())
+            if (playerTeam == null || !playerTeam.CanCaptureObjective()
+                || (onlyTeam != Team.Neutral && playerTeam.team != onlyTeam))
             {
                 continue;
             }
@@ -334,12 +416,13 @@ public class ObjectiveCaptureZone : NetworkBehaviour
 
     private void UpdateControllingTeam()
     {
+        // Neutralized carries the team that knocked the owner off.
         if (controllingTeam == Team.AlliedPowers && controlPercent <= 0f)
         {
             controllingTeam = Team.Neutral;
             controlPercent = 0f;
 
-            RaiseObjectiveEvent(ObjectiveEventType.Neutralized, Team.Neutral);
+            RaiseObjectiveEvent(ObjectiveEventType.Neutralized, Team.CentralPowers);
 
             if (showDebugLogs)
             {
@@ -354,7 +437,7 @@ public class ObjectiveCaptureZone : NetworkBehaviour
             controllingTeam = Team.Neutral;
             controlPercent = 0f;
 
-            RaiseObjectiveEvent(ObjectiveEventType.Neutralized, Team.Neutral);
+            RaiseObjectiveEvent(ObjectiveEventType.Neutralized, Team.AlliedPowers);
 
             if (showDebugLogs)
             {

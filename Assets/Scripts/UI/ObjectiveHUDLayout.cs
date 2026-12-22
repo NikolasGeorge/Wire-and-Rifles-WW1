@@ -17,6 +17,14 @@ public class ObjectiveHUDLayout : MonoBehaviour
     public bool anchorToTop = true;
     public float topOffset = 70f;
 
+    [Tooltip("Smallest gap between two objective circles, in canvas units: widens Marker Spacing when the circles are bigger than it allows.")]
+    public float minimumGap = 18f;
+
+    [Tooltip("Gap kept between the round clock's sub line and the top of the circles, in canvas units.")]
+    public float gapBelowRoundStatus = 8f;
+
+    private readonly Vector3[] corners = new Vector3[4];
+
     private void Awake()
     {
         if (localPlayerTeam == null)
@@ -164,6 +172,8 @@ public class ObjectiveHUDLayout : MonoBehaviour
 
         int count = objectiveMarkers.Length;
         bool flipOrder = ShouldFlipOrder();
+        float spacing = -1f;
+        float top = -1f;
 
         for (int i = 0; i < count; i++)
         {
@@ -189,9 +199,14 @@ public class ObjectiveHUDLayout : MonoBehaviour
                 Canvas canvas = markerRect.GetComponentInParent<Canvas>();
                 float scale = canvas != null ? canvas.scaleFactor : 1f;
 
+                if (spacing < 0f)
+                {
+                    MeasureRow(objectiveMarkers[i], markerRect, scale, out spacing, out top);
+                }
+
                 markerRect.position = new Vector3(
-                    Screen.width * 0.5f + centeredIndex * markerSpacing * scale,
-                    Screen.height - (topOffset + yPosition) * scale,
+                    Screen.width * 0.5f + centeredIndex * spacing,
+                    Screen.height - top,
                     0f);
             }
             else
@@ -199,6 +214,45 @@ public class ObjectiveHUDLayout : MonoBehaviour
                 markerRect.anchoredPosition = new Vector2(centeredIndex * markerSpacing, yPosition);
             }
         }
+    }
+
+    // Screen-pixel spacing and distance down from the top for the row: at
+    // least the Inspector values, but wide enough to leave minimumGap between
+    // the circles and low enough that the circles clear the round clock's sub
+    // line (TeamTicketManager.DrawRoundStatus). Measured from the circle
+    // images, which on an overlay canvas are in screen pixels.
+    private void MeasureRow(ObjectiveUI marker, RectTransform markerRect, float scale, out float spacing, out float top)
+    {
+        spacing = markerSpacing * scale;
+        top = (topOffset + yPosition) * scale;
+
+        float width = 0f;
+        float aboveCentre = float.NegativeInfinity;
+
+        foreach (RectTransform circle in new[]
+        {
+            marker.ownershipBackground != null ? marker.ownershipBackground.rectTransform : null,
+            marker.progressFill != null ? marker.progressFill.rectTransform : null
+        })
+        {
+            if (circle == null)
+            {
+                continue;
+            }
+
+            circle.GetWorldCorners(corners);
+            width = Mathf.Max(width, corners[2].x - corners[0].x);
+            aboveCentre = Mathf.Max(aboveCentre, corners[1].y - markerRect.position.y);
+        }
+
+        if (width <= 0f)
+        {
+            return;
+        }
+
+        spacing = Mathf.Max(spacing, width + minimumGap * scale);
+        float clear = TeamTicketManager.RoundStatusBottom * GuiScale.Factor + gapBelowRoundStatus * scale;
+        top = Mathf.Max(top, clear + aboveCentre);
     }
 
     private bool ShouldFlipOrder()

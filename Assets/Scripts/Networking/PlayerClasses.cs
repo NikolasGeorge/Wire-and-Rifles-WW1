@@ -138,14 +138,14 @@ public static class PlayerClasses
             weapon = "Bolt-Action Rifle",
             weaponOptions = new[] { WeaponId.BoltAction },
             grenade = "Incendiary Grenade",
-            equipmentSlot1 = "Wirecutters",
-            equipmentSlot2 = "Repair Tool",
+            equipmentSlot1 = "Toolbox",
+            equipmentSlot2 = "Felling Axe",
             customizableLoadout = false
         },
         new PlayerClassDefinition
         {
             displayName = "Officer",
-            description = "Leads the charge.",
+            description = "Calls in howitzers and mortars (B), marked through binoculars.",
             maxHealth = 100f,
             reserveAmmo = 300,
             moveSpeedMultiplier = 1f,
@@ -157,7 +157,7 @@ public static class PlayerClasses
             weaponOptions = new[] { WeaponId.Pistol },
             grenade = "Smoke Grenade",
             equipmentSlot1 = "Command Whistle",
-            equipmentSlot2 = "Field Map",
+            equipmentSlot2 = "Binoculars",
             customizableLoadout = false
         }
     };

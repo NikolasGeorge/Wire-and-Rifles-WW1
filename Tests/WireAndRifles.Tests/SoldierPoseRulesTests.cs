@@ -5,6 +5,16 @@ namespace WireAndRifles.Tests
     public class SoldierPoseRulesTests
     {
         [Test]
+        public void TheGasMaskRidesAlong()
+        {
+            ushort pose = SoldierPoseRules.Pack(true, false, false, -84f, 5, true, true);
+            Assert.That(SoldierPoseRules.IsMasked(SoldierPoseRules.Sanitize(pose)), Is.True);
+            Assert.That(SoldierPoseRules.Pitch(pose), Is.EqualTo(-84f));
+            Assert.That(SoldierPoseRules.HeldSlot(pose), Is.EqualTo(5));
+            Assert.That(SoldierPoseRules.IsMasked(SoldierPoseRules.Pack(true, true, true, 84f, 5, true)), Is.False);
+        }
+
+        [Test]
         public void PackRoundTripsFlagsAndPitch()
         {
             ushort pose = SoldierPoseRules.Pack(true, false, true, -31f);
@@ -18,7 +28,7 @@ namespace WireAndRifles.Tests
         [Test]
         public void HeldSlotRoundTripsAndIsClamped()
         {
-            for (int slot = 1; slot <= 4; slot++)
+            for (int slot = 1; slot <= SoldierPoseRules.MaxSlot; slot++)
             {
                 ushort pose = SoldierPoseRules.Pack(true, true, false, 45f, slot);
                 Assert.That(SoldierPoseRules.HeldSlot(pose), Is.EqualTo(slot));
@@ -26,7 +36,7 @@ namespace WireAndRifles.Tests
                 Assert.That(SoldierPoseRules.Pitch(pose), Is.EqualTo(45f));
             }
 
-            Assert.That(SoldierPoseRules.HeldSlot(SoldierPoseRules.Pack(false, false, false, 0f, 9)), Is.EqualTo(4));
+            Assert.That(SoldierPoseRules.HeldSlot(SoldierPoseRules.Pack(false, false, false, 0f, 9)), Is.EqualTo(5));
             Assert.That(SoldierPoseRules.HeldSlot(SoldierPoseRules.Pack(false, false, false, 0f, 0)), Is.EqualTo(1));
         }
 
@@ -54,14 +64,23 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
-        public void SanitizeDropsUnknownFlagsAndClampsPitch()
+        public void SanitizeKeepsTheFlagsAndClampsPitch()
         {
-            ushort forged = (ushort)(0xC0 | SoldierPoseRules.CookBit | (2 << SoldierPoseRules.SlotShift) | (100 << 8) | SoldierPoseRules.AimBit);
+            ushort forged = (ushort)(SoldierPoseRules.CookBit | (2 << SoldierPoseRules.SlotShift) | (100 << 8) | SoldierPoseRules.AimBit);
             ushort clean = SoldierPoseRules.Sanitize(forged);
 
             Assert.That(clean & 0xFF, Is.EqualTo(SoldierPoseRules.AimBit | SoldierPoseRules.CookBit | (2 << SoldierPoseRules.SlotShift)));
             Assert.That(SoldierPoseRules.HeldSlot(clean), Is.EqualTo(3));
             Assert.That(SoldierPoseRules.Pitch(clean), Is.EqualTo(84f));
+        }
+
+        [Test]
+        public void ForgedSlotBitsPastTheLastSlotReadAsTheLastSlot()
+        {
+            ushort forged = SoldierPoseRules.Sanitize((ushort)SoldierPoseRules.SlotMask);
+
+            Assert.That(SoldierPoseRules.HeldSlot(forged), Is.EqualTo(SoldierPoseRules.MaxSlot));
+            Assert.That(SoldierPoseRules.IsCooking(forged), Is.False);
         }
 
         [Test]

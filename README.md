@@ -19,8 +19,9 @@ missing your shot means a real reload, not a quick correction.
 - **Objective control** — tug-of-war capture with signed progress (-100 to
   +100), decay toward the owning team, and ticket bleed scaled by how many
   points a team controls.
-- **Two game modes** — Conquest (hold most objectives to drain the enemy's
-  tickets) and Attack and Secure (one side takes the objectives sector by
+- **Three game modes** — Front Line (take your trench, dig in, hold the
+  middle for five minutes, then attack the enemy trench), Conquest (hold most
+  objectives to drain the enemy's tickets) and Attack and Secure (one side takes the objectives sector by
   sector against the clock, with overtime while attackers are still on a
   point; sides swap every round).
 - **Classes and loadouts** — Assault, Medic, Support, Scout, Engineer, and

@@ -581,6 +581,21 @@ public static partial class SoldierAnimationSetup
                 continue;
             }
 
+            if (item.toEyes)
+            {
+                HoldInView(item, lossy, new Vector3(0.15f, -0.19f, 0.42f), Quaternion.Euler(4f, -8f, -4f));
+                continue;
+            }
+
+            if (item.id == MedicDressing)
+            {
+                // The cross towards him.
+                Vector3 at = new Vector3(0.15f, -0.17f, 0.42f);
+                Vector3 face = (-at.normalized + Vector3.up * 0.35f).normalized;
+                HoldInView(item, lossy, at, Quaternion.LookRotation(Vector3.ProjectOnPlane(Vector3.right, face), face));
+                continue;
+            }
+
             Vector3 handPosition = visuals.itemHandPosition;
             Quaternion handRotation = Quaternion.Euler(visuals.itemHandEuler);
 
@@ -593,6 +608,12 @@ public static partial class SoldierAnimationSetup
             {
                 handPosition = pistolHand;
                 handRotation = pistolRotation;
+            }
+
+            if (item.id == "Pickaxe")
+            {
+                // Tipped forward, or its head is above the screen.
+                handRotation = Quaternion.AngleAxis(36f, Vector3.right) * handRotation;
             }
 
             item.fpPosition = handPosition + handRotation * (item.gripPosition * lossy);
@@ -905,6 +926,11 @@ public static partial class SoldierAnimationSetup
         shots.Add(("medical kit", () => Item("MedicalKit"), HeldAction.None, 0f, 1, false, 0f, itemFov, Team.AlliedPowers));
         shots.Add(("toolbox", () => Item("Toolbox"), HeldAction.None, 0f, 1, false, 0f, itemFov, Team.AlliedPowers));
         shots.Add(("bandages", () => Item("Bandages"), HeldAction.None, 0f, 1, false, 0f, itemFov, Team.AlliedPowers));
+        shots.Add(("pickaxe", () => Item("Pickaxe"), HeldAction.None, 0f, 1, false, 0f, itemFov, Team.AlliedPowers));
+        shots.Add(("pickaxe swing", () => Item("Pickaxe"), HeldAction.Swing, 0.42f, 1, false, 0f, itemFov, Team.AlliedPowers));
+        shots.Add(("medic's dressing", () => Item(MedicDressing), HeldAction.None, 0f, 1, false, 0f, itemFov, Team.AlliedPowers));
+        shots.Add(("binoculars, Allied", () => Item("Binoculars.Allied"), HeldAction.None, 0f, 1, false, 0f, itemFov, Team.AlliedPowers));
+        shots.Add(("binoculars, Central", () => Item("Binoculars.Central"), HeldAction.None, 0f, 1, false, 0f, itemFov, Team.CentralPowers));
         shots.Add(("flare pistol", () => Item("FlareGun"), HeldAction.None, 0f, 1, false, 0f, itemFov, Team.AlliedPowers));
 
         const int width = 480, height = 300, columns = 4;

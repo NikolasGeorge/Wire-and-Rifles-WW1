@@ -147,6 +147,8 @@ namespace WireAndRifles.Tests
         [TestCase("Attack", true, GameMode.AttackAndSecure)]
         [TestCase("attack-and-secure", true, GameMode.AttackAndSecure)]
         [TestCase(" AS ", true, GameMode.AttackAndSecure)]
+        [TestCase("front", true, GameMode.FrontLine)]
+        [TestCase("Front-Line", true, GameMode.FrontLine)]
         [TestCase("rush", false, GameMode.Conquest)]
         [TestCase("", false, GameMode.Conquest)]
         [TestCase(null, false, GameMode.Conquest)]

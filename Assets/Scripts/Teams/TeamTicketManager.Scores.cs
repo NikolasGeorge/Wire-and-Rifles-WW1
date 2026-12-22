@@ -245,7 +245,7 @@ public partial class TeamTicketManager
             richText = true
         };
 
-        boardTitleStyle = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold };
+        boardTitleStyle = GuiFonts.Heading(new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold });
         boardHeaderStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
         boardHeaderStyle.normal.textColor = new Color(1f, 1f, 1f, 0.6f);
         boardRowStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, clipping = TextClipping.Clip };
@@ -367,7 +367,8 @@ public partial class TeamTicketManager
         const float columnWidth = 460f;
         const float gap = 24f;
         float left = (GuiScale.Width - columnWidth * 2f - gap) * 0.5f;
-        float top = RoundRules.IsRoundDecided(CurrentPhase) ? GuiScale.Height * 0.3f + 172f : 130f;
+        // Held Tab: below the objective markers and their percentages.
+        float top = RoundRules.IsRoundDecided(CurrentPhase) ? GuiScale.Height * 0.3f + 172f : 250f;
 
         int localClientId = IsClientInitialized ? ClientManager.Connection.ClientId : -1;
 

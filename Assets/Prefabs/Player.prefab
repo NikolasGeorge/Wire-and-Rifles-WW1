@@ -553,9 +553,9 @@ MonoBehaviour:
   shovelPlayerDamage: 70
   axePlayerDamage: 80
   shovelStructureDamage: 75
-  shovelSwingCooldown: 0.75
-  axeSwingCooldown: 0.9
-  axeStructureBonus: 4
+  shovelSwingCooldown: 1
+  axeSwingCooldown: 1
+  axeStructureBonus: 16
   cameraRoot: {fileID: 8598566901067657293}
   ownerOnlyBehaviours:
   - {fileID: 7955301654817707168}

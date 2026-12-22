@@ -46,6 +46,25 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
+        public void BinocularsMagnifyAQuarterToThreeQuartersOfTheScope()
+        {
+            float scope = 1f / LookRules.ZoomScale(3f, 80f);
+
+            foreach (float share in new[] { LookRules.BinocularMinShare, LookRules.BinocularMaxShare })
+            {
+                float fov = LookRules.FieldOfViewAtShare(3f, share);
+                Assert.That(1f / LookRules.ZoomScale(fov, 80f), Is.EqualTo(scope * share).Within(0.01f));
+            }
+
+            float zoom = LookRules.BinocularMinShare;
+            for (int i = 0; i < 20; i++) zoom = LookRules.StepBinocularShare(zoom, 120f);
+            Assert.That(zoom, Is.EqualTo(0.75f), "the wheel stops at the top");
+            Assert.That(LookRules.StepBinocularShare(zoom, 0f), Is.EqualTo(0.75f), "no wheel, no change");
+            for (int i = 0; i < 20; i++) zoom = LookRules.StepBinocularShare(zoom, -1f);
+            Assert.That(zoom, Is.EqualTo(0.25f), "and at the bottom");
+        }
+
+        [Test]
         public void AimSensitivityOnlyAppliesWhenZoomed()
         {
             Assert.That(LookRules.LookScale(80f, 80f, 0.5f), Is.EqualTo(1f));

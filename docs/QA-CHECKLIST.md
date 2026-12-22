@@ -28,9 +28,54 @@ press **F8** at that moment and keep `Player.log` plus the screenshot.
 - [ ] **F8**: toast appears (not in the screenshot); `bug-….png` and a "BUG MARKER" block in Player.log
 - [ ] Options > Graphics > **Field of View**: view widens live; aiming zoom unchanged
 
+## Front Line
+
+- [ ] Host panel **GAME MODE** shows Front Line selected; in warmup every point is grey
+- [ ] Round 1: 2:00 on the clock, A and C grey, B says LOCKED; "TAKE YOUR TRENCH". Your side cannot take the enemy's trench
+- [ ] Your trench taken: "DIG IN AND BUILD", the clock runs on; you can spawn in your trench
+- [ ] A few metres past your trench you are held back: "DIG IN, PREPARE TO ATTACK IN 0:45" (try sprinting, jumping, the flanks)
+- [ ] At 0:00 the line is gone and B opens. A small marker with letter and distance shows each point; bright = in play
+- [ ] From 0:20 to 0:10 both sides' shells creep across no man's land, cross over B and stop short of the trenches: no damage, shaking and suppression when close
+- [ ] Then "TAKE OBJECTIVE B". Take it: 5:00 "HOLD OBJECTIVE B"; the enemy taking it restarts 5:00 for them
+- [ ] At 0:00 with no enemy on B: "ATTACK OBJECTIVE C" (5:00), attackers can spawn at B; an enemy on B = OVERTIME
+- [ ] Take their trench: round won, "took the enemy trench". Time runs out: you are back to "HOLD OBJECTIVE B" (5:00), B is unlocked and the enemy attacks it, not your trench
+
+## Officer's fire support
+
+- [ ] Officer: **B** opens FIRE SUPPORT with 6 tiles (2 usable). 1 or a click: binoculars come out, a ring lies on the ground where you look
+- [ ] Left mouse on the ground: countdown, longer the further away. X, or another item, cancels
+- [ ] **Howitzer**: allies see a blue flare and smoke on the mark, enemies a red one; 16 shells over a wide circle
+- [ ] Officer's shells can be seen falling nose first, howitzer slanted and fast, mortar steep and slower, and burst where they hit
+- [ ] **Mortar**: the first shell lands on the mark, 3 more close by; the enemy sees no signal
+- [ ] Shells kill enemies in the open, not behind cover, and never his own side; the kill feed says Howitzer / Mortar, even if he has died since
+- [ ] The tile counts down (120 s / 60 s), also after a respawn; a new round clears it
+- [ ] Refused with a reason: before the middle opens, close to the enemy's base spawn
+- [ ] Flares: your side's are faint, the enemy's bright and red-orange
+
+## Deploy map, melee, smoke
+
+- [ ] Deploy map shows both bases and A, B, C; the HQ and trench markers can be clicked
+- [ ] The HQ marker stands still; the spawn closest to the fight is picked when the screen opens and moves on as points change hands, until a marker is clicked
+- [ ] A man under a bridge, the viaduct or in a ruin is hidden from the deploy map
+- [ ] Shovel / pickaxe / axe: damage, dig and sound come as the tool lands, not at the click; the victim sees the wind-up first
+- [ ] Killed or switched away during the wind-up: no damage
+- [ ] Smoke grenade: grows from the canister, thick smoke (95%) with a man barely showing through for about 10 s, from inside too; no grain in it
+
+## Newspaper
+
+- [ ] End a round: the front page spins in and is typed out with the telegram's key taps
+- [ ] Headline fits the winner, the line under it fits how the round ended, losses and score are right
+- [ ] Its photo is the last man of the losing side to be shot down, seen through the eyes of whoever did it half a second later, the same for both players
+- [ ] Under the photo: rank and player name of the man who fell, and of who did it
+- [ ] Killed with the scoped rifle while aiming: the photo is through the scope, on the man
+- [ ] Central win: the German victory sound plays, stays under the typewriter, fades when the next round comes up; none for an Allied win
+- [ ] No hitch or flicker when a man goes down (each client takes a picture then)
+- [ ] It goes by itself after about 10 s, banner and scoreboard follow; **Tab** puts it away at once
+- [ ] Options > Audio > Interface turns the typewriter down
+
 ## Attack and Secure
 
-- [ ] Host panel **GAME MODE** shows Conquest selected; pick **Attack and Secure** in warmup
+- [ ] Host panel **GAME MODE**: pick **Attack and Secure** in warmup
 - [ ] Start the match: countdown says ATTACK AND SECURE (plus YOU ARE ATTACKING / DEFENDING once you have spawned before); the team buttons show ATTACKING / DEFENDING
 - [ ] Round 1: Allied attack. All points start Central; B and C are faded and say LOCKED
 - [ ] Clock shows 5:00 and "SECTOR 1 / 3"; Central ticket counter says DEFENDING

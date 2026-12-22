@@ -153,6 +153,7 @@ internal static class MapHandEdits
         }
 
         var kept = new List<string>();
+        var lookKept = new List<string>();
         var lost = new List<string>();
         var partsLost = new List<string>();
         var added = new List<Piece>();
@@ -177,6 +178,15 @@ internal static class MapHandEdits
 
             if (!freshById.TryGetValue(old.Id, out Piece now) || now.State != was.state || now.Parts != was.parts)
             {
+                // The builder moved or changed it: its place is the
+                // builder's, but a material change or switching it off is
+                // still kept.
+                if (now != null && CopyLook(old.Go.transform, now.Go.transform))
+                {
+                    lookKept.Add(Short(old.Id));
+                    continue;
+                }
+
                 lost.Add(Short(old.Id) + (now == null ? " (no longer built)" : " (the builder changed it too)"));
                 continue;
             }
@@ -231,7 +241,9 @@ internal static class MapHandEdits
             old.Go.transform.SetParent(parent, false);
             old.Go.transform.SetSiblingIndex(Mathf.Min(index, parent.childCount - 1));
             carriedObjects.Add(old.Go);
-            carried.Add(Short(old.Id) + (parent == root.transform && old.ParentId.Length > 0 ? " (its group is gone: put at the top)" : ""));
+            Vector3 at = old.Go.transform.position;
+            carried.Add(Short(old.Id) + " at (" + at.x.ToString("0") + ", " + at.z.ToString("0") + ")"
+                + (parent == root.transform && old.ParentId.Length > 0 ? " (its group is gone: put at the top)" : ""));
         }
 
         // Pieces deleted by hand stay deleted.
@@ -267,6 +279,7 @@ internal static class MapHandEdits
             + lost.Count + " not kept; pieces the builder makes differently from last time: " + builderChanged
             + " of " + fresh.Count);
         ListItems("  kept", kept, report);
+        ListItems("  look kept (the builder moved it)", lookKept, report);
         ListItems("  carried over", carried, report);
         ListItems("  left out", removed, report);
         ListItems("  NOT KEPT", lost, report);
@@ -527,6 +540,61 @@ internal static class MapHandEdits
                 Record(renderer);
             }
         }
+    }
+
+    // Materials and on/off from a hand-edited piece onto the builder's new
+    // one, member by member. True if anything differed.
+    private static bool CopyLook(Transform from, Transform to)
+    {
+        var target = new Dictionary<string, Transform>();
+
+        foreach ((string path, Transform t) in MembersOf(to, true))
+        {
+            target[path] = t;
+        }
+
+        bool changed = false;
+
+        foreach ((string path, Transform t) in MembersOf(from, true))
+        {
+            if (!target.TryGetValue(path, out Transform into))
+            {
+                continue;
+            }
+
+            if (into.gameObject.activeSelf != t.gameObject.activeSelf)
+            {
+                into.gameObject.SetActive(t.gameObject.activeSelf);
+                Record(into.gameObject);
+                changed = true;
+            }
+
+            Renderer source = t.GetComponent<Renderer>();
+            Renderer renderer = into.GetComponent<Renderer>();
+
+            if (source == null || renderer == null)
+            {
+                continue;
+            }
+
+            Material[] mine = source.sharedMaterials;
+            Material[] theirs = renderer.sharedMaterials;
+            bool same = mine.Length == theirs.Length;
+
+            for (int i = 0; same && i < mine.Length; i++)
+            {
+                same = mine[i] == theirs[i];
+            }
+
+            if (!same)
+            {
+                renderer.sharedMaterials = mine;
+                Record(renderer);
+                changed = true;
+            }
+        }
+
+        return changed;
     }
 
     private static void Restore(Transform to, Dictionary<string, Values> values)

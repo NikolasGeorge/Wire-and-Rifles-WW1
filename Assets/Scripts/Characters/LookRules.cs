@@ -22,6 +22,25 @@ public static class LookRules
         return (float)Math.Max(MinScale, Math.Min(1.0, scale));
     }
 
+    // Binoculars magnify between these shares of what the sniper scope does,
+    // one step per notch of the wheel.
+    public const float BinocularMinShare = 0.25f;
+    public const float BinocularMaxShare = 0.75f;
+    public const float BinocularShareStep = 0.1f;
+
+    public static float StepBinocularShare(float share, float scroll)
+    {
+        float step = scroll > 0f ? BinocularShareStep : scroll < 0f ? -BinocularShareStep : 0f;
+        return Math.Max(BinocularMinShare, Math.Min(BinocularMaxShare, share + step));
+    }
+
+    // The field of view that magnifies by this share of what scopeFov does.
+    public static float FieldOfViewAtShare(float scopeFov, float share)
+    {
+        double half = Math.Atan(Math.Tan(scopeFov * 0.5 * Math.PI / 180.0) / Math.Max(0.01, share));
+        return (float)(half * 2.0 * 180.0 / Math.PI);
+    }
+
     // The zoom scale times the player's Aim Sensitivity setting, which only
     // applies while zoomed in.
     public static float LookScale(float currentFov, float referenceFov, float aimSensitivity)

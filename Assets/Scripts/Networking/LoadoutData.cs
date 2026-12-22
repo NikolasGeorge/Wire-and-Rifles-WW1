@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using UnityEngine;
 
 public enum GrenadeType : byte
 {
@@ -22,12 +21,17 @@ public enum EquipmentType : byte
     TrenchShovel = 4,
     FlareGun = 5,
     Binoculars = 6,
-    Wirecutters = 7,
+    Wirecutters = 7, // obsolete: in no kit; value kept as above
     RepairTool = 8,
     CommandWhistle = 9,
     FieldMap = 10,
     Axe = 11,
-    Toolbox = 12
+    Toolbox = 12,
+    // One more grenade of this kind (see LoadoutData.CarriedIn).
+    FragGrenade = 13,
+    SmokeGrenade = 14,
+    StickGrenade = 15,
+    IncendiaryGrenade = 16
 }
 
 // A player's chosen loadout for one class: weapon slot + grenade + two
@@ -39,6 +43,7 @@ public struct LoadoutSelection
     public GrenadeType grenade;
     public EquipmentType equipment1;
     public EquipmentType equipment2;
+    public DigTool digTool; // slot 3
 }
 
 public static class LoadoutData
@@ -57,16 +62,71 @@ public static class LoadoutData
     public static readonly EquipmentType[] AssaultEquipmentPool =
     {
         EquipmentType.AmmoPouch, EquipmentType.Bandages, EquipmentType.Axe,
-        EquipmentType.Binoculars, EquipmentType.Wirecutters
+        EquipmentType.FlareGun, EquipmentType.FragGrenade,
+        EquipmentType.SmokeGrenade, EquipmentType.StickGrenade,
+        EquipmentType.IncendiaryGrenade
     };
 
-    // The Engineer's kit is otherwise fixed, but its slot-4 tool is a real
-    // choice: area support (Toolbox) versus demolition (Axe).
-    public static readonly EquipmentType[] EngineerEquipmentPool =
+    // ---- Grenades taken as equipment ----
+
+    // Which grenade a piece of equipment is, or null.
+    public static GrenadeType? GrenadeOf(EquipmentType equipment)
     {
-        EquipmentType.Toolbox, EquipmentType.Axe, EquipmentType.Wirecutters
-    };
+        switch (equipment)
+        {
+            case EquipmentType.FragGrenade: return GrenadeType.Frag;
+            case EquipmentType.SmokeGrenade: return GrenadeType.Smoke;
+            case EquipmentType.StickGrenade: return GrenadeType.Stick;
+            case EquipmentType.IncendiaryGrenade: return GrenadeType.Incendiary;
+            default: return null;
+        }
+    }
 
+    // The slot the equipment of slot 4 or 5 is really in: a grenade like the
+    // ones in slot 2 goes in with them, and two alike go together in slot 5.
+    public static int CarriedIn(int slot, LoadoutSelection kit)
+    {
+        GrenadeType? grenade = slot == 4 ? GrenadeOf(kit.equipment1) : slot == 5 ? GrenadeOf(kit.equipment2) : null;
+
+        if (grenade == null)
+        {
+            return slot;
+        }
+
+        return grenade == kit.grenade ? 2 : kit.equipment1 == kit.equipment2 ? 5 : slot;
+    }
+
+    // What is thrown from a slot, or null if it holds no grenades.
+    public static GrenadeType? GrenadeIn(int slot, LoadoutSelection kit)
+    {
+        if (slot == 2)
+        {
+            return kit.grenade;
+        }
+
+        return (slot == 4 || slot == 5) && CarriedIn(slot, kit) == slot ? GrenadeOf(slot == 4 ? kit.equipment1 : kit.equipment2) : null;
+    }
+
+    // How many grenades a slot holds when full. perLife: slot 2's own.
+    public static int MaxGrenades(int slot, LoadoutSelection kit, int perLife)
+    {
+        int most = slot == 2 ? perLife : 0;
+        if (GrenadeOf(kit.equipment1) != null && CarriedIn(4, kit) == slot) most++;
+        if (GrenadeOf(kit.equipment2) != null && CarriedIn(5, kit) == slot) most++;
+        return most;
+    }
+
+    // Slot 3: only the Engineer has a choice, a pickaxe for his shovel
+    // (DigRules has what each does).
+    private static readonly DigTool[] ShovelOnly = { DigTool.Shovel };
+    private static readonly DigTool[] EngineerDigTools = { DigTool.Shovel, DigTool.Pickaxe };
+
+    public static DigTool[] GetDigToolPool(PlayerClass playerClass)
+    {
+        return playerClass == PlayerClass.Engineer ? EngineerDigTools : ShovelOnly;
+    }
+
+    public static string GetDigToolName(DigTool tool) => tool == DigTool.Pickaxe ? "Pickaxe" : "Shovel";
     // The equipment a class may choose from for slot 4, or null when its kit
     // is fully locked.
     public static EquipmentType[] GetEquipmentPool(PlayerClass playerClass)
@@ -74,7 +134,6 @@ public static class LoadoutData
         switch (playerClass)
         {
             case PlayerClass.Assault: return AssaultEquipmentPool;
-            case PlayerClass.Engineer: return EngineerEquipmentPool;
             default: return null;
         }
     }
@@ -105,20 +164,24 @@ public static class LoadoutData
             case EquipmentType.RepairTool: return "Repair Tool";
             case EquipmentType.CommandWhistle: return "Command Whistle";
             case EquipmentType.FieldMap: return "Field Map";
-            case EquipmentType.Axe: return "Axe";
+            case EquipmentType.Axe: return "Felling Axe";
             case EquipmentType.Toolbox: return "Toolbox";
+            case EquipmentType.FragGrenade:
+            case EquipmentType.SmokeGrenade:
+            case EquipmentType.StickGrenade:
+            case EquipmentType.IncendiaryGrenade: return GetGrenadeName(GrenadeOf(equipment).Value);
             default: return "Ammo Pouch";
         }
     }
 
     // Fixed identity loadout for each class (Assault's is just the default).
     //
-    // Equipment1 is the class's slot-4 item (see PlayerItemSlots). Slot 3 is
-    // ALWAYS the universal shovel regardless of class, so no kit needs to
-    // carry a digging item — equipment2 is otherwise unused in-game.
+    // Equipment1 is the class's slot-4 item and equipment2 its slot-5 one
+    // (see PlayerItemSlots). Slot 3 is ALWAYS a digging tool regardless of
+    // class, so no kit needs to carry one.
     //
-    // The Axe is deliberately NOT universal: only the Engineer carries one by
-    // default, and only Assault can choose one (it is in the pool below).
+    // The Axe is deliberately NOT universal: only the Engineer carries one,
+    // and only Assault can choose one (it is in the pool above).
     public static LoadoutSelection GetDefault(PlayerClass playerClass)
     {
         switch (playerClass)
@@ -130,9 +193,9 @@ public static class LoadoutData
             case PlayerClass.Scout:
                 return Make(GrenadeType.Flare, EquipmentType.FlareGun, EquipmentType.Binoculars);
             case PlayerClass.Engineer:
-                return Make(GrenadeType.Incendiary, EquipmentType.Toolbox, EquipmentType.Wirecutters);
+                return Make(GrenadeType.Incendiary, EquipmentType.Toolbox, EquipmentType.Axe);
             case PlayerClass.Officer:
-                return Make(GrenadeType.Smoke, EquipmentType.CommandWhistle, EquipmentType.FieldMap);
+                return Make(GrenadeType.Smoke, EquipmentType.CommandWhistle, EquipmentType.Binoculars);
             default:
                 return Make(GrenadeType.Frag, EquipmentType.AmmoPouch, EquipmentType.Bandages);
         }
@@ -170,15 +233,16 @@ public static class LoadoutData
     public static LoadoutSelection Sanitize(PlayerClass playerClass, LoadoutSelection requested)
     {
         EquipmentType[] pool = GetEquipmentPool(playerClass);
+        DigTool digTool = System.Array.IndexOf(GetDigToolPool(playerClass), requested.digTool) >= 0 ? requested.digTool : DigTool.Shovel;
 
         if (!PlayerClasses.Get(playerClass).customizableLoadout)
         {
             LoadoutSelection fixedLoadout = GetDefault(playerClass);
             fixedLoadout.weaponIndex = requested.weaponIndex;
+            fixedLoadout.digTool = digTool;
 
-            // A locked class may still swap its slot-4 tool if it has a pool
-            // (Engineer: Toolbox / Axe / Wirecutters). Everything else in the
-            // kit stays fixed.
+            // A locked class may still swap its slot-4 item if it has a pool
+            // (none does now). Everything else in the kit stays fixed.
             if (pool != null && System.Array.IndexOf(pool, requested.equipment1) >= 0)
             {
                 fixedLoadout.equipment1 = requested.equipment1;
@@ -188,6 +252,7 @@ public static class LoadoutData
         }
 
         LoadoutSelection result = requested;
+        result.digTool = digTool;
 
         if (System.Array.IndexOf(AssaultGrenadePool, result.grenade) < 0)
         {
@@ -200,7 +265,7 @@ public static class LoadoutData
         }
 
         if (System.Array.IndexOf(AssaultEquipmentPool, result.equipment2) < 0
-            || result.equipment2 == result.equipment1)
+            || (result.equipment2 == result.equipment1 && GrenadeOf(result.equipment2) == null))
         {
             result.equipment2 = result.equipment1 == EquipmentType.Bandages
                 ? EquipmentType.AmmoPouch

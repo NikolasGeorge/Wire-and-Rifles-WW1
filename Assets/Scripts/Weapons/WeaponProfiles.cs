@@ -82,6 +82,13 @@ public struct WeaponProfile
 
 public static class WeaponProfiles
 {
+    // Metres a round flies: from one end of the map to the other (about 510)
+    // and then some. Damage falls off by the bands, never to nothing.
+    public const float BulletRange = 700f;
+
+    // Buckshot does not carry like a bullet.
+    public const float BuckshotRange = 250f;
+
     public static WeaponProfile Get(WeaponId id)
     {
         switch (id)
@@ -96,7 +103,7 @@ public static class WeaponProfiles
                     damageLong = 80f,
                     closeRangeEnd = 100f,
                     midRangeEnd = 200f,
-                    range = 300f,
+                    range = BulletRange,
                     muzzleVelocity = 750f,
                     clipSize = 5,
                     reserveAmmo = 30,
@@ -138,7 +145,7 @@ public static class WeaponProfiles
                     damageLong = 40f,
                     closeRangeEnd = 50f,
                     midRangeEnd = 100f,
-                    range = 120f,
+                    range = BulletRange,
                     muzzleVelocity = 650f,
                     clipSize = 10,
                     reserveAmmo = 30,
@@ -172,7 +179,7 @@ public static class WeaponProfiles
                     damageLong = 6f,
                     closeRangeEnd = 20f,
                     midRangeEnd = 40f,
-                    range = 100f,
+                    range = BuckshotRange,
                     muzzleVelocity = 400f,
                     clipSize = 5,
                     reserveAmmo = 25,
@@ -210,7 +217,7 @@ public static class WeaponProfiles
                     damageLong = 21f,
                     closeRangeEnd = 50f,
                     midRangeEnd = 100f,
-                    range = 120f,
+                    range = BulletRange,
                     muzzleVelocity = 650f,
                     clipSize = 50,
                     reserveAmmo = 100,
@@ -247,7 +254,7 @@ public static class WeaponProfiles
                     damageLong = 24f,
                     closeRangeEnd = 25f,
                     midRangeEnd = 50f,
-                    range = 60f,
+                    range = BulletRange,
                     muzzleVelocity = 300f,
                     clipSize = 7,
                     reserveAmmo = 28,
@@ -281,7 +288,7 @@ public static class WeaponProfiles
                     damageLong = 80f,
                     closeRangeEnd = 50f,
                     midRangeEnd = 100f,
-                    range = 150f,
+                    range = BulletRange,
                     muzzleVelocity = 700f,
                     clipSize = 5,
                     reserveAmmo = 30,

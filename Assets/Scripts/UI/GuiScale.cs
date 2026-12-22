@@ -18,4 +18,16 @@ public static class GuiScale
     {
         GUI.matrix = Matrix4x4.Scale(new Vector3(Factor, Factor, 1f));
     }
+
+    // A filled (or, with a border width, outlined) rounded rectangle.
+    public static void RoundedBox(Rect rect, Color colour, float radius, float border = 0f)
+    {
+        if (rect.width <= 0f || rect.height <= 0f)
+        {
+            return;
+        }
+
+        radius = Mathf.Min(radius, rect.width * 0.5f, rect.height * 0.5f);
+        GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, colour, border, radius);
+    }
 }

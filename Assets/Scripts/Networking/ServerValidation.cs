@@ -111,7 +111,8 @@ public static class ServerValidation
             }
 
             if (hitCollider.GetComponentInParent<PlayerNetworkHealth>() != null
-                || hitCollider.GetComponentInParent<HealthComponent>() != null)
+                || hitCollider.GetComponentInParent<HealthComponent>() != null
+                || hitCollider.GetComponentInParent<GarrisonBody>() != null)
             {
                 continue;
             }

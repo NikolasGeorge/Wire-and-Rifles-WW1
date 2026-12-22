@@ -93,7 +93,7 @@ public class FootstepAudio : MonoBehaviour
     private void PlayStep()
     {
         source.pitch = Random.Range(0.88f, 1.12f);
-        source.PlayOneShot(stepClip, volume);
+        source.PlayOneShot(stepClip, volume * GameSettings.Volume(SoundCategory.Effects));
     }
 
     // A short crunchy noise burst with a fast decay — reads as a boot on dirt.

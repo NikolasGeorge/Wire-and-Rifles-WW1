@@ -33,7 +33,7 @@ public sealed class ServerLaunchOptions
     // A bot sends it when joining.
     public string Password;
 
-    // -mode conquest|attack: the game mode. Null keeps the scene's setting.
+    // -mode front|conquest|attack: the game mode. Null keeps the scene's setting.
     public GameMode? Mode;
 
     // -bot: join a game as a computer-controlled player.
@@ -149,7 +149,7 @@ public sealed class ServerLaunchOptions
                 }
                 else
                 {
-                    options.Problems.Add("-mode \"" + value + "\" is not a game mode (use conquest or attack).");
+                    options.Problems.Add("-mode \"" + value + "\" is not a game mode (use front, conquest or attack).");
                 }
 
                 continue;

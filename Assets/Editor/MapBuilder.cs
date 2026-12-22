@@ -39,7 +39,7 @@ using UnityEngine;
 //   Unity.exe -batchmode -quit -projectPath <project>
 //     -executeMethod MapBuilder.BuildFromCommandLine
 // also renders pictures of the result into Builds/map-shots.
-public static class MapBuilder
+public static partial class MapBuilder
 {
     private const string ScenePath = "Assets/Test Area.unity";
     private const string RootName = "Map (generated)";
@@ -50,10 +50,13 @@ public static class MapBuilder
     private const float CenterX = 45f;
     private const float GroundY = 1.007f;     // the village's ground; everything already placed sits on it
     private const float TerrainDepth = 10f;   // terrain below GroundY, room for trenches and craters
-    private const int HeightRes = 1025;       // 0.625 m between samples on a 640 m terrain
-    private const int AlphaRes = 512;
-    private static readonly Vector3 TerrainSize = new Vector3(640f, 120f, 640f);
-    private static readonly Rect PlayArea = Rect.MinMaxRect(-55f, -135f, 145f, 135f);
+    private const int HeightRes = 2049;       // 0.625 m between samples on a 1280 m terrain
+    private const int AlphaRes = 1024;
+    // The battlefield is 200 x 508 m; the terrain goes on round it as open
+    // country (fields, tree lines, farms, the front past either end) that
+    // fades into the haze long before its edge.
+    private static readonly Vector3 TerrainSize = new Vector3(1280f, 120f, 1280f);
+    private static readonly Rect PlayArea = Rect.MinMaxRect(-55f, -(SpawnZ + 16f), 145f, SpawnZ + 16f);
     // The village round the canal crossing (PlanVillage). The hand-built one
     // that stood here is kept, switched off, under "Old Village (disabled)".
     private static readonly Rect Village = Rect.MinMaxRect(16f, -49f, 70f, 49f);
@@ -89,10 +92,14 @@ public static class MapBuilder
     private const int ViaductHalfCount = 5;
     private const float ViaductEndZ = ViaductHalfCount * ViaductSpacing + 6f;
 
-    private const float FrontZ = 72f;          // front trench line, +/- per side
-    private const float WireZ1 = 59f;
-    private const float WireZ2 = 63.5f;
-    private const float SpawnZ = 119f;         // spawn trench line, +/- per side
+    // Twice the distances of the first layout (front 72, spawn 119): B to A
+    // or C is 144 m, a spawn to its trench objective 94 m. The village round
+    // B is unchanged; the ground between it and the wire is no man's land.
+    private const float FrontZ = 144f;         // front trench line, +/- per side
+    private const float WireZ1 = 131f;
+    private const float WireZ2 = 135.5f;
+    private const float SpawnZ = 238f;         // spawn trench line, +/- per side
+    private const float OldLineZ = 100f;       // an overrun trench line from an earlier year, in no man's land
     private const float TrenchWestX = -39f;    // a bay centred on the road at x 45
     private const float TrenchEastX = 109.5f;
     private const float BayLength = 12f;
@@ -267,9 +274,80 @@ public static class MapBuilder
         TakeShots("current");
     }
 
-    private static void Build()
+    // The ground's grass, mud and dirt only: nothing is moved or rebuilt and
+    // the scene is not touched (the painting lives in the terrain asset).
+    [MenuItem("Tools/Wire and Warfare/Repaint Map Ground", priority = 21)]
+    public static void RepaintFromMenu()
     {
-        UnityEngine.SceneManagement.Scene scene = EditorSceneManager.OpenScene(ScenePath);
+        if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+        {
+            Repaint();
+        }
+    }
+
+    public static void RepaintFromCommandLine()
+    {
+        if (!Repaint())
+        {
+            return;
+        }
+
+        string folder = Path.GetFullPath("Builds/map-shots");
+        Directory.CreateDirectory(folder);
+        bool fog = RenderSettings.fog;
+        RenderSettings.fog = false;
+        Shoot(folder, "ground-1-overhead", new Vector3(CenterX, 600f, 0f), Quaternion.Euler(90f, 0f, 0f), 280f);
+        Shoot(folder, "ground-2-village", new Vector3(45f, 300f, 0f), Quaternion.Euler(90f, 0f, 0f), 85f);
+        RenderSettings.fog = fog;
+        Shoot(folder, "ground-3-canal-above", new Vector3(42f, 46f, 52f), Quaternion.Euler(42f, 180f, 0f), 0f);
+        Shoot(folder, "ground-4-road", Eye(45f, FrontZ + 28f) + Vector3.up * 2f, Quaternion.Euler(8f, 180f, 0f), 0f);
+    }
+
+    private static bool Repaint()
+    {
+        EditorSceneManager.OpenScene(ScenePath);
+
+        if (!BeginPlan())
+        {
+            return false;
+        }
+
+        footprints.Clear();
+        PlanLayout();
+
+        // The plan must be the one the ground was shaped from, or the mud
+        // would be painted beside the trenches.
+        TerrainData data = terrain.terrainData;
+        Vector3 origin = terrain.transform.position;
+        float step = TerrainSize.x / (HeightRes - 1);
+        int off = 0, samples = 0;
+
+        for (int iz = 8; iz < data.heightmapResolution; iz += 24)
+        {
+            for (int ix = 8; ix < data.heightmapResolution; ix += 24)
+            {
+                samples++;
+                float planned = Height(origin.x + ix * step, origin.z + iz * step);
+                off += Mathf.Abs(planned - (data.GetHeight(ix, iz) + origin.y)) > 0.05f ? 1 : 0;
+            }
+        }
+
+        if (data.heightmapResolution != HeightRes || off > samples / 50)
+        {
+            Debug.LogError("[MapBuilder] Not repainted: the ground is not the one this builder shapes (" + off + " of " + samples
+                + " samples off). Run Build Western Front Map first.");
+            return false;
+        }
+
+        PaintTerrain();
+        AssetDatabase.SaveAssets();
+        Debug.Log("[MapBuilder] Ground repainted (" + off + " of " + samples + " height samples off the plan).");
+        return true;
+    }
+
+    // Everything planned so far forgotten, the seed set. False without a terrain.
+    private static bool BeginPlan()
+    {
         rng = new System.Random(1916);
         calmZones.Clear();
         trenches.Clear();
@@ -281,6 +359,8 @@ public static class MapBuilder
         planned.Clear();
         tiltedPlans.Clear();
         canalRamps.Clear();
+        ClearTrenchLife();
+        ClearFarCountry();
         report = new StringBuilder("[MapBuilder]\n");
         IndexPrefabs();
 
@@ -289,6 +369,18 @@ public static class MapBuilder
         if (terrain == null)
         {
             Debug.LogError("[MapBuilder] No Terrain in " + ScenePath + ".");
+            return false;
+        }
+
+        return true;
+    }
+
+    private static void Build()
+    {
+        UnityEngine.SceneManagement.Scene scene = EditorSceneManager.OpenScene(ScenePath);
+
+        if (!BeginPlan())
+        {
             return;
         }
 
@@ -303,18 +395,23 @@ public static class MapBuilder
         MapHandEdits.SetAside();
         GameObject root = new GameObject(RootName);
         PlaceProps(root.transform);
+        PlaceTrenchLife(root.transform);
         PlaceWire(root.transform);
         PlaceBridges(root.transform);
         PlaceCanalWater(root.transform);
         MoveOldPracticeRange();
         MoveSpawnAreas();
         SetUpObjectives(scene);
+        MapBounds bounds = PlaceMapBounds(root.transform);
         int fixedExisting = AddMissingCollidersToScene(root);
         MapHandEdits.Finish(root, report);
+        CheckBounds(bounds);
         SetAtmosphere();
+        AmbienceSetup.Apply(report);
         Physics.SyncTransforms();
         CheckCollision(root.transform);
         CheckWalks(root.transform);
+        PlaceGarrison(scene, root.transform);
 
         report.AppendLine("Existing pack objects given colliders: " + fixedExisting);
         EditorSceneManager.MarkSceneDirty(scene);
@@ -357,10 +454,21 @@ public static class MapBuilder
             PlanCamp(side);
         }
 
+        // From here on new pieces draw from farRng: the map's own sequence
+        // must not shift, or every piece after (and the hand edits kept on
+        // them) would move.
+        PlanFarLanes();
         PlanRoadAndFarm();
         PlanEastFlank();
         PlanWrecks();
+        PlanOldLine();
+        PlanFarFront();
         PlanCraters();
+        PlanFarCraters();
+
+        // Last, with its own random sequence: bunkers on the flanks and the
+        // extra wire (MapBuilder.Flanks).
+        PlanFlanks();
     }
 
     private static void PlanTrenches(int side)
@@ -422,10 +530,13 @@ public static class MapBuilder
         {
             Trench com = new Trench { rampStart = false, rampEnd = false, depth = FrontDepth, depthEnd = SpawnDepth };
             com.points.Add(new Vector2(xc, zBack));
-            com.points.Add(new Vector2(xc + 3f, (FrontZ + 14f) * side));
-            com.points.Add(new Vector2(xc - 3f, (FrontZ + 22f) * side));
-            com.points.Add(new Vector2(xc + 2f, (FrontZ + 30f) * side));
-            com.points.Add(new Vector2(xc - 1f, (FrontZ + 38f) * side));
+            float[] wiggle = { 3f, -3f, 2f, -1f };
+
+            for (int k = 0; FrontZ + 14f + 8f * k < SpawnZ - 6f; k++)
+            {
+                com.points.Add(new Vector2(xc + wiggle[k % wiggle.Length], (FrontZ + 14f + 8f * k) * side));
+            }
+
             com.points.Add(new Vector2(xc, SpawnZ * side));
             com.Finish();
             trenches.Add(com);
@@ -499,6 +610,7 @@ public static class MapBuilder
 
         spawn.Finish();
         trenches.Add(spawn);
+        spawnTrenchBySide[side] = spawn;
 
         foreach (float sx in SapX)
         {
@@ -521,6 +633,7 @@ public static class MapBuilder
         foreach (float bx in new[] { 4f, 25f, 65f, 86f })
         {
             PlanBunker(new Vector2(bx, z - 9.5f * side), side, "Spawn Trenches");
+            spawnBunkers.Add((new Vector2(bx, z - 9.5f * side), side));
         }
     }
 
@@ -535,7 +648,7 @@ public static class MapBuilder
 
         for (int i = 0; i < 2; i++)
         {
-            Vector2 gun = new Vector2(gunX[i], 97f * side);
+            Vector2 gun = new Vector2(gunX[i], Rear(97f) * side);
             Plan(guns[i], gun, facing + Rand(-8f, 8f), 1f, 0.05f, 0.5f, "Camps");
             Reserve(gun, 4.5f, 4f);
             Plan("Prop_Sandbag_Wall_01", gun + new Vector2(0f, -5f * side), 0f, 1f, 0.1f, 0f, "Camps");
@@ -573,7 +686,7 @@ public static class MapBuilder
 
         foreach (var item in camp)
         {
-            Vector2 at = new Vector2(item.x, item.z * side);
+            Vector2 at = new Vector2(item.x, Rear(item.z) * side);
             bool tent = item.prefab.StartsWith("Bld_Tent");
 
             if (NearTrench(at, tent ? 3.5f : 1.2f) || LaneDistance(at) < (tent ? 6f : 3f))
@@ -587,6 +700,17 @@ public static class MapBuilder
         }
     }
 
+    // Spots behind the lines set by hand were laid out when the front
+    // trench was at 72 and the spawn trench at 119: this keeps one in the
+    // same place between the two lines (or as far behind the spawn trench)
+    // now that they are further out.
+    private static float Rear(float oldZ)
+    {
+        float a = Mathf.Abs(oldZ);
+        float moved = a >= 119f ? a + (SpawnZ - 119f) : FrontZ + (a - 72f) * (SpawnZ - FrontZ) / 47f;
+        return Mathf.Sign(oldZ) * moved;
+    }
+
     // Small dirt roads: each spawn trench to the village (over the land
     // bridge and through the gap in the wire), and the small village to the
     // big one.
@@ -596,8 +720,8 @@ public static class MapBuilder
         {
             // From the spawn trench to the main bridge.
             // From the spawn trench to the main bridge: the village's main street.
-            float[] xs = { 45f, 44f, 46f, 45f, 45f, 43.5f, 45f, 45f, MainBridgeX };
-            float[] zs = { SpawnZ - 9f, 100f, 88f, FrontZ + 1f, FrontZ - 6f, 56f, 46f, QuayStreetZ, 10.5f };
+            float[] xs = { 45f, 44f, 46f, 45f, 45f, 44f, 46.5f, 43.5f, 45f, 45f, MainBridgeX };
+            float[] zs = { SpawnZ - 9f, Rear(100f), Rear(88f), FrontZ + 1f, FrontZ - 6f, 104f, 78f, 56f, 46f, QuayStreetZ, 10.5f };
             var lane = new List<Vector2>();
 
             for (int i = 0; i < xs.Length; i++)
@@ -678,8 +802,10 @@ public static class MapBuilder
 
         foreach (GameObject root in UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects())
         {
-            if (root.name == RootName || root.name == "Old Practice Range (disabled)" || !root.activeInHierarchy
-                || root.GetComponentInChildren<Terrain>() != null)
+            // Not the ambience either: its cloud dome has bounds 100 km
+            // wide and would fill the whole map.
+            if (root.name == RootName || root.name == "Old Practice Range (disabled)" || root.name == AmbienceSetup.RootName
+                || !root.activeInHierarchy || root.GetComponentInChildren<Terrain>() != null)
             {
                 continue;
             }
@@ -688,7 +814,8 @@ public static class MapBuilder
             {
                 Vector3 c = r.bounds.center;
 
-                if (r.GetComponentInParent<ObjectiveCaptureZone>() != null || !near.Contains(new Vector2(c.x, c.z)))
+                if (r.GetComponentInParent<ObjectiveCaptureZone>() != null || !near.Contains(new Vector2(c.x, c.z))
+                    || r is ParticleSystemRenderer || r.bounds.extents.x > 150f || r.bounds.extents.z > 150f)
                 {
                     continue;
                 }
@@ -731,8 +858,10 @@ public static class MapBuilder
     {
         road.AddRange(new[]
         {
-            new Vector2(116f, -150f), new Vector2(112f, -95f), new Vector2(120f, -42f), new Vector2(114f, 8f),
-            new Vector2(121f, 58f), new Vector2(116f, 105f), new Vector2(119f, 150f)
+            new Vector2(118f, -660f), new Vector2(113f, -520f), new Vector2(121f, -400f), new Vector2(114f, -300f),
+            new Vector2(120f, -215f), new Vector2(113f, -130f), new Vector2(120f, -42f), new Vector2(114f, 8f),
+            new Vector2(121f, 58f), new Vector2(115f, 135f), new Vector2(120f, 220f), new Vector2(114f, 305f),
+            new Vector2(121f, 410f), new Vector2(115f, 530f), new Vector2(119f, 660f)
         });
 
         Vector2 farmhouse = new Vector2(132f, 24f);
@@ -791,7 +920,12 @@ public static class MapBuilder
             // (the east flank has its own: PlanEastFlank)
             ("Veh_Mark_5_Male_Destroyed_01", 12f, 40f, 165f),
             ("Veh_FT-17_Destroyed_01", 6f, -43f, -25f),
-            ("Veh_RollsRoyce_ArmoredCar_Destroyed_01", 118f, 74f, 12f)
+            ("Veh_RollsRoyce_ArmoredCar_Destroyed_01", 118f, FrontZ + 4f, 12f),
+            // In the wide no man's land, cover on the way to the wire.
+            ("Veh_Mark_5_Women_Destroyed_01", -6f, 88f, 20f),
+            ("Veh_Whippet_Destroyed_01", 96f, 112f, 200f),
+            ("Veh_A7V_Destroyed_01", 18f, -114f, 160f),
+            ("Veh_Saint_Chamon_Destroyed_01", 102f, -84f, -30f)
         };
 
         foreach (var wreck in wrecks)
@@ -806,14 +940,14 @@ public static class MapBuilder
     {
         int placed = 0;
 
-        for (int attempt = 0; attempt < 4000 && placed < 115; attempt++)
+        for (int attempt = 0; attempt < 8000 && placed < 240; attempt++)
         {
             float roll = Rand(0f, 1f);
             Vector2 p;
 
             if (roll < 0.66f)
             {
-                p = new Vector2(Rand(-50f, 140f), Rand(18f, 66f) * (Rand(0f, 1f) < 0.5f ? 1f : -1f));     // no-man's land
+                p = new Vector2(Rand(-50f, 140f), Rand(18f, WireZ1 - 5f) * (Rand(0f, 1f) < 0.5f ? 1f : -1f));     // no-man's land
             }
             else if (roll < 0.86f)
             {
@@ -821,10 +955,10 @@ public static class MapBuilder
             }
             else
             {
-                p = new Vector2(Rand(-50f, 140f), Rand(80f, 128f) * (Rand(0f, 1f) < 0.5f ? 1f : -1f));     // rear
+                p = new Vector2(Rand(-50f, 140f), Rand(FrontZ + 8f, SpawnZ + 9f) * (Rand(0f, 1f) < 0.5f ? 1f : -1f));     // rear
             }
 
-            bool rear = Mathf.Abs(p.y) > 76f;
+            bool rear = Mathf.Abs(p.y) > FrontZ + 4f;
             float radius = rear ? Rand(1.8f, 3.2f) : Rand(2f, 5.5f);
 
             if (!IsFree(p, radius + 2f) || NearTrench(p, radius + 2.5f) || RoadDistance(p) < radius + 3f || LaneDistance(p) < radius + 2.5f)
@@ -868,14 +1002,16 @@ public static class MapBuilder
         h += calm * 1.1f * Fbm(x + 400f, z + 400f, 0.006f, 2);
 
         // The camps sit on a gentle rise behind each line.
-        h += 2.5f * (Smooth(84f, 130f, z) + Smooth(84f, 130f, -z));
+        h += 2.5f * (Smooth(FrontZ + 12f, SpawnZ + 11f, z) + Smooth(FrontZ + 12f, SpawnZ + 11f, -z));
 
-        // Edge of the map: the ground lifts into a long low bank and rolling
-        // country beyond, round an outline that wanders (EdgeDistance).
+        // Past the edge of the map (an outline that wanders: EdgeDistance)
+        // the country goes on: a slight rise at the line, fields rolling
+        // gently away, then low hills far off where the haze takes them. No
+        // bank hems the map in; the out-of-bounds line does that.
         float edge = EdgeDistance(p);
-        h += 1.2f * Smooth(-25f, 0f, edge);
-        h += 4.5f * Smooth(-2f, 26f, edge);
-        h += Smooth(18f, 90f, edge) * (2.5f + 5f * (0.5f + 0.5f * Fbm(x + 900f, z + 900f, 0.01f, 3)));
+        h += 0.8f * Smooth(-25f, 5f, edge);
+        h += Smooth(10f, 120f, edge) * (1.2f + 2.6f * (0.5f + 0.5f * Fbm(x + 900f, z + 900f, 0.006f, 3)));
+        h += 16f * Smooth(170f, 380f, edge) * (0.6f + 0.4f * Fbm(x - 500f, z + 250f, 0.004f, 2));
 
         float carve = 0f;
         float berm = 0f;
@@ -979,6 +1115,10 @@ public static class MapBuilder
         report.AppendLine("Terrain " + TerrainSize + " at " + origin + ", " + HeightRes + " samples (" + step.ToString("0.000") + " m apart)");
     }
 
+    // Grass, mud and dirt. No edge may run straight or stop short, or the
+    // plan's rectangles show from the deploy map: each area is read at a point
+    // pushed about by noise, fades out over several metres, and where covers
+    // mix they break up into patches (Patchy).
     private static void PaintTerrain()
     {
         TerrainData data = terrain.terrainData;
@@ -1006,35 +1146,44 @@ public static class MapBuilder
                 float x = origin.x + (ax + 0.5f) / AlphaRes * TerrainSize.x;
                 Vector2 p = new Vector2(x, z);
 
+                // Where the big areas are read, and how ragged the narrow
+                // ones are here (-1..1).
+                Vector2 w = new Vector2(
+                    x + 9f * Fbm(x + 2100f, z + 2100f, 0.02f, 2) + 2.5f * Fbm(x + 2500f, z + 2500f, 0.11f, 2),
+                    z + 9f * Fbm(x - 2100f, z + 2300f, 0.02f, 2) + 2.5f * Fbm(x - 2500f, z + 2700f, 0.11f, 2));
+                float ragged = Fbm(x + 3300f, z + 3300f, 0.17f, 3);
+
                 // Churned mud between the lines, grass behind them and on the farm.
-                float war = Smooth(84f, 68f, Mathf.Abs(z)) * Smooth(118f, 104f, x) * Smooth(-60f, -48f, x);
+                // The front goes on past both ends of the map.
+                // Worst in the middle, thinning out over more than 100 m and
+                // in drifts, so nothing shows where the map ends.
+                float farX = w.x + 34f * Fbm(x + 5100f, z + 5100f, 0.011f, 3);
+                float farZ = Mathf.Abs(w.y + 16f * Fbm(x + 5700f, z + 5300f, 0.014f, 3));
+                float middle = Smooth(-170f, 10f, farX) * Smooth(220f, 60f, farX);
+                float drifts = Fbm(x + 6100f, z + 6300f, 0.016f, 3);
+                float war = Smooth(FrontZ + 34f, FrontZ - 14f, farZ) * Mathf.Clamp(Mathf.Lerp(0.5f, 0.95f, middle) + 0.45f * drifts, 0.15f, 1f);
                 float noise = Mathf.PerlinNoise(x * 0.05f + 300f, z * 0.05f + 300f);
                 float m = war * Mathf.Lerp(0.5f, 1f, noise);
                 float g = 1f - m;
-                float d = 0f;
+                float d = 0.55f * Smooth(16f, -9f, DistanceOutside(Village, w));
 
-                if (Village.Contains(p))
-                {
-                    d = 0.5f;
-                }
-
-                d = Mathf.Max(d, 0.35f * Smooth(HamletRadius, HamletRadius - 5f, Vector2.Distance(p, HamletCenter)));
+                d = Mathf.Max(d, 0.45f * Smooth(HamletRadius + 7f, HamletRadius - 9f, Vector2.Distance(w, HamletCenter)));
 
                 foreach (Zone zone in calmZones)
                 {
-                    if (!zone.isRect && zone.radius >= 12f && Vector2.Distance(p, zone.center) < zone.radius)
+                    if (!zone.isRect && zone.radius >= 12f)
                     {
-                        d = Mathf.Max(d, 0.6f * Smooth(zone.radius, zone.radius - 4f, Vector2.Distance(p, zone.center)));
+                        d = Mathf.Max(d, 0.6f * Smooth(zone.radius + 3f, zone.radius - 6f, Vector2.Distance(w, zone.center)));
                     }
                 }
 
                 foreach (Crater c in craters)
                 {
-                    float u = Vector2.Distance(p, c.center) / c.radius;
+                    float u = Vector2.Distance(p, c.center) / c.radius + ragged * 0.25f;
 
-                    if (u < 1.3f)
+                    if (u < 1.55f)
                     {
-                        m = Mathf.Max(m, Smooth(1.3f, 0.9f, u));
+                        m = Mathf.Max(m, 0.85f * Smooth(1.55f, 0.8f, u));
                     }
                 }
 
@@ -1044,22 +1193,45 @@ public static class MapBuilder
                     trench.Nearest(p, out float distance, out float along);
                     float reach = trench.halfTop + trench.bermWidth * 0.8f;
 
-                    if (distance < reach)
+                    distance += ragged * 0.6f;
+
+                    if (distance < reach + 0.8f)
                     {
-                        d = Mathf.Max(d, Smooth(reach, reach - 1f, distance) * Mathf.Max(0.35f, trench.DepthFactor(along)));
+                        d = Mathf.Max(d, Smooth(reach + 0.8f, reach - 1.4f, distance) * Mathf.Max(0.35f, trench.DepthFactor(along)));
                     }
                 }
 
-                d = Mathf.Max(d, 1f - Smooth(2.5f, 4f, RoadDistance(p)));
-                d = Mathf.Max(d, 0.9f * (1f - Smooth(1.6f, 2.8f, LaneDistance(p))));
-                m = Mathf.Max(m, CanalAcross(x, z));
-                d *= 1f - CanalAcross(x, z);
-
-                if (EdgeDistance(p) > 2f)
+                // Bare earth in and round the bunkers (the ground is their
+                // floor).
+                foreach (Vector2 bunker in bunkerSpots)
                 {
-                    m *= 0.3f;
+                    float bx = Mathf.Abs(p.x - bunker.x);
+                    float bz = Mathf.Abs(p.y - bunker.y);
+
+                    if (bx < 12f && bz < 10f)
+                    {
+                        // Rounded off, and all of the floor (6 x 4) bare.
+                        float u = Mathf.Pow(Mathf.Pow(bx / 7.2f, 4f) + Mathf.Pow(bz / 5.2f, 4f), 0.25f);
+                        d = Mathf.Max(d, Smooth(1.5f + ragged * 0.25f, 0.97f, u));
+                    }
                 }
 
+                // Worn track in the middle, trodden mud along both sides.
+                float road = RoadDistance(p) + ragged * 1.5f;
+                float lane = LaneDistance(p) + ragged * 1.2f;
+                d = Mathf.Max(d, 1f - Smooth(2f, 5.5f, road));
+                d = Mathf.Max(d, 0.9f * (1f - Smooth(1.2f, 4f, lane)));
+                m = Mathf.Max(m, 0.5f * (1f - Smooth(3f, 12f, Mathf.Min(road, lane + 1.5f) + ragged * 2f)));
+
+                // The canal's mud goes up over its edges.
+                float canal = CanalAcross(x, z);
+                m = Mathf.Max(m, Mathf.Max(canal, 0.75f * Smooth(9f, 0f, DistanceOutside(CanalCut, w))));
+                d *= 1f - canal;
+
+                float patches = 0.5f + 0.5f * Fbm(x + 4100f, z + 4100f, 0.075f, 3);
+                d = Patchy(d, patches);
+                m = Patchy(m, 0.5f + 0.5f * Fbm(x - 4100f, z + 4700f, 0.06f, 3));
+                g = Mathf.Max(0.001f, 1f - m);
                 g *= 1f - d;
                 m *= 1f - d;
                 float sum = g + m + d;
@@ -1071,6 +1243,15 @@ public static class MapBuilder
 
         data.SetAlphamaps(0, 0, maps);
         EditorUtility.SetDirty(data);
+    }
+
+    private static Rect CanalCut => Rect.MinMaxRect(CanalWestX, CanalZ - CanalHalfBed - CanalBank, CanalEastX, CanalZ + CanalHalfBed + CanalBank);
+
+    // A half-and-half mix becomes patches of one and the other; all or
+    // nothing stays as it is.
+    private static float Patchy(float share, float noise)
+    {
+        return Mathf.Clamp01(share + (noise - 0.5f) * 4.5f * share * (1f - share));
     }
 
     private static TerrainLayer MakeLayer(string name, string sourcePath, float tile)
@@ -1139,6 +1320,7 @@ public static class MapBuilder
 
         count += ScatterTrees(Group("Woods"), Group("No Man's Land"), Group("Camps"), Group("Farm"), Group("Map Edge"));
         count += ScatterDebris(Group("No Man's Land"));
+        count += PlaceFarCountry(Group("Far Country"));
         report.AppendLine("Props placed: " + count + (missing > 0 ? " (" + missing + " prefabs not found)" : ""));
     }
 
@@ -1155,26 +1337,28 @@ public static class MapBuilder
         int count = 0;
 
         // Shattered wood on the west flank.
-        count += Scatter(woods, 95, 3.2f, () => new Vector2(Rand(-52f, 10f), Rand(-68f, 68f)),
+        float woodsZ = WireZ1 - 4f;
+        count += Scatter(woods, 180, 3.2f, () => new Vector2(Rand(-52f, 10f), Rand(-woodsZ, woodsZ)),
             () => (Pick(tall), Rand(1.4f, 2.4f)), 1.2f);
-        count += Scatter(woods, 22, 2.5f, () => new Vector2(Rand(-52f, 10f), Rand(-68f, 68f)),
+        count += Scatter(woods, 42, 2.5f, () => new Vector2(Rand(-52f, 10f), Rand(-woodsZ, woodsZ)),
             () => ("Env_Tree_Dead_01", Rand(1.5f, 2.6f)), 0.8f);
-        count += Scatter(woods, 18, 3f, () => new Vector2(Rand(-52f, 10f), Rand(-68f, 68f)),
+        count += Scatter(woods, 34, 3f, () => new Vector2(Rand(-52f, 10f), Rand(-woodsZ, woodsZ)),
             () => ("Env_Tree_Log_01", Rand(1.5f, 2.8f)), 1.2f);
-        count += Scatter(woods, 10, 3f, () => new Vector2(Rand(-52f, 10f), Rand(-68f, 68f)),
+        count += Scatter(woods, 20, 3f, () => new Vector2(Rand(-52f, 10f), Rand(-woodsZ, woodsZ)),
             () => (Pick("Env_Tree_Shards_01", "Env_Tree_Shards_02"), Rand(1.2f, 2f)), 1f);
 
         // A few survivors in no-man's land and round the camps and farm.
-        count += Scatter(noMansLand, 24, 6f, () => new Vector2(Rand(-45f, 140f), Rand(16f, 66f) * (Rand(0f, 1f) < 0.5f ? 1f : -1f)),
+        count += Scatter(noMansLand, 48, 6f, () => new Vector2(Rand(-45f, 140f), Rand(16f, WireZ1 - 4f) * (Rand(0f, 1f) < 0.5f ? 1f : -1f)),
             () => (Pick(tall), Rand(1.3f, 2.2f)), 1.5f);
-        count += Scatter(camps, 20, 6f, () => new Vector2(Rand(-50f, 140f), Rand(86f, 130f) * (Rand(0f, 1f) < 0.5f ? 1f : -1f)),
+        count += Scatter(camps, 36, 6f, () => new Vector2(Rand(-50f, 140f), Rand(FrontZ + 14f, SpawnZ + 11f) * (Rand(0f, 1f) < 0.5f ? 1f : -1f)),
             () => (Pick(tall), Rand(1.5f, 2.5f)), 2f);
-        count += Scatter(farm, 16, 5f, () => new Vector2(Rand(98f, 142f), Rand(-66f, 66f)),
+        count += Scatter(farm, 30, 5f, () => new Vector2(Rand(98f, 142f), Rand(-(WireZ1 - 4f), WireZ1 - 4f)),
             () => (Pick(tall), Rand(1.5f, 2.6f)), 1.5f);
 
-        // Rock outcrops and dead trees on the rising ground round the map.
+        // Rock outcrops and a few dead trees round the line, kept thin so
+        // the country beyond can be seen (PlaceFarCountry dresses it).
         count += PlaceEdgeRocks(edge);
-        count += Scatter(edge, 110, 7f, () => EdgePoint(2f, 60f), () => (Pick(tall), Rand(1.8f, 3f)), 2f, true);
+        count += Scatter(edge, 60, 9f, () => EdgePoint(2f, 60f), () => (Pick(tall), Rand(1.8f, 3f)), 2f, true);
         count += Scatter(edge, 30, 5f, () => EdgePoint(-4f, 40f), () => (Pick("Env_Tree_Log_01", "Env_Tree_Shards_01", "Env_Tree_Shards_02"), Rand(1.5f, 2.5f)), 1.5f, true);
 
         return count;
@@ -1183,14 +1367,14 @@ public static class MapBuilder
     private static int ScatterDebris(Transform parent)
     {
         int count = 0;
-        System.Func<Vector2> noMansLand = () => new Vector2(Rand(-48f, 140f), Rand(14f, 66f) * (Rand(0f, 1f) < 0.5f ? 1f : -1f));
+        System.Func<Vector2> noMansLand = () => new Vector2(Rand(-48f, 140f), Rand(14f, WireZ1 - 4f) * (Rand(0f, 1f) < 0.5f ? 1f : -1f));
 
-        count += Scatter(parent, 8, 6f, noMansLand, () => (Pick("Env_Rock_01", "Env_Rock_02"), Rand(0.6f, 1f)), 3f);
-        count += Scatter(parent, 16, 4f, noMansLand, () => (Pick("Env_Small_Rocks_01", "Env_Small_Rocks_02", "Env_Small_Rocks_03"), Rand(1f, 1.6f)), 1.5f);
-        count += Scatter(parent, 14, 5f, noMansLand, () => (Pick("Env_Mound_01", "Env_Mound_02", "Env_Mound_03", "Env_Mound_Dirt_01"), Rand(0.8f, 1.3f)), 3f);
-        count += Scatter(parent, 10, 4f, noMansLand, () => (Pick("Prop_Iron_Sheet_01", "Prop_Iron_Sheet_02", "Prop_Iron_Sheet_03", "Prop_Iron_Sheet_04"), 1f), 1.5f);
-        count += Scatter(parent, 8, 4f, noMansLand, () => (Pick("Prop_Plank_01", "Prop_Log_01", "Prop_Log_02", "Prop_Log_03"), Rand(1f, 1.5f)), 1.5f);
-        count += Scatter(parent, 6, 4f, noMansLand, () => (Pick("Prop_Shell_01", "Prop_Shell_02", "Prop_Shell_03"), 1f), 0.5f);
+        count += Scatter(parent, 18, 6f, noMansLand, () => (Pick("Env_Rock_01", "Env_Rock_02"), Rand(0.6f, 1f)), 3f);
+        count += Scatter(parent, 32, 4f, noMansLand, () => (Pick("Env_Small_Rocks_01", "Env_Small_Rocks_02", "Env_Small_Rocks_03"), Rand(1f, 1.6f)), 1.5f);
+        count += Scatter(parent, 30, 5f, noMansLand, () => (Pick("Env_Mound_01", "Env_Mound_02", "Env_Mound_03", "Env_Mound_Dirt_01"), Rand(0.8f, 1.3f)), 3f);
+        count += Scatter(parent, 20, 4f, noMansLand, () => (Pick("Prop_Iron_Sheet_01", "Prop_Iron_Sheet_02", "Prop_Iron_Sheet_03", "Prop_Iron_Sheet_04"), 1f), 1.5f);
+        count += Scatter(parent, 16, 4f, noMansLand, () => (Pick("Prop_Plank_01", "Prop_Log_01", "Prop_Log_02", "Prop_Log_03"), Rand(1f, 1.5f)), 1.5f);
+        count += Scatter(parent, 12, 4f, noMansLand, () => (Pick("Prop_Shell_01", "Prop_Shell_02", "Prop_Shell_03"), 1f), 0.5f);
         return count;
     }
 
@@ -1249,6 +1433,13 @@ public static class MapBuilder
 
         instance.transform.SetPositionAndRotation(position, rotation);
         instance.transform.localScale = Vector3.one * scale;
+
+        // Fences twice as thick as the pack's (local z is their thickness).
+        if (prefab.name.StartsWith("Prop_Fence"))
+        {
+            instance.transform.localScale = Vector3.Scale(instance.transform.localScale, new Vector3(1f, 1f, 2f));
+        }
+
         EnsureColliders(instance);
         return instance;
     }
@@ -1973,12 +2164,10 @@ public static class MapBuilder
         }
     }
 
+    // Sky, sun, ambient, fog and grading all live in LightingSetup.
     private static void SetAtmosphere()
     {
-        RenderSettings.fog = true;
-        RenderSettings.fogMode = FogMode.ExponentialSquared;
-        RenderSettings.fogDensity = 0.0055f;
-        RenderSettings.fogColor = new Color(0.6f, 0.6f, 0.57f);
+        LightingSetup.Apply(null);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -2842,6 +3031,109 @@ public static class MapBuilder
 
     // Signed distance to the edge of the play area (negative inside) round a
     // rounded outline that wanders, so the edge reads as country, not a box.
+    // ---------------------------------------------------------------- bounds
+
+    private const float BoundsEdgeDistance = 18f;   // the battlefield ends this far past the edge (EdgeDistance)
+    private const int BoundsCorners = 256;
+
+    // The out-of-bounds line (MapBounds): where the ground round the map
+    // has risen part way up the bank, found along rays from the middle.
+    // No wall; players are warned and, if they stay out, killed.
+    private static MapBounds PlaceMapBounds(Transform root)
+    {
+        var holder = new GameObject("Map Bounds");
+        holder.transform.SetParent(root, false);
+        MapBounds bounds = holder.AddComponent<MapBounds>();
+        Vector2 centre = PlayArea.center;
+        var outline = new Vector2[BoundsCorners];
+
+        for (int i = 0; i < BoundsCorners; i++)
+        {
+            float angle = i * Mathf.PI * 2f / BoundsCorners;
+            Vector2 direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+            float far = 0f;
+
+            while (far < 600f && EdgeDistance(centre + direction * far) < BoundsEdgeDistance)
+            {
+                far += 1f;
+            }
+
+            float near = Mathf.Max(0f, far - 1f);
+
+            for (int step = 0; step < 12; step++)
+            {
+                float mid = (near + far) * 0.5f;
+
+                if (EdgeDistance(centre + direction * mid) < BoundsEdgeDistance)
+                {
+                    near = mid;
+                }
+                else
+                {
+                    far = mid;
+                }
+            }
+
+            outline[i] = centre + direction * far;
+        }
+
+        bounds.outline = outline;
+        return bounds;
+    }
+
+    // Every spawn point and objective must be well inside the line.
+    private static void CheckBounds(MapBounds bounds)
+    {
+        Vector2 min = Vector2.positiveInfinity;
+        Vector2 max = Vector2.negativeInfinity;
+
+        foreach (Vector2 corner in bounds.outline)
+        {
+            min = Vector2.Min(min, corner);
+            max = Vector2.Max(max, corner);
+        }
+
+        var points = new List<(string name, Vector3 position)>();
+
+        foreach (TeamSpawnArea area in Object.FindObjectsByType<TeamSpawnArea>(FindObjectsSortMode.None))
+        {
+            points.Add((area.name, area.transform.position));
+
+            foreach (Transform child in area.transform)
+            {
+                points.Add((area.name + "/" + child.name, child.position));
+            }
+        }
+
+        foreach (ObjectiveCaptureZone zone in Object.FindObjectsByType<ObjectiveCaptureZone>(FindObjectsSortMode.None))
+        {
+            points.Add((zone.name, zone.transform.position));
+
+            foreach (Transform[] spawns in new[] { zone.alliedSpawnPoints, zone.centralSpawnPoints })
+            {
+                foreach (Transform spawn in spawns ?? new Transform[0])
+                {
+                    if (spawn != null) points.Add((zone.name + "/" + spawn.name, spawn.position));
+                }
+            }
+        }
+
+        var outside = new List<string>();
+
+        foreach ((string name, Vector3 position) in points)
+        {
+            if (!bounds.Inside(position))
+            {
+                outside.Add(name + " " + position.ToString("0"));
+            }
+        }
+
+        report.AppendLine("Map bounds: " + bounds.outline.Length + " corners " + BoundsEdgeDistance + " m past the edge, x "
+            + min.x.ToString("0") + " to " + max.x.ToString("0") + ", z " + min.y.ToString("0") + " to " + max.y.ToString("0")
+            + ", " + bounds.secondsAllowed + " s to get back; " + (points.Count - outside.Count) + "/" + points.Count + " spawns and objectives inside"
+            + (outside.Count > 0 ? ". OUTSIDE: " + string.Join("; ", outside) : ""));
+    }
+
     private static float EdgeDistance(Vector2 p)
     {
         const float corner = 45f;
@@ -2876,9 +3168,10 @@ public static class MapBuilder
     {
         int placed = 0;
 
-        for (int cluster = 0; cluster < 52; cluster++)
+        // Few, and out past the line: the country beyond must stay in view.
+        for (int cluster = 0; cluster < 22; cluster++)
         {
-            Vector2 center = EdgePoint(-3f, 30f);
+            Vector2 center = EdgePoint(8f, 40f);
 
             if (RoadDistance(center) < 9f || NearTrench(center, 6f))
             {
@@ -2934,6 +3227,18 @@ public static class MapBuilder
     {
         Team team = side > 0 ? Team.AlliedPowers : Team.CentralPowers;
 
+        foreach ((Vector2 at, float yaw) in TrenchWallSlots(trench, side, onlyAtZ))
+        {
+            if (!skip(at))
+            {
+                wirePlans.Add((FortificationType.TrenchWall, team, at, yaw));
+            }
+        }
+    }
+
+    // Where trench walls go along a trench: (centre, yaw), in order.
+    private static IEnumerable<(Vector2 at, float yaw)> TrenchWallSlots(Trench trench, int side, float onlyAtZ)
+    {
         for (int i = 0; i + 1 < trench.points.Count; i++)
         {
             Vector2 a = trench.points[i];
@@ -2967,12 +3272,7 @@ public static class MapBuilder
             for (int w = 0; w < count; w++)
             {
                 Vector2 centreLine = a + along * (first + w * TrenchWallLength);
-                Vector2 at = centreLine + towardEnemy * (trench.halfFloor + 0.25f);
-
-                if (!skip(at))
-                {
-                    wirePlans.Add((FortificationType.TrenchWall, team, at, Mathf.Repeat(yaw, 360f)));
-                }
+                yield return (centreLine + towardEnemy * (trench.halfFloor + 0.25f), Mathf.Repeat(yaw, 360f));
             }
         }
     }
@@ -2983,6 +3283,7 @@ public static class MapBuilder
     {
         Plan("Bld_Bunker_01", door, side > 0 ? 180f : 0f, BunkerScale, BunkerSillHeight * BunkerScale - 0.03f, 0f, group);
         Reserve(door - new Vector2(0f, 1.35f * BunkerScale * side), 3.2f * BunkerScale, 4f);
+        bunkerSpots.Add(door - new Vector2(0f, 1.35f * BunkerScale * side));
     }
 
     private static void Reserve(Vector2 at, float radius, float falloff)
@@ -3184,15 +3485,15 @@ public static class MapBuilder
 
         bool fog = RenderSettings.fog;
         RenderSettings.fog = false;
-        Shoot(folder, prefix + "-1-overhead", new Vector3(CenterX, 450f, 0f), Quaternion.Euler(90f, 0f, 0f), 150f);
+        Shoot(folder, prefix + "-1-overhead", new Vector3(CenterX, 600f, 0f), Quaternion.Euler(90f, 0f, 0f), 280f);
         RenderSettings.fog = fog;
-        Shoot(folder, prefix + "-2-oblique", new Vector3(CenterX, 90f, 190f), Quaternion.Euler(28f, 180f, 0f), 0f);
-        Shoot(folder, prefix + "-3-allied-front-trench", Eye(25.5f, 72f), Quaternion.Euler(2f, 180f, 0f), 0f);
-        Shoot(folder, prefix + "-4-along-front-trench", Eye(-14f, -72f), Quaternion.Euler(2f, 90f, 0f), 0f);
-        Shoot(folder, prefix + "-5-spawn-trench", Eye(40f, 119f), Quaternion.Euler(2f, 200f, 0f), 0f);
-        Shoot(folder, prefix + "-6-road-and-wire", Eye(45f, 100f) + Vector3.up * 2f, Quaternion.Euler(8f, 180f, 0f), 0f);
+        Shoot(folder, prefix + "-2-oblique", new Vector3(CenterX, 120f, SpawnZ + 70f), Quaternion.Euler(22f, 180f, 0f), 0f);
+        Shoot(folder, prefix + "-3-allied-front-trench", Eye(25.5f, FrontZ), Quaternion.Euler(2f, 180f, 0f), 0f);
+        Shoot(folder, prefix + "-4-along-front-trench", Eye(-14f, -FrontZ), Quaternion.Euler(2f, 90f, 0f), 0f);
+        Shoot(folder, prefix + "-5-spawn-trench", Eye(40f, SpawnZ), Quaternion.Euler(2f, 200f, 0f), 0f);
+        Shoot(folder, prefix + "-6-road-and-wire", Eye(45f, FrontZ + 28f) + Vector3.up * 2f, Quaternion.Euler(8f, 180f, 0f), 0f);
         Shoot(folder, prefix + "-7-small-village", Eye(26f, 3f), Quaternion.Euler(3f, 265f, 0f), 0f);
-        Shoot(folder, prefix + "-8-wire-belt", Eye(20f, 52f), Quaternion.Euler(4f, 20f, 0f), 0f);
+        Shoot(folder, prefix + "-8-wire-belt", Eye(20f, WireZ1 - 7f), Quaternion.Euler(4f, 20f, 0f), 0f);
         Shoot(folder, prefix + "-10-canal-above", new Vector3(42f, 46f, 52f), Quaternion.Euler(42f, 180f, 0f), 0f);
         Shoot(folder, prefix + "-11-main-bridge", Eye(MainBridgeX + 1f, 24f), Quaternion.Euler(3f, 182f, 0f), 0f);
         Shoot(folder, prefix + "-13-canal-bed", new Vector3(27f, CanalBedY + 1.65f, -1f), Quaternion.Euler(2f, 90f, 0f), 0f);
@@ -3202,10 +3503,19 @@ public static class MapBuilder
         Shoot(folder, prefix + "-17-towpath", Eye(30f, 13.5f), Quaternion.Euler(3f, 100f, 0f), 0f);
         Shoot(folder, prefix + "-18-east-flank", new Vector3(88f, 32f, 70f), Quaternion.Euler(30f, 180f, 0f), 0f);
         Shoot(folder, prefix + "-19-battery", Eye(90f, 30f), Quaternion.Euler(4f, 10f, 0f), 0f);
-        Shoot(folder, prefix + "-20-map-edge", Eye(128f, -112f) + Vector3.up * 2f, Quaternion.Euler(4f, 130f, 0f), 0f);
+        Shoot(folder, prefix + "-20-map-edge", Eye(60f, SpawnZ + 12f) + Vector3.up * 2f, Quaternion.Euler(3f, 10f, 0f), 0f);
+        Shoot(folder, prefix + "-26-no-mans-land", Eye(45f, FrontZ - 4f) + Vector3.up * 1f, Quaternion.Euler(3f, 180f, 0f), 0f);
+        Shoot(folder, prefix + "-27-far-front-west", Eye(-40f, FrontZ + 3f) + Vector3.up * 2f, Quaternion.Euler(3f, 265f, 0f), 0f);
+        Shoot(folder, prefix + "-28-old-line", Eye(10f, OldLineZ + 12f) + Vector3.up * 1f, Quaternion.Euler(4f, 160f, 0f), 0f);
+        Shoot(folder, prefix + "-29-east-flank-wire", Eye(128f, FrontZ + 18f) + Vector3.up * 9f, Quaternion.Euler(16f, 195f, 0f), 0f);
+        Shoot(folder, prefix + "-30-west-flank-wire", Eye(-40f, FrontZ + 24f) + Vector3.up * 9f, Quaternion.Euler(16f, 165f, 0f), 0f);
+        Shoot(folder, prefix + "-31-flank-wire-overhead", new Vector3(110f, 60f, 95f), Quaternion.Euler(55f, 200f, 0f), 0f);
+        Shoot(folder, prefix + "-32-front-past-the-line-east", new Vector3(118f, 20f, 112f), Quaternion.Euler(12f, 74f, 0f), 0f);
+        Shoot(folder, prefix + "-33-front-past-the-line-west", new Vector3(-12f, 20f, 112f), Quaternion.Euler(12f, -74f, 0f), 0f);
         Shoot(folder, prefix + "-21-viaduct-length", Eye(72f, 52f) + Vector3.up * 4f, Quaternion.Euler(8f, 196f, 0f), 0f);
-        Shoot(folder, prefix + "-12-bunker-door", Eye(25f, 115f), Quaternion.Euler(8f, 180f, 0f), 0f);
-        Shoot(folder, prefix + "-9-central-base", Eye(45f, -132f) + Vector3.up * 3f, Quaternion.Euler(10f, 0f, 0f), 0f);
+        Shoot(folder, prefix + "-12-bunker-door", Eye(25f, SpawnZ - 4f), Quaternion.Euler(8f, 180f, 0f), 0f);
+        Shoot(folder, prefix + "-9-central-base", Eye(45f, -(SpawnZ + 13f)) + Vector3.up * 3f, Quaternion.Euler(10f, 0f, 0f), 0f);
+        TrenchLifeShots(folder, prefix);
     }
 
     private static Vector3 Eye(float x, float z)

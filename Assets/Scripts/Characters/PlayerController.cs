@@ -331,7 +331,7 @@ public class PlayerController : NetworkBehaviour
             Vector3 ladderMovement = moveDirection * (currentSpeed * 0.4f);
             ladderMovement.y = verticalVelocity.y;
 
-            characterController.Move(ladderMovement * Time.deltaTime);
+            MoveBody(ladderMovement * Time.deltaTime, grounded);
             lastHorizontalSpeed = new Vector3(ladderMovement.x, 0f, ladderMovement.z).magnitude;
             return;
         }
@@ -346,8 +346,50 @@ public class PlayerController : NetworkBehaviour
         Vector3 finalMovement = moveDirection * currentSpeed;
         finalMovement.y = verticalVelocity.y;
 
-        characterController.Move(finalMovement * Time.deltaTime);
+        MoveBody(finalMovement * Time.deltaTime, grounded);
         lastHorizontalSpeed = new Vector3(finalMovement.x, 0f, finalMovement.z).magnitude;
+    }
+
+    // Moves him, but not past his own trench while both sides prepare (Front
+    // Line). He slides along the line as along a wall.
+    private void MoveBody(Vector3 motion, bool grounded)
+    {
+        TeamTicketManager rounds = TeamTicketManager.Instance;
+
+        if (rounds == null || !rounds.TryGetHeldLine(OwnTeam, transform.position, out float past, out Vector3 forward))
+        {
+            characterController.Move(motion);
+            return;
+        }
+
+        float ahead = Vector3.Dot(motion, forward);
+        motion -= forward * Mathf.Clamp(past + ahead, 0f, Mathf.Max(0f, ahead));
+        characterController.Move(motion);
+
+        // Sliding along a slope or a wall can still carry him over.
+        rounds.TryGetHeldLine(OwnTeam, transform.position, out past, out forward);
+
+        if (past > 0.02f)
+        {
+            Vector3 back = -forward * Mathf.Min(past, sprintSpeed * 2f * Time.deltaTime);
+            back.y = grounded ? -0.02f : 0f; // stays grounded
+            characterController.Move(back);
+        }
+    }
+
+    private PlayerTeam ownTeam;
+
+    private Team OwnTeam
+    {
+        get
+        {
+            if (ownTeam == null)
+            {
+                ownTeam = GetComponent<PlayerTeam>();
+            }
+
+            return ownTeam != null ? ownTeam.team : Team.Neutral;
+        }
     }
 
     // Hold Ctrl to crouch: shorter capsule, lower camera, slower movement,
@@ -540,16 +582,18 @@ public class PlayerController : NetworkBehaviour
     // Movement is client-authoritative, so the server cannot stop a modified
     // client from moving its own transform. What it can do is notice movement
     // no legitimate client could produce and pull that player back to the last
-    // plausible position. Three rules:
+    // plausible position. The rules:
     // - horizontal distance is paid from a speed budget that refills at the
     //   fastest legitimate speed (and does not refill while downed or dead);
     // - rising far above the last ground contact without a ladder is flying;
+    // - nobody goes past his own trench while both sides prepare (Front Line);
     // - a long jump that lands on the player's own team spawn is a legitimate
     //   respawn teleport and re-bases the check.
 
     private const float ServerCorrectionGraceSeconds = 0.75f;
     private const float ServerBudgetSlackMeters = 1.5f;
     private const float ServerFastestBoost = 1.1f;
+    private const float ServerHeldLineSlack = 1.5f;
     private const float ServerSpawnTeleportRadius = 4f;
 
     private static readonly RaycastHit[] serverGroundHits = new RaycastHit[8];
@@ -615,7 +659,10 @@ public class PlayerController : NetworkBehaviour
         bool tooFast = horizontal > serverMoveBudget;
         bool flying = position.y - serverGroundedY > jumpHeight + serverAscentSlack;
 
-        if (tooFast || flying)
+        bool pastLine = alive && TeamTicketManager.Instance != null
+            && TeamTicketManager.Instance.TryGetHeldLine(OwnTeam, position, out float past, out _) && past > ServerHeldLineSlack;
+
+        if (tooFast || flying || pastLine)
         {
             if (ServerIsOnOwnTeamSpawn(position))
             {
@@ -624,10 +671,25 @@ public class PlayerController : NetworkBehaviour
             }
 
             Debug.Log("[Movement Server] Corrected " + ServerPlayerLabel() + ": "
-                + (tooFast ? "moved " + horizontal.ToString("0.0") + "m with " + serverMoveBudget.ToString("0.0") + "m budget" : "rose without support"));
+                + (tooFast ? "moved " + horizontal.ToString("0.0") + "m with " + serverMoveBudget.ToString("0.0") + "m budget"
+                    : flying ? "rose without support" : "went past the trench too early"));
 
             serverCorrectionGraceUntil = Time.time + ServerCorrectionGraceSeconds;
             serverMoveBudget = ServerMaxBudget;
+
+            // Where he was may be past the line itself; sent back there he
+            // could never put it right, and would be kicked for it.
+            if (pastLine && TeamTicketManager.Instance.TryGetHeldLine(OwnTeam, serverLastValidPosition, out float lastPast, out _)
+                && lastPast > ServerHeldLineSlack)
+            {
+                Transform spawn = TeamSpawnArea.GetSpawnPoint(OwnTeam);
+
+                if (spawn != null)
+                {
+                    serverLastValidPosition = ClassSpawnManager.TryFindGround(spawn.position, out Vector3 ground) ? ground : spawn.position;
+                }
+            }
+
             serverGroundedY = serverLastValidPosition.y;
 
             // The NetworkTransform is client-authoritative, so the correction

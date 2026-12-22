@@ -114,6 +114,76 @@ public static partial class SoldierAnimationSetup
         Debug.Log(SetUp(System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-refit") >= 0));
     }
 
+    // Only the animator controller (new states or layers), leaving every
+    // fitted grip, item and arms prefab alone.
+    public static void RebuildControllerFromCommandLine()
+    {
+        var log = new StringBuilder("[SoldierAnimations] Controller only\n");
+        GameObject player = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefab);
+        BuildController(player.GetComponent<PlayerController>(), log);
+
+        EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+        AnimatorController controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerPath);
+        PlayerNetworkSetup setup = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefab).GetComponent<PlayerNetworkSetup>();
+        Soldier soldier = Soldier.Spawn(AlliedSoldier, controller, setup.soldierAvatar, log);
+
+        if (soldier != null)
+        {
+            MirrorThrowToRightHand(controller, soldier, log);
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssets();
+            FallPreviews(AssetDatabase.LoadAssetAtPath<WeaponVisuals>(VisualsPath), soldier);
+            Object.DestroyImmediate(soldier.root);
+        }
+
+        Debug.Log(log.ToString());
+    }
+
+    // Builds/soldier-shots/falls.png: each fall and each hit, part by part.
+    private static void FallPreviews(WeaponVisuals visuals, Soldier soldier)
+    {
+        soldier.driver.SetPrimary(visuals.GetWorld(WeaponId.BoltAction, Team.AlliedPowers));
+        GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.localScale = new Vector3(12f, 0.02f, 12f);
+        floor.transform.position = Vector3.down * 0.01f;
+
+        // Many renders in one frame: skin the body again for each.
+        foreach (SkinnedMeshRenderer skin in soldier.root.GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            skin.forceMatrixRecalculationPerRender = true;
+        }
+
+        int hitLayer = soldier.animator.GetLayerIndex("Hit");
+        var shots = new List<(System.Action pose, System.Func<(Vector3 position, Vector3 target)> view)>();
+
+        for (int i = 1; i <= DownedPoseRules.Falls; i++)
+        {
+            string state = "Fall" + i;
+            float side = DownedPoseRules.FallHeadYaw(i - 1) == 0f ? 0.4f : -0.6f;
+
+            foreach (float t in new[] { 0f, 0.2f, 0.4f, 0.6f, 1f })
+            {
+                shots.Add((() => soldier.PoseFall(state, t),
+                    () => (new Vector3(4.4f, 2.4f, side + 0.6f), new Vector3(0f, 0.6f, side))));
+            }
+        }
+
+        foreach ((string state, float t) in new[] { ("Hit1", 0f), ("Hit1", 0.4f), ("Hit2", 0.2f), ("Hit2", 0.4f), ("Hit2", 0.7f) })
+        {
+            shots.Add((() =>
+            {
+                soldier.Pose(Vector2.zero, true, 0f, 0f, null, 0f, HeldStance.Rifle);
+                soldier.animator.Play(state, hitLayer, t);
+                soldier.animator.Update(0f);
+                soldier.driver.PostAnimate();
+            }, () => (new Vector3(3f, 1.7f, 0.8f), new Vector3(0f, 1f, 0f))));
+        }
+
+        Directory.CreateDirectory("Builds/soldier-shots");
+        Sheet("Builds/soldier-shots", "falls", 5, shots.ToArray());
+        Object.DestroyImmediate(floor);
+    }
+
     private static string SetUp(bool refit)
     {
         var log = new StringBuilder("[SoldierAnimations]\n");
@@ -254,12 +324,15 @@ public static partial class SoldierAnimationSetup
         AssetDatabase.AddObjectToAsset(leftFingers, controller);
         AssetDatabase.AddObjectToAsset(rightFingers, controller);
         AssetDatabase.AddObjectToAsset(upper, controller);
+        AvatarMask trunk = Mask("Trunk", AvatarMaskBodyPart.Body, AvatarMaskBodyPart.Head);
+        AssetDatabase.AddObjectToAsset(trunk, controller);
 
         controller.AddLayer("Base Layer");
         controller.AddLayer("Hold");
         controller.AddLayer("Upper");
         controller.AddLayer("LeftGrip");
         controller.AddLayer("RightGrip");
+        controller.AddLayer("Hit");
         AnimatorControllerLayer[] layers = controller.layers;
         layers[0].iKPass = true;
         layers[1].defaultWeight = 1f;
@@ -270,6 +343,8 @@ public static partial class SoldierAnimationSetup
         layers[3].avatarMask = leftFingers;
         layers[4].defaultWeight = 0f;
         layers[4].avatarMask = rightFingers;
+        layers[5].defaultWeight = 1f;
+        layers[5].avatarMask = trunk;
         controller.layers = layers;
 
         // Locomotion: idle in the middle, walk cycles at crouch speed, run
@@ -326,6 +401,26 @@ public static partial class SoldierAnimationSetup
         AnimatorState locomotion = baseMachine.AddState("Locomotion");
         locomotion.motion = tree;
         baseMachine.defaultState = locomotion;
+
+        // Downed or killed: started from code (SoldierAnimationDriver.
+        // PlayFall), held on the last frame until StandUp. Room and heading
+        // of each are in DownedPoseRules.
+        for (int i = 1; i <= DownedPoseRules.Falls; i++)
+        {
+            baseMachine.AddState("Fall" + i).motion = Clip("Male/Combat/HumanM@Death0" + i);
+        }
+
+        // Hit but standing: back and head only, so the hands stay on the gun.
+        AnimatorStateMachine hitMachine = controller.layers[5].stateMachine;
+        AnimatorState noHit = hitMachine.AddState("Empty");
+        hitMachine.defaultState = noHit;
+
+        for (int i = 1; i <= 2; i++)
+        {
+            AnimatorState hit = hitMachine.AddState("Hit" + i);
+            hit.motion = Clip("Male/Combat/HumanM@Damage0" + i);
+            Transition(hit, noHit, 0.15f, 0.8f);
+        }
 
         // Arms carrying a rifle; the driver fades this out for anything else.
         AnimatorStateMachine holdMachine = controller.layers[1].stateMachine;
@@ -518,6 +613,7 @@ public static partial class SoldierAnimationSetup
             };
             soldier.driver.animator = animator;
             soldier.driver.movementRoot = root.transform;
+            soldier.driver.groundFeet = false;   // previews and measurements stay in the rig's own frame
             soldier.driver.CacheRig();
 
             log.AppendFormat("  Rig: animator on '{0}', human {1}, upper layer {2}\n",
@@ -569,6 +665,20 @@ public static partial class SoldierAnimationSetup
 
             driver.ApplyToAnimator(0f);
             driver.PostAnimate();
+        }
+
+        // Part way through a fall, as SoldierAnimationDriver plays it.
+        public void PoseFall(string state, float t)
+        {
+            Pose(Vector2.zero, false, 0f, 0f, null, 0f, HeldStance.Rifle);
+
+            for (int layer = 1; layer < animator.layerCount; layer++)
+            {
+                animator.SetLayerWeight(layer, animator.GetLayerName(layer) == "RightGrip" ? 1f : 0f);
+            }
+
+            animator.Play(state, 0, t);
+            animator.Update(0f);
         }
 
         public void ClearProps()
@@ -1083,12 +1193,17 @@ public static partial class SoldierAnimationSetup
 
         wanted.Add(("Shovel", visuals.shovel, HeldStance.Tool, 0.75f));
         wanted.Add(("Axe", Prefab("Weapons/Wep_Melee_Axe_01.prefab"), HeldStance.Tool, 0.7f));
+        wanted.Add(("Pickaxe", Prefab("Weapons/Wep_Melee_Pickaxe_01.prefab"), HeldStance.Tool, 0.8f));
         wanted.Add(("FlareGun", Prefab("Weapons/Wep_Pistol_Mauser_C96_01.prefab"), HeldStance.Pistol, 0.29f));
         // The deployed boxes, carried smaller; bandages are only ever carried.
         wanted.Add(("AmmoCrate", forts != null && forts.ammoCrate != null ? forts.ammoCrate : Household("AmmoCase"), HeldStance.Kit, 0.4f));
         wanted.Add(("MedicalKit", forts != null && forts.medCrate != null ? forts.medCrate : Household("Medkit"), HeldStance.Kit, 0.4f));
         wanted.Add(("Toolbox", forts != null && forts.toolbox != null ? forts.toolbox : Household("ToolboxRed"), HeldStance.Kit, 0.42f));
         wanted.Add(("Bandages", Household("Bandages"), HeldStance.Grenade, 0.1f));
+        // The medic's own dressing, with the red cross; each side's binoculars.
+        wanted.Add((MedicDressing, Prefab("Props/Prop_Bandage_01.prefab"), HeldStance.Grenade, 0.17f));
+        wanted.Add(("Binoculars.Allied", Prefab("Props/" + AlliedBinoculars + ".prefab"), HeldStance.Grenade, 0.2f));
+        wanted.Add(("Binoculars.Central", Prefab("Props/" + CentralBinoculars + ".prefab"), HeldStance.Grenade, 0.2f));
 
         soldier.ClearProps();
         Transform rightBone = soldier.Bone(HumanBodyBones.RightHand);
@@ -1100,6 +1215,10 @@ public static partial class SoldierAnimationSetup
         Hand hand = soldier.HandAt(true);
         Vector3 handPosition = hand.bone.position;
         Quaternion handRotation = hand.bone.rotation;
+        Hand otherHand = soldier.HandAt(false);
+        Quaternion otherTurn = Quaternion.Inverse(Quaternion.LookRotation(otherHand.thumbSide, otherHand.fingers));
+        Vector3 otherPalm = otherTurn * (otherHand.palm - otherHand.bone.position);
+        Quaternion otherRotation = otherTurn * otherHand.bone.rotation;
 
         soldier.Pose(Vector2.zero, true, 0f, 0f, null, 0f, HeldStance.Pistol);
         Hand aimHand = soldier.HandAt(true);
@@ -1168,7 +1287,20 @@ public static partial class SoldierAnimationSetup
             Vector3 max = points.Aggregate(Vector3.Max);
             Vector3 size = max - min;
 
-            if (want.stance == HeldStance.Kit)
+            if (want.id.StartsWith("Binoculars."))
+            {
+                scale = want.length / size.z;
+                how = FitBinoculars(existing, min, max, scale, hand, otherPalm, otherRotation, out position, out rotation);
+            }
+            else if (want.id == MedicDressing)
+            {
+                // Flat on the palm, the cross outwards.
+                scale = want.length / size.z;
+                rotation = Quaternion.LookRotation(hand.thumbSide, hand.normal);
+                position = hand.palm + hand.normal * 0.012f - rotation * (new Vector3((min.x + max.x) * 0.5f, min.y, (min.z + max.z) * 0.5f) * scale);
+                how = "flat on the palm";
+            }
+            else if (want.stance == HeldStance.Kit)
             {
                 // Hanging from the hand by a handle along its top, long side
                 // along the knuckles.
@@ -1477,12 +1609,26 @@ public static partial class SoldierAnimationSetup
         itemShots.Add(("Gewehr slung, side", () => { Carry(visuals, soldier, central); soldier.Pose(Vector2.zero, false, 0f, 0f, null, 0f, HeldStance.Tool, 3); },
             () => (new Vector3(-2.6f, 1.4f, -0.6f), new Vector3(0f, 1.1f, 0f))));
 
-        foreach (string id in new[] { "Axe", "MedicalKit", "Toolbox", "Bandages" })
+        foreach (string id in new[] { "Axe", "Pickaxe", "MedicalKit", "Toolbox", "Bandages", MedicDressing })
         {
             WeaponVisuals.WorldItem item = Item(id);
             HeldStance stance = item != null ? item.stance : HeldStance.Kit;
             Loadout loadout = Kit(rifle, null, item);
             itemShots.Add((id.ToLowerInvariant(), () => { Carry(visuals, soldier, loadout); soldier.Pose(Vector2.zero, false, 0f, 0f, null, 0f, stance, 4); }, Front));
+        }
+
+        // Binoculars down, then at the eyes: from the front, the side, and
+        // looking up and crouched.
+        foreach (string id in new[] { "Binoculars.Allied", "Binoculars.Central" })
+        {
+            Loadout loadout = Kit(rifle, null, Item(id));
+            System.Action Look(bool up, float crouch, float pitch) => () => { Carry(visuals, soldier, loadout); soldier.Pose(Vector2.zero, up, crouch, pitch, null, 0f, HeldStance.Grenade, 4); };
+            (Vector3, Vector3) Face() => Near(soldier.Bone(HumanBodyBones.Head).position, root.forward * 1.1f + root.right * 0.7f + Vector3.up * 0.1f);
+            (Vector3, Vector3) Cheek() => Near(soldier.Bone(HumanBodyBones.Head).position, root.right * 1.3f + root.forward * 0.15f);
+            itemShots.Add((id + " down", Look(false, 0f, 0f), Front));
+            itemShots.Add((id + " up", Look(true, 0f, 0f), Face));
+            itemShots.Add((id + " up, side", Look(true, 0f, 0f), Cheek));
+            itemShots.Add((id + " crouched, looking up", Look(true, 1f, -20f), Front));
         }
 
         Sheet(folder, "soldier-items", 4, itemShots.Select(s => (s.pose, s.view)).ToArray());

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 // Deterministic grenade ballistics shared by the server (authoritative
@@ -93,6 +94,8 @@ public static class FlareArc
 
 // Client-side flare: a burning light drifting down the same arc the server
 // is spotting from, so what players see is where enemies are being revealed.
+// His own side's burns at half strength; the enemy's, the one to get out from
+// under, in full and redder.
 public class FlareVisual : MonoBehaviour
 {
     private Vector3 velocity;
@@ -101,7 +104,7 @@ public class FlareVisual : MonoBehaviour
     private Light flareLight;
     private float baseIntensity;
 
-    public static void Spawn(Vector3 origin, Vector3 velocity, float burnSeconds)
+    public static void Spawn(Vector3 origin, Vector3 velocity, float burnSeconds, bool enemy)
     {
         GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         visual.name = "FlareVisual";
@@ -111,13 +114,13 @@ public class FlareVisual : MonoBehaviour
 
         visual.GetComponent<Renderer>().material = new Material(Shader.Find("Sprites/Default"))
         {
-            color = new Color(1f, 0.55f, 0.2f, 0.95f)
+            color = enemy ? new Color(1f, 0.24f, 0.05f, 1f) : new Color(1f, 0.55f, 0.2f, 0.5f)
         };
 
         Light light = visual.AddComponent<Light>();
         light.type = LightType.Point;
-        light.color = new Color(1f, 0.5f, 0.2f);
-        light.intensity = 6f;
+        light.color = enemy ? new Color(1f, 0.24f, 0.07f) : new Color(1f, 0.5f, 0.2f);
+        light.intensity = enemy ? 6f : 3f;
         light.range = 45f;
 
         FlareVisual flare = visual.AddComponent<FlareVisual>();
@@ -165,6 +168,7 @@ public class GrenadeVisual : MonoBehaviour
     private float lifeRemaining = GrenadeArc.FuseSeconds;
     private bool resting;
     private bool isBox;
+    private FlightTrack track; // for the film of the last kill
 
     // fuseSeconds below zero means "a full fuse" — cooked grenades pass the
     // shortened time the server worked out.
@@ -232,6 +236,7 @@ public class GrenadeVisual : MonoBehaviour
         GrenadeVisual grenade = visual.AddComponent<GrenadeVisual>();
         grenade.velocity = velocity;
         grenade.isBox = box;
+        grenade.track = box ? null : SoldierTracks.StartGrenade(grenadeType, origin);
 
         if (box)
         {
@@ -249,6 +254,7 @@ public class GrenadeVisual : MonoBehaviour
 
         if (lifeRemaining <= 0f)
         {
+            track?.Burst();
             Destroy(gameObject);
             return;
         }
@@ -258,6 +264,7 @@ public class GrenadeVisual : MonoBehaviour
             Vector3 position = transform.position;
             resting = GrenadeArc.Step(ref position, ref velocity, Time.deltaTime, !isBox);
             transform.position = position;
+            track?.Add(position);
 
             // A landed supply box hands off to the real crate structure that
             // the server spawns at the same spot.
@@ -350,6 +357,97 @@ public class FireCreepFx : MonoBehaviour
     }
 }
 
+// Flames on a man the incendiary's fire has caught: players and the men at the
+// bunker windows. Visual only. Lit again = burns longer, not twice.
+public class BodyFireFx : MonoBehaviour
+{
+    private static readonly Dictionary<Transform, BodyFireFx> burning = new Dictionary<Transform, BodyFireFx>();
+    private static Material[] flameMaterials;
+
+    private readonly List<Transform> flames = new List<Transform>();
+    private readonly List<float> sizes = new List<float>();
+    private Transform body;
+    private float height;
+    private float until;
+    private System.Func<bool> alight;
+
+    // feetOffset: from the body's position up to the soles. stillAlight false
+    // puts it out early (he is down).
+    public static void Attach(Transform body, float feetOffset, float seconds, System.Func<bool> stillAlight)
+    {
+        if (body == null || seconds <= 0f || Application.isBatchMode)
+        {
+            return;
+        }
+
+        if (burning.TryGetValue(body, out BodyFireFx old) && old != null)
+        {
+            old.until = Mathf.Max(old.until, Time.time + seconds);
+            return;
+        }
+
+        BodyFireFx fx = new GameObject("BodyFireFx").AddComponent<BodyFireFx>();
+        fx.body = body;
+        fx.height = feetOffset;
+        fx.until = Time.time + seconds;
+        fx.alight = stillAlight;
+        burning[body] = fx;
+
+        if (flameMaterials == null || flameMaterials[0] == null)
+        {
+            Shader shader = Shader.Find("Sprites/Default");
+            flameMaterials = new Material[3];
+
+            for (int i = 0; i < flameMaterials.Length; i++)
+            {
+                flameMaterials[i] = new Material(shader) { color = new Color(1f, 0.35f + 0.15f * i, 0.05f, 0.75f) };
+            }
+        }
+
+        for (int i = 0; i < 7; i++)
+        {
+            GameObject flame = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Destroy(flame.GetComponent<Collider>());
+            flame.transform.SetParent(fx.transform, false);
+            float turn = i * 2.4f;
+            flame.transform.localPosition = new Vector3(Mathf.Cos(turn) * 0.2f, 0.3f + 0.17f * i, Mathf.Sin(turn) * 0.2f);
+            Renderer flameRenderer = flame.GetComponent<Renderer>();
+            flameRenderer.sharedMaterial = flameMaterials[i % flameMaterials.Length];
+            flameRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            fx.flames.Add(flame.transform);
+            fx.sizes.Add(0.24f - 0.018f * i);
+        }
+
+        fx.LateUpdate();
+    }
+
+    private void LateUpdate()
+    {
+        if (body == null || !body.gameObject.activeInHierarchy || Time.time >= until || (alight != null && !alight()))
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        transform.position = body.position + Vector3.up * height;
+        float fade = Mathf.Clamp01((until - Time.time) / 0.8f);
+
+        for (int i = 0; i < flames.Count; i++)
+        {
+            float pulse = 0.75f + 0.4f * Mathf.Sin(Time.time * (9f + i) + i * 1.7f);
+            flames[i].localScale = new Vector3(1f, 1.5f, 1f) * (sizes[i] * pulse * fade);
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (!ReferenceEquals(body, null) && burning.TryGetValue(body, out BodyFireFx mine) && ReferenceEquals(mine, this))
+        {
+            burning.Remove(body);
+        }
+    }
+}
+
 // Explosion / smoke visual: an expanding transparent sphere plus a short
 // synthesized boom. Self-contained so it outlives the player that threw it.
 public class ExplosionFx : MonoBehaviour
@@ -362,7 +460,10 @@ public class ExplosionFx : MonoBehaviour
 
         if (fxPrefab != null)
         {
-            GameObject particles = Object.Instantiate(fxPrefab, position, Quaternion.identity);
+            // The smoke cloud is the same for everyone, cover for one being
+            // cover for all: only turned about, by where it lies.
+            Quaternion turn = smoke ? Quaternion.Euler(0f, Mathf.Repeat(position.x * 37f + position.z * 91f, 360f), 0f) : Quaternion.identity;
+            GameObject particles = Object.Instantiate(fxPrefab, position, turn);
             Object.Destroy(particles, smoke ? 16f : 6f);
 
             if (!smoke)
@@ -401,10 +502,10 @@ public class ExplosionFx : MonoBehaviour
 
         if (smoke)
         {
-            // Puff up fast, linger, fade out.
-            const float duration = 12f;
-            float grow = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(age / 1.2f));
-            transform.localScale = Vector3.one * Mathf.Lerp(1f, 9f, grow);
+            // Puff up fast, linger, fade out. SmokeRules, because the server
+            // goes by the same cloud.
+            const float duration = SmokeRules.Seconds;
+            transform.localScale = Vector3.one * (2f * SmokeRules.RadiusAt(age));
 
             float alpha = age < duration - 2f ? 0.82f : Mathf.Lerp(0.82f, 0f, (age - (duration - 2f)) / 2f);
             fxRenderer.material.color = new Color(0.75f, 0.75f, 0.72f, alpha);
@@ -452,6 +553,6 @@ public class ExplosionFx : MonoBehaviour
         }
 
         clip.SetData(samples, 0);
-        AudioSource.PlayClipAtPoint(clip, position, 0.8f);
+        AudioSource.PlayClipAtPoint(clip, position, 0.8f * GameSettings.Volume(SoundCategory.Weapons));
     }
 }

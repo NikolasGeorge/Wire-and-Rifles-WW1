@@ -82,25 +82,40 @@ public class PlayerNetworkSetup : NetworkBehaviour
     [HideInInspector] public GrenadeType pendingGrenade = GrenadeType.Frag;
     [HideInInspector] public EquipmentType pendingEquipment1 = EquipmentType.AmmoPouch;
     [HideInInspector] public EquipmentType pendingEquipment2 = EquipmentType.Bandages;
+    [HideInInspector] public DigTool pendingDigTool = DigTool.Shovel;
 
     // Replicated loadout (grenade/equipment systems read these when built).
     private readonly SyncVar<GrenadeType> syncGrenade = new SyncVar<GrenadeType>();
     private readonly SyncVar<EquipmentType> syncEquipment1 = new SyncVar<EquipmentType>();
     private readonly SyncVar<EquipmentType> syncEquipment2 = new SyncVar<EquipmentType>();
+    private readonly SyncVar<DigTool> syncDigTool = new SyncVar<DigTool>();
 
     public WeaponId AssignedWeapon => syncWeapon.Value;
     public GrenadeType AssignedGrenade => syncGrenade.Value;
     public EquipmentType AssignedEquipment1 => syncEquipment1.Value;
     public EquipmentType AssignedEquipment2 => syncEquipment2.Value;
+    public DigTool AssignedDigTool => syncDigTool.Value;
 
+    // Grenades left, by slot: 2, and 4 and 5 for an Assault who took grenades
+    // for equipment (LoadoutData.CarriedIn has what goes where).
     private readonly SyncVar<int> syncGrenadesLeft = new SyncVar<int>();
-    public int GrenadesLeft => syncGrenadesLeft.Value;
+    private readonly SyncVar<int> syncGrenadesLeft4 = new SyncVar<int>();
+    private readonly SyncVar<int> syncGrenadesLeft5 = new SyncVar<int>();
+    private static readonly int[] GrenadeSlots = { 2, 4, 5 };
+
+    private LoadoutSelection Kit => new LoadoutSelection { grenade = AssignedGrenade, equipment1 = AssignedEquipment1, equipment2 = AssignedEquipment2 };
+    private SyncVar<int> GrenadeCount(int slot) => slot == 4 ? syncGrenadesLeft4 : slot == 5 ? syncGrenadesLeft5 : syncGrenadesLeft;
+
+    public int CarriedIn(int slot) => LoadoutData.CarriedIn(slot, Kit);
+    public GrenadeType? GrenadeIn(int slot) => LoadoutData.GrenadeIn(slot, Kit);
+    public int GrenadesIn(int slot) => GrenadeIn(slot) != null ? GrenadeCount(slot).Value : 0;
 
     // What other players see this soldier doing: crouch, aim, sprint and
     // look pitch (SoldierPoseRules). The owner sends it when it changes; the
     // owner never shows its own soldier, so it is not sent back.
     private readonly SyncVar<ushort> syncPose = new SyncVar<ushort>(new SyncTypeSettings(ReadPermission.ExcludeOwner));
-    public ushort PoseBits => syncPose.Value;
+    // His own is not sent back to him; his soldier needs it for a photograph.
+    public ushort PoseBits => (ushort)((IsOwner ? sentPose : syncPose.Value) | (NewspaperPreviewTemp.Aim ? 2 : 0)); //TEMP
 
     [Header("Pose Sync")]
     [Tooltip("Soonest a crouch/aim/sprint change is sent again (s).")]
@@ -118,9 +133,13 @@ public class PlayerNetworkSetup : NetworkBehaviour
     // Ammo crates restock grenades one at a time up to the per-life cap.
     public void ServerRestockGrenade()
     {
-        if (syncGrenadesLeft.Value < grenadesPerLife)
+        foreach (int slot in GrenadeSlots)
         {
-            syncGrenadesLeft.Value++;
+            if (GrenadesIn(slot) < LoadoutData.MaxGrenades(slot, Kit, grenadesPerLife))
+            {
+                GrenadeCount(slot).Value++;
+                return;
+            }
         }
     }
 
@@ -137,11 +156,11 @@ public class PlayerNetworkSetup : NetworkBehaviour
     public float shovelPlayerDamage = 70f;
     public float axePlayerDamage = 80f;
     public float shovelStructureDamage = 75f;
-    public float shovelSwingCooldown = 0.75f;
-    public float axeSwingCooldown = 0.9f;
+    public float shovelSwingCooldown = 1f;
+    public float axeSwingCooldown = 1f;
 
     [Tooltip("The axe's anti-structure bonus over the shovel. Derived rather than a separate field so the two can never drift apart; per-structure resistances apply on top.")]
-    public float axeStructureBonus = 4f;
+    public float axeStructureBonus = 16f;
 
     public float AxeStructureDamage => shovelStructureDamage * axeStructureBonus;
 
@@ -154,17 +173,17 @@ public class PlayerNetworkSetup : NetworkBehaviour
     // swing reach plus the distance a target moves during latency.
     private const float ServerMeleeTargetTolerance = 1.5f;
 
-    // Called by PlayerItemSlots after its own local raycast resolves what
-    // the swing hit (player / structure / neither).
+    // The swing under way: which tool, and when it lands. A blow is only taken
+    // for one of these, once, and never before its wind-up is over.
+    private DamageType? serverSwing;
+    private float serverSwingLandsAt;
+    private const float ServerSwingLateSeconds = 1f;
+
+    // Called by PlayerItemSlots at the click: everyone sees the wind-up.
     [ServerRpc]
-    public void RequestMeleeAttack(Vector3 origin, Vector3 hitPoint, NetworkObject targetObject, int structureId, DamageType damageType)
+    public void RequestSwing(DamageType damageType)
     {
         if (damageType != DamageType.Shovel && damageType != DamageType.Axe)
-        {
-            return;
-        }
-
-        if (!ServerValidation.IsFinite(origin) || !ServerValidation.IsFinite(hitPoint))
         {
             return;
         }
@@ -184,14 +203,74 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
-        float cooldown = isAxe ? axeSwingCooldown : shovelSwingCooldown;
-        float range = isAxe ? axeMeleeRange : shovelMeleeRange;
         float jitterSlack = (float)TimeManager.TickDelta + ServerMeleeJitterAllowance;
 
         if (Time.time < serverNextMeleeDueTime - jitterSlack)
         {
             return;
         }
+
+        serverNextMeleeDueTime = Mathf.Max(serverNextMeleeDueTime, Time.time - jitterSlack)
+            + (isAxe ? axeSwingCooldown : shovelSwingCooldown);
+        serverSwing = damageType;
+        serverSwingLandsAt = Time.time + HeldActionRules.SwingHitSeconds;
+        ObserversPlaySwing();
+
+        if (ownHealth != null)
+        {
+            ownHealth.ServerCancelSpawnProtection();
+        }
+    }
+
+    // Called by PlayerItemSlots as the tool comes down, after its own local
+    // raycast resolves what it hit (a player, a structure or a garrison post).
+    [ServerRpc]
+    public void RequestMeleeAttack(Vector3 origin, Vector3 hitPoint, NetworkObject targetObject, int structureId, DamageType damageType)
+    {
+        if (serverSwing != damageType || !ServerValidation.IsFinite(origin) || !ServerValidation.IsFinite(hitPoint))
+        {
+            return;
+        }
+
+        serverSwing = null;
+        float early = serverSwingLandsAt - Time.time;
+
+        if (early < -ServerSwingLateSeconds)
+        {
+            return;
+        }
+
+        // The two messages can arrive closer together than they were sent; the
+        // blow still waits for the end of the wind-up the others see.
+        if (early > 0.02f)
+        {
+            StartCoroutine(ServerLandSwingAfter(early, origin, hitPoint, targetObject, structureId, damageType));
+        }
+        else
+        {
+            ServerLandSwing(origin, hitPoint, targetObject, structureId, damageType);
+        }
+    }
+
+    private System.Collections.IEnumerator ServerLandSwingAfter(float seconds, Vector3 origin, Vector3 hitPoint,
+        NetworkObject targetObject, int structureId, DamageType damageType)
+    {
+        yield return new WaitForSeconds(seconds);
+        ServerLandSwing(origin, hitPoint, targetObject, structureId, damageType);
+    }
+
+    private void ServerLandSwing(Vector3 origin, Vector3 hitPoint, NetworkObject targetObject, int structureId, DamageType damageType)
+    {
+        // Dropped during the wind-up: it never lands.
+        PlayerNetworkHealth ownHealth = GetComponent<PlayerNetworkHealth>();
+
+        if (ownHealth != null && ownHealth.State != PlayerLifeState.Alive)
+        {
+            return;
+        }
+
+        bool isAxe = damageType == DamageType.Axe;
+        float range = isAxe ? axeMeleeRange : shovelMeleeRange;
 
         // Sanity checks against a spoofed origin/hit point, matching the
         // rifle's shot-origin/range tolerance conventions.
@@ -201,14 +280,6 @@ public class PlayerNetworkSetup : NetworkBehaviour
             || Vector3.Distance(origin, hitPoint) > range + 1f)
         {
             return;
-        }
-
-        serverNextMeleeDueTime = Mathf.Max(serverNextMeleeDueTime, Time.time - jitterSlack) + cooldown;
-        ObserversPlaySwing();
-
-        if (ownHealth != null)
-        {
-            ownHealth.ServerCancelSpawnProtection();
         }
 
         float structureDamage = isAxe ? AxeStructureDamage : shovelStructureDamage;
@@ -221,6 +292,22 @@ public class PlayerNetworkSetup : NetworkBehaviour
                 && FortificationManager.Instance.ServerIsPointNearStructure(structureId, hitPoint, 1f))
             {
                 FortificationManager.Instance.ServerDamageStructureDirect(structureId, structureDamage, damageType, AssignedTeam, this);
+            }
+
+            return;
+        }
+
+        // A garrison soldier (PlayerItemSlots sends his post as -2 - post).
+        if (structureId <= -2)
+        {
+            int post = -2 - structureId;
+            GarrisonManager garrison = GarrisonManager.Instance;
+
+            if (garrison != null && garrison.ServerIsHitNearPost(post, hitPoint, 1.2f)
+                && ServerValidation.HasLineOfSight(origin, hitPoint)
+                && garrison.ServerDamagePost(post, playerDamage, AssignedTeam, out bool garrisonKilled))
+            {
+                ServerReportHit(playerDamage, garrisonKilled, false);
             }
 
             return;
@@ -271,7 +358,8 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
-        bool killed = targetHealth.ServerTakeDamage(playerDamage, transform.position, this, isAxe ? "Axe" : "Shovel");
+        string method = isAxe ? "Axe" : LoadoutData.GetDigToolName(AssignedDigTool);
+        bool killed = targetHealth.ServerTakeDamage(playerDamage, transform.position, this, method);
         ServerReportHit(playerDamage, killed, false);
     }
 
@@ -291,7 +379,14 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
     public void ServerNotifySuppression(int attackerClientId, float potentialDamage)
     {
-        if (!IsServerInitialized || Owner == null || potentialDamage <= 0f)
+        if (!IsServerInitialized || potentialDamage <= 0f)
+        {
+            return;
+        }
+
+        ServerPauseRegenFor(potentialDamage);
+
+        if (Owner == null)
         {
             return;
         }
@@ -348,9 +443,9 @@ public class PlayerNetworkSetup : NetworkBehaviour
         suppressionFlushScratch.Clear();
     }
 
-    // Everyone near a blast gets rattled, friend or foe — it is concussion,
-    // not suppression, so it ignores teams entirely.
-    public static void ServerApplyBlastShake(Vector3 position, float radius)
+    // Everyone near a blast gets rattled, friend or foe: the shake is concussion.
+    // Only an enemy blast counts as suppression.
+    public static void ServerApplyBlastShake(Vector3 position, float radius, Team throwerTeam)
     {
         if (radius <= 0f)
         {
@@ -363,20 +458,216 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
             if (distance <= radius)
             {
-                player.ServerNotifyBlastShake(1f - distance / radius);
+                // Friend or foe it shakes; only the enemy's blast suppresses
+                // (stops regen): teams never suppress each other.
+                player.ServerNotifyBlastShake(1f - distance / radius, player.AssignedTeam != throwerTeam);
             }
         }
     }
 
-    public void ServerNotifyBlastShake(float strength)
+    public void ServerNotifyBlastShake(float strength, bool suppresses)
     {
-        if (!IsServerInitialized || Owner == null || strength <= 0f)
+        if (!IsServerInitialized || strength <= 0f)
         {
             return;
         }
 
-        TargetBlastShake(Owner, strength);
+        // An enemy blast close by rattles you like fire does: regen stops too.
+        if (suppresses && (pauseHealth != null || TryGetComponent(out pauseHealth)))
+        {
+            pauseHealth.ServerPauseRegen(Mathf.Clamp01(strength));
+        }
+
+        if (Owner != null)
+        {
+            TargetBlastShake(Owner, strength);
+        }
     }
+
+    // Suppression stops passive regen during it and for a few seconds after
+    // (FieldKitRules), measured with this player's own suppression settings.
+    private PlayerNetworkHealth pauseHealth;
+    private PlayerSuppression pauseSuppression;
+
+    private void ServerPauseRegenFor(float potentialDamage)
+    {
+        if (pauseHealth == null && !TryGetComponent(out pauseHealth))
+        {
+            return;
+        }
+
+        if (pauseSuppression == null)
+        {
+            TryGetComponent(out pauseSuppression);
+        }
+
+        float seconds = pauseSuppression != null
+            ? FieldKitRules.SuppressionSeconds(potentialDamage, pauseSuppression.suppressionPerDamage,
+                pauseSuppression.maxPerSuppressor, pauseSuppression.suppressorDecayPerSecond)
+            : 0f;
+        pauseHealth.ServerPauseRegen(seconds);
+    }
+
+    // ---- Field kit: bandages and the ammo pouch (slot 4/5) ----
+
+    private readonly SyncVar<int> syncBandagesLeft = new SyncVar<int>();
+    private readonly SyncVar<int> syncAmmoPouchesLeft = new SyncVar<int>();
+    public int BandagesLeft => syncBandagesLeft.Value;
+    public int AmmoPouchesLeft => syncAmmoPouchesLeft.Value;
+    private float serverNextKitUse;
+
+    public bool Carries(EquipmentType equipment) => AssignedEquipment1 == equipment || AssignedEquipment2 == equipment;
+
+    // A bandage is held: begin, then use once the hold is done. The server
+    // times it. mate null = on himself.
+    private float serverBandageStart = -1f;
+    private PlayerNetworkSetup serverBandageMate;
+
+    [ServerRpc]
+    public void RequestBeginBandage(NetworkObject mate)
+    {
+        serverBandageStart = Time.time;
+        serverBandageMate = mate != null ? mate.GetComponent<PlayerNetworkSetup>() : null;
+
+        // A forged or lost target must not turn into a bandage on himself.
+        if (mate != null && serverBandageMate == null)
+        {
+            serverBandageStart = -1f;
+        }
+    }
+
+    // Heals FieldKitRules.BandageHeal and starts regen again at once.
+    [ServerRpc]
+    public void RequestUseBandage(bool onMate)
+    {
+        float held = serverBandageStart >= 0f ? Time.time - serverBandageStart : -1f;
+        PlayerNetworkSetup mate = serverBandageMate;
+        serverBandageStart = -1f;
+        serverBandageMate = null;
+
+        if (!FieldKitRules.BandageHeldLongEnough(held, onMate) || !Carries(EquipmentType.Bandages) || Time.time < serverNextKitUse
+            || !IsAliveNow() || (onMate && !ServerMateInReach(mate)))
+        {
+            return;
+        }
+
+        PlayerNetworkSetup patient = onMate ? mate : this;
+        PlayerNetworkHealth health = patient.GetComponent<PlayerNetworkHealth>();
+
+        if (health == null || !FieldKitRules.CanBandage(health.State == PlayerLifeState.Alive, syncBandagesLeft.Value, health.CurrentHealth, health.maxHealth))
+        {
+            return;
+        }
+
+        serverNextKitUse = Time.time + FieldKitRules.UseCooldownSeconds;
+        syncBandagesLeft.Value--;
+        health.ServerBandage(FieldKitRules.BandageHeal);
+
+        if (onMate)
+        {
+            string healed = "  +" + FieldKitRules.BandageHeal.ToString("0") + " HP";
+            ServerKitMessage("BANDAGED " + patient.PlayerName.ToUpperInvariant() + healed);
+            patient.ServerKitMessage("BANDAGED BY " + PlayerName.ToUpperInvariant() + healed);
+        }
+    }
+
+    // One clip of the class weapon into the reserve, up to its usual cap.
+    // With a mate: into his, a clip of his weapon.
+    [ServerRpc]
+    public void RequestUseAmmoPouch(NetworkObject mateObject)
+    {
+        PlayerNetworkSetup mate = mateObject != null ? mateObject.GetComponent<PlayerNetworkSetup>() : null;
+
+        if (!Carries(EquipmentType.AmmoPouch) || Time.time < serverNextKitUse || !IsAliveNow()
+            || (mateObject != null && !ServerMateInReach(mate)))
+        {
+            return;
+        }
+
+        PlayerNetworkSetup receiver = mate != null ? mate : this;
+        BoltActionRifle weapon = receiver.GetComponentInChildren<BoltActionRifle>(true);
+
+        if (weapon == null || !FieldKitRules.CanUseAmmoPouch(true, syncAmmoPouchesLeft.Value, weapon.ServerReserveAmmo, weapon.ReserveCap))
+        {
+            // Only the server knows what another man carries.
+            if (mate != null && weapon != null && syncAmmoPouchesLeft.Value > 0)
+            {
+                ServerKitMessage(mate.PlayerName.ToUpperInvariant() + " HAS FULL AMMO");
+            }
+
+            return;
+        }
+
+        float refill = FieldKitRules.AmmoPouchRechargeSeconds(weapon.ClipSize);
+        serverNextKitUse = Time.time + FieldKitRules.UseCooldownSeconds;
+        syncPouchRefillSeconds.Value = refill;
+        syncAmmoPouchesLeft.Value--;
+        serverPouchReadyAt = Time.time + refill;
+        weapon.ServerGrantReserveAmmo(FieldKitRules.AmmoPouchRounds(weapon.ClipSize));
+
+        if (mate != null)
+        {
+            ServerKitMessage("GAVE " + mate.PlayerName.ToUpperInvariant() + " A CLIP");
+            mate.ServerKitMessage("AMMO FROM " + PlayerName.ToUpperInvariant());
+        }
+        else
+        {
+            ServerKitMessage("+1 CLIP");
+        }
+    }
+
+    private bool IsAliveNow()
+    {
+        PlayerNetworkHealth health = GetComponent<PlayerNetworkHealth>();
+        return health != null && health.State == PlayerLifeState.Alive;
+    }
+
+    private bool ServerMateInReach(PlayerNetworkSetup mate)
+    {
+        return mate != null && mate != this && mate.AssignedTeam == AssignedTeam && mate.IsAliveNow()
+            && Vector3.Distance(mate.transform.position, transform.position) <= FieldKitRules.MateReach + FieldKitRules.MateReachSlack;
+    }
+
+    private void ServerKitMessage(string message)
+    {
+        if (Owner != null && Owner.IsValid)
+        {
+            TargetKitMessage(Owner, message);
+        }
+    }
+
+    [TargetRpc]
+    private void TargetKitMessage(NetworkConnection connection, string message)
+    {
+        if (TryGetComponent(out PlayerItemSlots slots))
+        {
+            slots.ShowKitMessage(message);
+        }
+    }
+
+    // The pouch fills again one second per round of the clip after use.
+    private float serverPouchReadyAt;
+    private readonly SyncVar<float> syncPouchRefillSeconds = new SyncVar<float>();
+    private float clientPouchSpentAt;
+
+    private void ServerRechargeAmmoPouch()
+    {
+        if (FieldKitRules.AmmoPouchRecharged(syncAmmoPouchesLeft.Value, Time.time, serverPouchReadyAt))
+        {
+            syncAmmoPouchesLeft.Value = FieldKitRules.AmmoPouchCharges;
+        }
+    }
+
+    private void OnAmmoPouchesChanged(int previous, int next, bool asServer)
+    {
+        if (!asServer && next < previous)
+        {
+            clientPouchSpentAt = Time.time;
+        }
+    }
+
+    // Seconds until a used pouch is full again (this client's estimate).
+    public float AmmoPouchRechargeLeft => syncAmmoPouchesLeft.Value > 0 ? 0f : Mathf.Max(0f, clientPouchSpentAt + syncPouchRefillSeconds.Value - Time.time);
 
     [TargetRpc]
     private void TargetBlastShake(NetworkConnection connection, float strength)
@@ -428,10 +719,26 @@ public class PlayerNetworkSetup : NetworkBehaviour
     [ObserversRpc(ExcludeOwner = true)]
     private void ObserversPopHelmet(Vector3 attackDirection)
     {
-        if (soldierModelHelmet != null)
+        if (soldierModelHelmet != null && !soldierModelHelmet.IsOff)
         {
             soldierModelHelmet.PopOff(attackDirection);
+            SoldierTracks.NoteHelmet(this, attackDirection);
         }
+    }
+
+    // Revived: the helmet goes back on (PlayerNetworkHealth.OnStateChanged).
+    public void RestoreHelmet()
+    {
+        if (soldierModelHelmet != null)
+        {
+            soldierModelHelmet.PutBack();
+        }
+    }
+
+    // A headshot that takes him out (downs or kills) knocks the helmet off.
+    public static bool HelmetComesOff(bool headshot, bool wasAlive, bool killed, PlayerLifeState stateAfter)
+    {
+        return headshot && (killed || (wasAlive && stateAfter != PlayerLifeState.Alive));
     }
 
     [TargetRpc]
@@ -479,6 +786,11 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
     private bool classApplied;
 
+    // Who he is this life (SoldierNames): a new man every spawn.
+    private readonly SyncVar<int> syncSoldierSeed = new SyncVar<int>();
+    public int SoldierSeed => syncSoldierSeed.Value;
+    public Soldier Soldier => SoldierNames.Get(AssignedTeam, AssignedClass, syncSoldierSeed.Value);
+
     public Team AssignedTeam => syncTeam.Value;
     public PlayerClass AssignedClass => syncClass.Value;
     public string PlayerName => string.IsNullOrEmpty(syncPlayerName.Value) ? PlayerNameRules.Fallback : syncPlayerName.Value;
@@ -503,7 +815,55 @@ public class PlayerNetworkSetup : NetworkBehaviour
             gameObject.AddComponent<PlayerSuppression>();
         }
 
+        // Out of bounds: the server counts for every player, the owner
+        // shows the warning.
+        if (GetComponent<BoundsWatch>() == null)
+        {
+            gameObject.AddComponent<BoundsWatch>();
+        }
+
         syncSpotPulse.OnChange += OnSpotPulseChanged;
+        syncAmmoPouchesLeft.OnChange += OnAmmoPouchesChanged;
+    }
+
+    // The owner's own soldier is hidden from himself, except on the way down
+    // from the deploy map (SpawnSwoop). Its hitboxes stay off meanwhile: they
+    // would push his own controller and stop his own shots.
+    private readonly System.Collections.Generic.List<Collider> ownBodyColliders = new System.Collections.Generic.List<Collider>();
+
+    public void ShowOwnBody(bool show)
+    {
+        if (!IsOwner || remoteBody == null || remoteBody.activeSelf == show || (show && !soldierModelCreated))
+        {
+            return;
+        }
+
+        if (show)
+        {
+            foreach (Collider part in remoteBody.GetComponentsInChildren<Collider>(true))
+            {
+                if (part.enabled)
+                {
+                    part.enabled = false;
+                    ownBodyColliders.Add(part);
+                }
+            }
+
+            remoteBody.SetActive(true);
+            return;
+        }
+
+        remoteBody.SetActive(false);
+
+        foreach (Collider part in ownBodyColliders)
+        {
+            if (part != null)
+            {
+                part.enabled = true;
+            }
+        }
+
+        ownBodyColliders.Clear();
     }
 
     private void OnSpotPulseChanged(int previous, int next, bool asServer)
@@ -524,6 +884,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
         if (IsServerInitialized)
         {
             ServerFlushPendingSuppression();
+            ServerRechargeAmmoPouch();
         }
 
         if (!IsOwner)
@@ -534,6 +895,12 @@ public class PlayerNetworkSetup : NetworkBehaviour
         SendPoseIfChanged();
     }
 
+    private GasMask poseMask;
+
+    // His gas mask is on, as far as this machine knows (the server's word when
+    // there is gas).
+    public bool Masked => SoldierPoseRules.IsMasked(PoseBits);
+
     private void SendPoseIfChanged()
     {
         if (poseController == null)
@@ -541,6 +908,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
             poseController = GetComponent<PlayerController>();
             poseRifle = GetComponent<BoltActionRifle>();
             poseSlots = GetComponent<PlayerItemSlots>();
+            poseMask = GetComponent<GasMask>();
 
             if (poseController == null)
             {
@@ -550,11 +918,12 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
         ushort pose = SoldierPoseRules.Pack(
             poseController.IsCrouching,
-            poseRifle != null && poseRifle.isAiming,
+            (poseRifle != null && poseRifle.isAiming) || (poseSlots != null && poseSlots.BinocularsRaised),
             poseController.IsSprinting,
             poseController.Pitch,
             poseSlots != null ? poseSlots.ActiveSlot : 1,
-            poseSlots != null && poseSlots.IsCooking);
+            poseSlots != null && poseSlots.IsCooking,
+            poseMask != null && poseMask.Worn);
 
         if (!SoldierPoseRules.ShouldSend(sentPose, pose, Time.unscaledTime - lastPoseSendTime, poseFlagInterval, posePitchInterval))
         {
@@ -579,6 +948,8 @@ public class PlayerNetworkSetup : NetworkBehaviour
         {
             soldierDriver.PlayThrow();
         }
+
+        SoldierTracks.NoteThrow(this);
     }
 
     [ObserversRpc(ExcludeOwner = true)]
@@ -588,6 +959,8 @@ public class PlayerNetworkSetup : NetworkBehaviour
         {
             soldierDriver.PlaySwing();
         }
+
+        SoldierTracks.NoteSwing(this);
     }
 
     // Fired from the Flare Gun equipment slot (see PlayerItemSlots), not a
@@ -596,7 +969,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
     public void TryFireFlare()
     {
-        if (!PlayerClasses.Get(AssignedClass).canSpot || !FlareReady)
+        if (!Carries(EquipmentType.FlareGun) || !FlareReady)
         {
             return;
         }
@@ -617,7 +990,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
     [ServerRpc]
     private void RequestFlare(Vector3 origin, Vector3 direction)
     {
-        if (!PlayerClasses.Get(AssignedClass).canSpot)
+        if (!Carries(EquipmentType.FlareGun))
         {
             return;
         }
@@ -658,7 +1031,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
         }
     }
 
-    // ---- Grenades (slot 2) ----
+    // ---- Grenades (slot 2, and 4 and 5 for some) ----
     // The owner throws; the server validates, simulates the same
     // deterministic arc every client renders, then explodes: damage +
     // terrain crater for frag-likes, smoke cloud for smoke, area spot for
@@ -669,9 +1042,10 @@ public class PlayerNetworkSetup : NetworkBehaviour
     // can cook a grenade to zero and claim a full fuse — or hold one forever.
     private bool serverCooking;
     private float serverCookStartTime;
+    private int serverCookSlot = SoldierPoseRules.GrenadeSlot;
 
     [ServerRpc]
-    public void RequestBeginCook()
+    public void RequestBeginCook(int slot)
     {
         PlayerNetworkHealth health = GetComponent<PlayerNetworkHealth>();
 
@@ -680,11 +1054,13 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
-        if (syncGrenadesLeft.Value <= 0 || serverCooking)
+        // None in a slot that holds no grenades, whatever a client sends.
+        if (serverCooking || GrenadesIn(slot) <= 0)
         {
             return;
         }
 
+        serverCookSlot = slot;
         serverCooking = true;
         serverCookStartTime = Time.time;
         StartCoroutine(ServerWatchCook());
@@ -709,10 +1085,10 @@ public class PlayerNetworkSetup : NetworkBehaviour
             {
                 serverCooking = false;
 
-                if (syncGrenadesLeft.Value > 0)
+                if (GrenadesIn(serverCookSlot) > 0)
                 {
-                    syncGrenadesLeft.Value--;
-                    ServerExplode(transform.position + Vector3.up * 1.1f, AssignedGrenade, AssignedTeam);
+                    GrenadeCount(serverCookSlot).Value--;
+                    ServerExplode(transform.position + Vector3.up * 1.1f, GrenadeIn(serverCookSlot) ?? AssignedGrenade, AssignedTeam);
                 }
 
                 yield break;
@@ -734,7 +1110,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
         // The pin has to have been pulled first — this is also what stops a
         // client throwing without ever paying the cook time.
-        if (!serverCooking || syncGrenadesLeft.Value <= 0)
+        if (!serverCooking || GrenadesIn(serverCookSlot) <= 0)
         {
             return;
         }
@@ -753,7 +1129,8 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
         serverCooking = false;
         velocity = Vector3.ClampMagnitude(velocity, 26f);
-        syncGrenadesLeft.Value--;
+        GrenadeType thrown = GrenadeIn(serverCookSlot) ?? AssignedGrenade;
+        GrenadeCount(serverCookSlot).Value--;
         ObserversPlayThrow();
 
         // Handed to the fortification manager rather than run here: this
@@ -765,9 +1142,9 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
-        manager.ObserversWorldGrenadeVisual(origin, velocity, AssignedGrenade, remainingFuse);
+        manager.ObserversWorldGrenadeVisual(origin, velocity, thrown, remainingFuse);
         manager.RunPersistentEffect(
-            ServerGrenadeFuse(origin, velocity, AssignedGrenade, AssignedTeam, remainingFuse));
+            ServerGrenadeFuse(origin, velocity, thrown, AssignedTeam, remainingFuse));
     }
 
     // Real frame time for BOTH stepping and the fuse clock, matching the
@@ -827,7 +1204,8 @@ public class PlayerNetworkSetup : NetworkBehaviour
                 // Bodies are not cover — a teammate standing in the way must
                 // not shield you from a blast.
                 if (blastHits[h].collider.GetComponentInParent<PlayerNetworkSetup>() != null
-                    || blastHits[h].collider.GetComponentInParent<HealthComponent>() != null)
+                    || blastHits[h].collider.GetComponentInParent<HealthComponent>() != null
+                    || blastHits[h].collider.GetComponentInParent<GarrisonBody>() != null)
                 {
                     continue;
                 }
@@ -845,6 +1223,34 @@ public class PlayerNetworkSetup : NetworkBehaviour
         return clear / 3f;
     }
 
+    // More than anyone has, health and downed health together.
+    private const float DirectHitDamage = 250f;
+
+    // What a blast does to a man standing there. Within directHit metres of any
+    // part of him he is dead whatever is left of him, unless there is something
+    // solid between. (A shell that comes down on him goes off at his head: by
+    // the distance to his feet alone that would only have wounded him.)
+    private static float BlastDamage(Vector3 position, float radius, float maxDamage, Vector3 feet, float directHit)
+    {
+        const float height = 1.8f;
+        float distance = Vector3.Distance(feet, position);
+
+        if (distance > radius + height)
+        {
+            return 0f;
+        }
+
+        Vector3 nearest = feet + Vector3.up * Mathf.Clamp(position.y - feet.y, 0f, height);
+        float exposure = BlastExposure(position, feet);
+
+        if (exposure > 0f && Vector3.Distance(nearest, position) <= directHit)
+        {
+            return DirectHitDamage;
+        }
+
+        return maxDamage * Mathf.Max(0f, 1f - distance / radius) * exposure;
+    }
+
     // May run after this player has been despawned (see the manager's
     // persistent-effect note), so every visual goes out through the manager
     // and anything that talks back to the thrower is null-guarded.
@@ -859,6 +1265,88 @@ public class PlayerNetworkSetup : NetworkBehaviour
         }
     }
 
+    // What a grenade or a shell does to people: the thrower's side is spared
+    // but not himself. thrower may be gone by now (null or despawned).
+    public static void ServerBlast(Vector3 position, float radius, float maxDamage, Team throwerTeam, PlayerNetworkSetup thrower, string killLabel, float directHit = 0f)
+    {
+        foreach (PlayerNetworkHealth target in FindObjectsByType<PlayerNetworkHealth>(FindObjectsSortMode.None))
+        {
+            PlayerNetworkSetup targetSetup = target.GetComponent<PlayerNetworkSetup>();
+
+            if (targetSetup == null || (targetSetup.AssignedTeam == throwerTeam && targetSetup != thrower))
+            {
+                continue;
+            }
+
+            float damage = BlastDamage(position, radius, maxDamage, target.transform.position, directHit);
+
+            if (damage <= 0f)
+            {
+                continue;
+            }
+
+            bool landed = target.ServerCanTakeDamage;
+            bool killed = target.ServerTakeDamage(damage, position, thrower, killLabel);
+
+            // Self-damage is real, but it should not read as "you hit
+            // someone" on your own screen. A spawn-protected target took
+            // nothing, so it gets no marker either.
+            if (landed && thrower != null && targetSetup != thrower)
+            {
+                thrower.ServerReportHit(damage, killed, false);
+            }
+        }
+
+        // Practice dummies run the older HealthComponent rather than the
+        // networked one, so without this a grenade landing among them does
+        // nothing at all — and gives the thrower no damage numbers.
+        foreach (HealthComponent dummy in FindObjectsByType<HealthComponent>(FindObjectsSortMode.None))
+        {
+            if (dummy.GetComponentInParent<PlayerNetworkSetup>() != null || dummy.IsDead)
+            {
+                continue;
+            }
+
+            PlayerTeam dummyTeam = dummy.GetComponentInParent<PlayerTeam>();
+
+            if (dummyTeam != null && dummyTeam.team == throwerTeam)
+            {
+                continue;
+            }
+
+            float dummyDamage = BlastDamage(position, radius, maxDamage, dummy.transform.position, directHit);
+
+            if (dummyDamage <= 0f)
+            {
+                continue;
+            }
+
+            bool dummyKilled = dummy.TakeDamage(dummyDamage);
+
+            if (thrower != null)
+            {
+                thrower.ServerReportHit(dummyDamage, dummyKilled, false);
+            }
+        }
+
+        // Garrison soldiers at the bunker windows: a grenade through the
+        // window is the way to clear one.
+        if (GarrisonManager.Instance != null)
+        {
+            GarrisonManager.Instance.ServerBlast(position, radius, throwerTeam, feet => BlastDamage(position, radius, maxDamage, feet, directHit), (garrisonDamage, garrisonKilled) =>
+            {
+                if (thrower != null)
+                {
+                    thrower.ServerReportHit(garrisonDamage, garrisonKilled, false);
+                }
+            });
+        }
+
+        // The jolt carries well past the lethal radius — you feel a shell
+        // land near you long before it could have hurt you.
+        ServerApplyBlastShake(position, radius * 1.6f, throwerTeam);
+    }
+
     private void ServerExplode(Vector3 position, GrenadeType grenadeType, Team throwerTeam)
     {
         FortificationManager manager = FortificationManager.Instance;
@@ -871,6 +1359,12 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
         if (smoke)
         {
+            // The garrison shoots badly through it.
+            if (GarrisonManager.Instance != null)
+            {
+                GarrisonManager.Instance.ServerSmoke(position, SmokeRules.Grenade);
+            }
+
             return;
         }
 
@@ -907,79 +1401,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
             maxDamage *= 0.2f;
         }
 
-        foreach (PlayerNetworkHealth target in FindObjectsByType<PlayerNetworkHealth>(FindObjectsSortMode.None))
-        {
-            PlayerNetworkSetup targetSetup = target.GetComponent<PlayerNetworkSetup>();
-
-            if (targetSetup == null || (targetSetup.AssignedTeam == throwerTeam && targetSetup != this))
-            {
-                continue;
-            }
-
-            float distance = Vector3.Distance(target.transform.position, position);
-
-            if (distance <= radius)
-            {
-                float damage = maxDamage * (1f - distance / radius)
-                    * BlastExposure(position, target.transform.position);
-
-                if (damage <= 0f)
-                {
-                    continue;
-                }
-
-                bool landed = target.ServerCanTakeDamage;
-                bool killed = target.ServerTakeDamage(damage, position, this, GrenadeKillLabel(grenadeType));
-
-                // Self-damage is real, but it should not read as "you hit
-                // someone" on your own screen. A spawn-protected target took
-                // nothing, so it gets no marker either.
-                if (landed && targetSetup != this)
-                {
-                    ServerReportHit(damage, killed, false);
-                }
-            }
-        }
-
-        // Practice dummies run the older HealthComponent rather than the
-        // networked one, so without this a grenade landing among them does
-        // nothing at all — and gives the thrower no damage numbers.
-        foreach (HealthComponent dummy in FindObjectsByType<HealthComponent>(FindObjectsSortMode.None))
-        {
-            if (dummy.GetComponentInParent<PlayerNetworkSetup>() != null || dummy.IsDead)
-            {
-                continue;
-            }
-
-            PlayerTeam dummyTeam = dummy.GetComponentInParent<PlayerTeam>();
-
-            if (dummyTeam != null && dummyTeam.team == throwerTeam)
-            {
-                continue;
-            }
-
-            float dummyDistance = Vector3.Distance(dummy.transform.position, position);
-
-            if (dummyDistance > radius)
-            {
-                continue;
-            }
-
-            float dummyDamage = maxDamage * (1f - dummyDistance / radius)
-                * BlastExposure(position, dummy.transform.position);
-
-            if (dummyDamage <= 0f)
-            {
-                continue;
-            }
-
-            bool dummyKilled = dummy.TakeDamage(dummyDamage);
-            ServerReportHit(dummyDamage, dummyKilled, false);
-        }
-
-        // The jolt carries well past the lethal radius — you feel a shell
-        // land near you long before it could have hurt you.
-        ServerApplyBlastShake(position, radius * 1.6f);
+        ServerBlast(position, radius, maxDamage, throwerTeam, this, GrenadeKillLabel(grenadeType));
 
         if (TerrainDigManager.Instance != null)
         {
@@ -1049,6 +1471,14 @@ public class PlayerNetworkSetup : NetworkBehaviour
                         target.ServerIgnite(fireCreepDamagePerSecond, burnDebuffDuration,
                             targetSetup == this ? null : this);
                     }
+                }
+
+                // The men at the bunker windows burn by the same rule.
+                if (GarrisonManager.Instance != null)
+                {
+                    GarrisonManager.Instance.ServerIgniteNear(position, fireCreepRadius, fireCreepMaxHeight,
+                        fireCreepDamagePerSecond, burnDebuffDuration, throwerTeam,
+                        (burn, killed) => ServerReportHit(burn, killed, false));
                 }
 
                 if (FortificationManager.Instance != null)
@@ -1277,6 +1707,16 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
+        DrawSpotMarker(transform.position);
+    }
+
+    private static GUIStyle spotMarkerStyle;
+    private static GUIStyle spotDistanceStyle;
+
+    // The spotted marker over someone standing at feet (screen pixels, no
+    // HUD scale). Garrison soldiers use it too.
+    public static void DrawSpotMarker(Vector3 feet)
+    {
         Camera viewer = LocalPlayerCamera;
 
         if (viewer == null || !viewer.isActiveAndEnabled)
@@ -1284,34 +1724,37 @@ public class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
-        Vector3 screenPoint = viewer.WorldToScreenPoint(transform.position + Vector3.up * 2.2f);
+        Vector3 screenPoint = viewer.WorldToScreenPoint(feet + Vector3.up * 2.2f);
 
         if (screenPoint.z <= 0f)
         {
             return;
         }
 
-        GUIStyle markerStyle = new GUIStyle(GUI.skin.label)
+        if (spotMarkerStyle == null)
         {
-            alignment = TextAnchor.MiddleCenter,
-            fontSize = 22,
-            fontStyle = FontStyle.Bold
-        };
-        markerStyle.normal.textColor = new Color(1f, 0.15f, 0.1f);
+            spotMarkerStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 22,
+                fontStyle = FontStyle.Bold
+            };
+            spotMarkerStyle.normal.textColor = new Color(1f, 0.15f, 0.1f);
+            spotDistanceStyle = new GUIStyle(spotMarkerStyle) { fontSize = 11 };
+        }
 
         float x = screenPoint.x;
         float y = Screen.height - screenPoint.y;
 
-        GUI.Label(new Rect(x - 40f, y - 16f, 80f, 24f), "▼", markerStyle);
+        GUI.Label(new Rect(x - 40f, y - 16f, 80f, 24f), "▼", spotMarkerStyle);
 
-        GUIStyle distanceStyle = new GUIStyle(markerStyle) { fontSize = 11 };
-        float distance = Vector3.Distance(viewer.transform.position, transform.position);
-        GUI.Label(new Rect(x - 40f, y + 6f, 80f, 16f), Mathf.RoundToInt(distance) + "m", distanceStyle);
+        float distance = Vector3.Distance(viewer.transform.position, feet);
+        GUI.Label(new Rect(x - 40f, y + 6f, 80f, 16f), Mathf.RoundToInt(distance) + "m", spotDistanceStyle);
     }
 
     private void DrawFlareCooldown()
     {
-        if (!IsOwner || !PlayerClasses.Get(AssignedClass).canSpot)
+        if (!IsOwner || !Carries(EquipmentType.FlareGun))
         {
             return;
         }
@@ -1328,8 +1771,8 @@ public class PlayerNetworkSetup : NetworkBehaviour
             : new Color(1f, 1f, 1f, 0.6f);
 
         string text = remaining <= 0f
-            ? "FLARE GUN (G): READY"
-            : "FLARE GUN (G): " + Mathf.CeilToInt(remaining) + "s";
+            ? "FLARE GUN: READY"
+            : "FLARE GUN: " + Mathf.CeilToInt(remaining) + "s";
 
         GUI.Label(new Rect(0f, Screen.height - 58f, Screen.width - 16f, 44f), text, style);
     }
@@ -1353,8 +1796,17 @@ public class PlayerNetworkSetup : NetworkBehaviour
         syncGrenade.Value = pendingGrenade;
         syncEquipment1.Value = pendingEquipment1;
         syncEquipment2.Value = pendingEquipment2;
-        syncGrenadesLeft.Value = grenadesPerLife;
+        syncDigTool.Value = pendingDigTool;
+
+        foreach (int slot in GrenadeSlots)
+        {
+            GrenadeCount(slot).Value = LoadoutData.MaxGrenades(slot, Kit, grenadesPerLife);
+        }
+
+        syncBandagesLeft.Value = FieldKitRules.BandagesPerLife;
+        syncAmmoPouchesLeft.Value = FieldKitRules.AmmoPouchCharges;
         syncPlayerName.Value = JoinAuthenticator.GetPlayerName(Owner);
+        syncSoldierSeed.Value = Random.Range(1, int.MaxValue);
 
         if (TeamTicketManager.Instance != null && Owner != null && Owner.IsValid)
         {
@@ -1514,6 +1966,18 @@ public class PlayerNetworkSetup : NetworkBehaviour
         }
     }
 
+    // His own colours again, for the body he leaves (FallenBodies): the boost
+    // marks living enemies.
+    public void DropEnemyContrast()
+    {
+        if (contrastApplied)
+        {
+            RevertRendererContrast();
+        }
+
+        contrastRoot = null;
+    }
+
     private static void RefreshAllEnemyContrast()
     {
         foreach (PlayerNetworkSetup setup in FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None))
@@ -1536,6 +2000,23 @@ public class PlayerNetworkSetup : NetworkBehaviour
         contrastProperties.Clear();
         contrastOriginals.Clear();
         contrastApplied = false;
+    }
+
+    // The local player's team, or null before they have spawned.
+    public static Team? LocalViewerTeam()
+    {
+        return FindLocalViewerTeam();
+    }
+
+    // An enemy's colour with this prefab's contrast boost.
+    public Color BoostedEnemyColour(Color original)
+    {
+        Color.RGBToHSV(original, out float hue, out float saturation, out float value);
+        saturation = Mathf.Clamp01(saturation * enemyContrastSaturationMultiplier + enemyContrastSaturationAdd);
+        value = Mathf.Clamp01(value * enemyContrastValueMultiplier + enemyContrastValueAdd);
+        Color boosted = Color.HSVToRGB(hue, saturation, value);
+        boosted.a = original.a;
+        return boosted;
     }
 
     private static Team? FindLocalViewerTeam()
@@ -1570,14 +2051,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
                 }
 
                 Color original = material.GetColor(colorProperty);
-                Color.RGBToHSV(original, out float hue, out float saturation, out float value);
-
-                saturation = Mathf.Clamp01(saturation * enemyContrastSaturationMultiplier + enemyContrastSaturationAdd);
-                value = Mathf.Clamp01(value * enemyContrastValueMultiplier + enemyContrastValueAdd);
-
-                Color boosted = Color.HSVToRGB(hue, saturation, value);
-                boosted.a = original.a;
-                material.SetColor(colorProperty, boosted);
+                material.SetColor(colorProperty, BoostedEnemyColour(original));
 
                 contrastMaterials.Add(material);
                 contrastProperties.Add(colorProperty);
@@ -1641,6 +2115,13 @@ public class PlayerNetworkSetup : NetworkBehaviour
         }
 
         soldierModelHelmet = clone.GetComponentInChildren<HelmetPopOff>(true);
+
+        // Knocked off by a headshot, it lies where it fell until he is
+        // revived (RestoreHelmet) or his body goes.
+        if (soldierModelHelmet != null)
+        {
+            soldierModelHelmet.autoReset = false;
+        }
 
         // Any OTHER rigidbodies in the copy would fall or fight the player's
         // movement, so the hitbox colliders join RemoteBody's kinematic
@@ -1720,9 +2201,20 @@ public class PlayerNetworkSetup : NetworkBehaviour
             }
         }
 
+        // Always the soldier's own avatar: the scene dummies' Animator is
+        // switched off and holds the animation pack's mannequin avatar
+        // (HumanM_ModelAvatar). That one is human too but does not fit this
+        // skeleton, so nothing binds: T-pose, no hand bone for the weapon.
+        if (rigAnimator != null && soldierAvatar != null)
+        {
+            rigAnimator.avatar = soldierAvatar;
+        }
+
         if (rigAnimator != null && soldierAnimatorController != null)
         {
             rigAnimator.runtimeAnimatorController = soldierAnimatorController;
+            rigAnimator.enabled = true;
+            rigAnimator.Rebind();
             rigAnimator.applyRootMotion = false;
             rigAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
@@ -1730,6 +2222,11 @@ public class PlayerNetworkSetup : NetworkBehaviour
             soldierDriver = rigAnimator.gameObject.AddComponent<SoldierAnimationDriver>();
             soldierDriver.animator = rigAnimator;
             soldierDriver.movementRoot = transform;
+
+            // The capsule rests on its skin, that far above the ground: the
+            // soles go on the ground, not on the capsule's bottom.
+            CharacterController capsule = GetComponent<CharacterController>();
+            soldierDriver.groundOffset = capsule != null ? -capsule.skinWidth : 0f;
             soldierDriver.CacheRig();
         }
         else
@@ -1755,6 +2252,15 @@ public class PlayerNetworkSetup : NetworkBehaviour
             capsuleCollider.enabled = false;
         }
 
+        // His own look: cap, kit, mud.
+        if (!FrontAmbience.Headless)
+        {
+            SoldierLooks looks = SoldierLookRules.Get(syncClass.Value, syncSoldierSeed.Value, true);
+            looks.Tool = AssignedDigTool;
+            SoldierKit.Dress(clone, rigAnimator, soldierModelHelmet != null ? soldierModelHelmet.helmet : null, team, looks, soldierDriver);
+            SoldierKit.FitMask(clone, soldierModelHelmet != null ? soldierModelHelmet.helmet : null, team, this, () => Masked);
+        }
+
         soldierModelCreated = true;
         ApplyWorldWeapon();
 
@@ -1766,7 +2272,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
     // What everyone else sees this soldier carry (WeaponVisuals.worldWeapons
     // and worldItems): the class weapon (the team's own rifle for the plain
-    // bolt-action), the grenade, the shovel and the slot 4 equipment. The
+    // bolt-action), the grenades, the shovel and the slot 4 and 5 equipment. The
     // driver shows whichever the synced slot says is in hand.
     private void ApplyWorldWeapon()
     {
@@ -1791,21 +2297,25 @@ public class PlayerNetworkSetup : NetworkBehaviour
         }
 
         soldierDriver.SetItem(2, visuals.GetItem(WeaponVisuals.GrenadeItemId(AssignedGrenade)));
-        soldierDriver.SetItem(3, visuals.GetItem("Shovel"));
-        soldierDriver.SetItem(4, visuals.GetItem(WeaponVisuals.EquipmentItemId(AssignedEquipment1)));
+        soldierDriver.SetItem(3, visuals.GetItem(LoadoutData.GetDigToolName(AssignedDigTool)));
+        soldierDriver.SetItem(4, visuals.GetItem(WeaponVisuals.EquipmentItemId(AssignedEquipment1, syncTeam.Value, syncClass.Value)));
+        soldierDriver.SetItem(5, visuals.GetItem(WeaponVisuals.EquipmentItemId(AssignedEquipment2, syncTeam.Value, syncClass.Value)));
     }
 
     private HealthComponent FindDummySource(Team team)
     {
         foreach (HealthComponent dummy in FindObjectsByType<HealthComponent>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
-            // Never clone from another player.
-            if (dummy.GetComponentInParent<PlayerNetworkSetup>() != null)
+            // Never clone from another player (or a garrison soldier).
+            // includeInactive: the dummies live under the switched-off
+            // "Old Practice Range (disabled)", and without it Unity finds
+            // nothing on an inactive object (not even on itself).
+            if (dummy.GetComponentInParent<PlayerNetworkSetup>(true) != null || dummy.GetComponentInParent<GarrisonBody>(true) != null)
             {
                 continue;
             }
 
-            PlayerTeam dummyTeam = dummy.GetComponentInParent<PlayerTeam>();
+            PlayerTeam dummyTeam = dummy.GetComponentInParent<PlayerTeam>(true);
 
             if (dummyTeam == null || dummyTeam.team != team)
             {
@@ -1849,6 +2359,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
         if (rifle != null)
         {
             // Reserve ammo is weapon-defined inside the profile.
+            rifle.Weapon = syncWeapon.Value;
             rifle.ApplyWeaponProfile(WeaponProfiles.Get(syncWeapon.Value));
             ApplyWeaponViewModel(rifle, syncWeapon.Value);
         }
@@ -2038,6 +2549,17 @@ public class PlayerNetworkSetup : NetworkBehaviour
             builder.playerCamera = playerCamera;
         }
 
+        // The Officer's artillery; does nothing for any other class.
+        if (GetComponent<StrikeCaller>() == null)
+        {
+            gameObject.AddComponent<StrikeCaller>().playerCamera = playerCamera;
+        }
+
+        if (GetComponent<GasMask>() == null)
+        {
+            gameObject.AddComponent<GasMask>();
+        }
+
         if (GetComponent<PauseMenu>() == null)
         {
             gameObject.AddComponent<PauseMenu>();
@@ -2046,6 +2568,11 @@ public class PlayerNetworkSetup : NetworkBehaviour
         if (GetComponent<PlayerItemSlots>() == null)
         {
             gameObject.AddComponent<PlayerItemSlots>();
+        }
+
+        if (GetComponent<SoldierCard>() == null)
+        {
+            gameObject.AddComponent<SoldierCard>();
         }
 
         // Shared by every damage source (melee, grenades, fire, structures).

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using NUnit.Framework;
 
 namespace WireAndRifles.Tests
@@ -78,6 +79,15 @@ namespace WireAndRifles.Tests
                     Assert.That(p.range, Is.GreaterThanOrEqualTo(p.midRangeEnd),
                         $"{id}: max range falls inside the mid band");
                 });
+            }
+        }
+
+        [Test]
+        public void BulletsReachTheOtherSideOfTheMap()
+        {
+            foreach (var id in AllWeapons.Where(id => id != WeaponId.Shotgun))
+            {
+                Assert.That(WeaponProfiles.Get(id).range, Is.GreaterThan(550f), id.ToString());
             }
         }
 

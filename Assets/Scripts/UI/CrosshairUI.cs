@@ -51,7 +51,8 @@ public class CrosshairUI : MonoBehaviour
 
         // Always hidden while aiming down sights, regardless of the
         // Inspector toggle — iron sights are the aiming reference.
-        if (rifle.isAiming)
+        // Hidden too on the way down from the deploy map.
+        if (rifle.isAiming || SpawnSwoop.IsPlaying || BinocularView.IsShowing)
         {
             SetLineVisibility(false);
             SetCenterObjectsVisible(false, false);

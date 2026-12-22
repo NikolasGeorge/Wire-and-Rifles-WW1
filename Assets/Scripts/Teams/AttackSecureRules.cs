@@ -18,7 +18,8 @@ using System.Collections.Generic;
 public enum GameMode : byte
 {
     Conquest = 0,
-    AttackAndSecure = 1
+    AttackAndSecure = 1,
+    FrontLine = 2 // FrontLineRules
 }
 
 // Where an objective stands relative to the front.
@@ -251,10 +252,16 @@ public static class AttackSecureRules
 
     public static string DisplayName(GameMode mode)
     {
-        return mode == GameMode.AttackAndSecure ? "Attack and Secure" : "Conquest";
+        switch (mode)
+        {
+            case GameMode.AttackAndSecure: return "Attack and Secure";
+            case GameMode.FrontLine: return "Front Line";
+            default: return "Conquest";
+        }
     }
 
-    // For the -mode launch option: conquest, attack, attackandsecure, as.
+    // For the -mode launch option: frontline, front, fl, conquest, cq,
+    // attack, attackandsecure, as.
     public static bool TryParse(string text, out GameMode mode)
     {
         mode = GameMode.Conquest;
@@ -278,6 +285,12 @@ public static class AttackSecureRules
             case "attacksecure":
             case "as":
                 mode = GameMode.AttackAndSecure;
+                return true;
+
+            case "frontline":
+            case "front":
+            case "fl":
+                mode = GameMode.FrontLine;
                 return true;
 
             default:

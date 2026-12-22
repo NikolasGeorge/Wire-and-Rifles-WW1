@@ -1,0 +1,532 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3ab76c2113660f14bbd871fb4ac04c98, type: 3}
+  m_Name: SoldierKit
+  m_EditorClassIdentifier: Assembly-CSharp::SoldierKit
+  sides:
+  - team: 1
+    cap: {fileID: 6299242191185190726, guid: e972d8be7959cf34ab8446be6b6c497d, type: 3}
+    gasMask: {fileID: 2154059933182896760, guid: aa69cf7d07c6f0e45b1fbe7ba52f7281, type: 3}
+    pack: {fileID: 2479484966219729382, guid: f8863e2832789874ab1f5e6ddec3eb2a, type: 3}
+    packPosition: {x: 0.00000036499037, y: 0.03709491, z: -0.041335896}
+    packEuler: {x: 5.5754285, y: 0, z: 0}
+    packDepth: 0.12117794
+    items:
+    - name: Water bottle
+      prefab: {fileID: 648500332980332559, guid: 3b10dab1babca6b45ab77b20f275dc87, type: 3}
+      classes: 0001030405
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.1126591, y: -0.045381308, z: -0.13547435}
+      euler: {x: -0.0000032146295, y: 138, z: 0.0000028944653}
+      scale: 0.8
+    - name: Water bottle
+      prefab: {fileID: 648500332980332559, guid: 3b10dab1babca6b45ab77b20f275dc87, type: 3}
+      classes: 02
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.19011818, y: -0.055381298, z: -0.030336376}
+      euler: {x: -0.0000004521609, y: 96.00001, z: 0.000004302014}
+      scale: 0.8
+    - name: Upper pouches
+      prefab: {fileID: 7181481835807072532, guid: e6576dbe0ffb4e04d96b637daa24e90b, type: 3}
+      classes: 000204
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0, y: 0.18822908, z: -0.010569015}
+      euler: {x: 0.000004325711, y: 0, z: 0}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 304687425759838182, guid: 997c1ebbec005494184b745777cad1d4, type: 3}
+      classes: 00
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.008954854, y: 0.11381769, z: -0.13636908}
+      euler: {x: -0.0000043151736, y: 176, z: 0.0000003017463}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 304687425759838182, guid: 997c1ebbec005494184b745777cad1d4, type: 3}
+      classes: 01
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.16731979, y: 0.11381769, z: -0.039712567}
+      euler: {x: -0.0000007511518, y: 99.99999, z: 0.0000042599936}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 304687425759838182, guid: 997c1ebbec005494184b745777cad1d4, type: 3}
+      classes: 01
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.107552074, y: 0.11381769, z: -0.12193283}
+      euler: {x: -0.000003111656, y: 224, z: -0.0000030048911}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 304687425759838182, guid: 997c1ebbec005494184b745777cad1d4, type: 3}
+      classes: 03
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.17346774, y: 0.11381769, z: -0.0165542}
+      euler: {x: -0.00000015096491, y: 268, z: -0.0000043230757}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 304687425759838182, guid: 997c1ebbec005494184b745777cad1d4, type: 3}
+      classes: 03
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.14386374, y: 0.11381769, z: -0.08700924}
+      euler: {x: -0.0000020307984, y: 242, z: -0.000003819376}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 304687425759838182, guid: 997c1ebbec005494184b745777cad1d4, type: 3}
+      classes: 03
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.008954854, y: 0.11381769, z: -0.13636908}
+      euler: {x: -0.0000043151736, y: 176, z: 0.0000003017463}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 304687425759838182, guid: 997c1ebbec005494184b745777cad1d4, type: 3}
+      classes: 04
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.11694856, y: 0.11381769, z: -0.115846984}
+      euler: {x: -0.000002894466, y: 228, z: -0.0000032146295}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 304687425759838182, guid: 997c1ebbec005494184b745777cad1d4, type: 3}
+      classes: 05
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.008954854, y: 0.11381769, z: -0.13636908}
+      euler: {x: -0.0000043151736, y: 176, z: 0.0000003017463}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 304687425759838182, guid: 997c1ebbec005494184b745777cad1d4, type: 3}
+      classes: 05
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.06628439, y: 0.11381769, z: -0.13532081}
+      euler: {x: -0.000003819376, y: 208, z: -0.0000020307984}
+      scale: 1
+    - name: Grenade
+      prefab: {fileID: 7389431462545359409, guid: 015ccf6faae2e92488353d9bca615885, type: 3}
+      classes: 00
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.20084287, y: 0.007387817, z: -0.055507723}
+      euler: {x: -0.0000007511518, y: 260, z: -0.0000042599936}
+      scale: 0.9
+    - name: Grenade
+      prefab: {fileID: 7389431462545359409, guid: 015ccf6faae2e92488353d9bca615885, type: 3}
+      classes: 00
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.14788064, y: 0.007387817, z: -0.121670604}
+      euler: {x: -0.0000024189062, y: 236, z: -0.000003586177}
+      scale: 0.9
+    - name: Knife
+      prefab: {fileID: 8063924053998386341, guid: 9b8881c0fbb3d8045bc78f4ee5cd112c, type: 3}
+      classes: 0003
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.07251738, y: 0.08594346, z: -0.1477294}
+      euler: {x: 0.0000020307984, y: 298, z: 180}
+      scale: 0.8
+    - name: First aid kit
+      prefab: {fileID: 7888358981939075044, guid: f281bc33191a33d48aaa6b157ebaa913, type: 3}
+      classes: 01
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.19406042, y: -0.0165748, z: -0.037627622}
+      euler: {x: -0.0000006020225, y: 262, z: -0.0000042836136}
+      scale: 0.38
+    - name: First aid kit
+      prefab: {fileID: 7888358981939075044, guid: f281bc33191a33d48aaa6b157ebaa913, type: 3}
+      classes: 01
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.00000035131657, y: -0.0165748, z: -0.16676417}
+      euler: {x: -0.000004325711, y: 180, z: -3.7816565e-13}
+      scale: 0.38
+    - name: Ammo pouches
+      prefab: {fileID: 7181481835807072532, guid: e6576dbe0ffb4e04d96b637daa24e90b, type: 3}
+      classes: 02
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.0000007493388, y: 0.105621934, z: 0.0002220124}
+      euler: {x: -0.000004325711, y: 180, z: 0}
+      scale: 1.08
+    - name: Toolbox
+      prefab: {fileID: 4337980536727441498, guid: 59acd335cbd226f44ade069d962cfb82, type: 3}
+      classes: 04
+      oneIn: 1
+      onPack: 1
+      digTool: -1
+      bone: 8
+      position: {x: -0.03789626, y: -0.4105906, z: 0.8934327}
+      euler: {x: 354.42456, y: 180, z: 0}
+      scale: 0.43069655
+    - name: Shovel
+      prefab: {fileID: 1155893467027323807, guid: 47e4f7be24ecdf341928ed4f52d205c6, type: 3}
+      classes: 04
+      oneIn: 1
+      onPack: 1
+      digTool: 0
+      bone: 8
+      position: {x: 0.0000014565004, y: -0.0874116, z: -0.30757755}
+      euler: {x: 354.42456, y: 180, z: 0}
+      scale: 0.9
+    - name: Pickaxe
+      prefab: {fileID: 8978983383766714750, guid: 0e151afd0475c5c45b6331fb71a5e266, type: 3}
+      classes: 04
+      oneIn: 1
+      onPack: 1
+      digTool: 1
+      bone: 8
+      position: {x: -0.003878422, y: -0.09059227, z: -0.31545573}
+      euler: {x: -0, y: 270, z: 354.42456}
+      scale: 0.75
+    - name: Axe
+      prefab: {fileID: 3885292357096256467, guid: ec111016c7e18aa489bc3f43c8c544f9, type: 3}
+      classes: 04
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.15269142, y: -0.12809217, z: -0.09749849}
+      euler: {x: 0.0000041581397, y: 344, z: -0.0000011923279}
+      scale: 0.72
+    - name: Field glasses
+      prefab: {fileID: 5684970396014016621, guid: 460b2cd5c1c269541bc634da9060437f, type: 3}
+      classes: 0305
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 8
+      position: {x: 0.00000036499037, y: -0.041504987, z: 0.20474327}
+      euler: {x: 275.57544, y: 0, z: 0}
+      scale: 0.72
+    - name: Satchel
+      prefab: {fileID: 5367395815095865130, guid: 3b8b528f039b18d4bb44d17465c5be27, type: 3}
+      classes: 05
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.09899641, y: 0.0069437623, z: -0.027810192}
+      euler: {x: -0.0000007511518, y: 260, z: -0.0000042599936}
+      scale: 0.62
+    - name: Tin mug
+      prefab: {fileID: 1089792072975736836, guid: 1c9fb014fb332304db74087e76e7702d, type: 3}
+      classes: 
+      oneIn: 3
+      onPack: 1
+      digTool: -1
+      bone: 8
+      position: {x: 0.15328585, y: -0.083044745, z: -0.22941282}
+      euler: {x: -0, y: 90, z: 5.575429}
+      scale: 0.62
+  - team: 2
+    cap: {fileID: 2600373405840026054, guid: 403409b848cbfe0498f239b0dd7e1350, type: 3}
+    gasMask: {fileID: 4092153881896224569, guid: bf5df2cd4b8ad4a47b43ee72bf3fca62, type: 3}
+    pack: {fileID: 7370232490730244644, guid: d431ae9cd81bfd14599f31a000f33419, type: 3}
+    packPosition: {x: -0.000006847172, y: -0.018688757, z: -0.054675147}
+    packEuler: {x: 5.5754285, y: 0, z: 0}
+    packDepth: 0.12263648
+    items:
+    - name: Water bottle
+      prefab: {fileID: 648500332980332559, guid: 3b10dab1babca6b45ab77b20f275dc87, type: 3}
+      classes: 0001030405
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.113285236, y: -0.045381308, z: -0.13616973}
+      euler: {x: -0.0000032146295, y: 138, z: 0.0000028944653}
+      scale: 0.8
+    - name: Water bottle
+      prefab: {fileID: 648500332980332559, guid: 3b10dab1babca6b45ab77b20f275dc87, type: 3}
+      classes: 02
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.1910429, y: -0.055381298, z: -0.03043357}
+      euler: {x: -0.0000004521609, y: 96.00001, z: 0.000004302014}
+      scale: 0.8
+    - name: Upper pouches
+      prefab: {fileID: 1270482133093062340, guid: 3c2e89549a0ea6f4f853657720a5ed50, type: 3}
+      classes: 000204
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0, y: 0.18822908, z: -0.008859777}
+      euler: {x: 0.000004325711, y: 0, z: 0}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 7106142203808275540, guid: bae8a3024113ed64b89e845925bd07a9, type: 3}
+      classes: 00
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.008954854, y: 0.11381769, z: -0.13636905}
+      euler: {x: -0.0000043151736, y: 176, z: 0.0000003017463}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 7106142203808275540, guid: bae8a3024113ed64b89e845925bd07a9, type: 3}
+      classes: 01
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.16817804, y: 0.11381769, z: -0.0398639}
+      euler: {x: -0.0000007511518, y: 99.99999, z: 0.0000042599936}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 7106142203808275540, guid: bae8a3024113ed64b89e845925bd07a9, type: 3}
+      classes: 01
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.10816776, y: 0.11381769, z: -0.122570395}
+      euler: {x: -0.000003111656, y: 224, z: -0.0000030048911}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 7106142203808275540, guid: bae8a3024113ed64b89e845925bd07a9, type: 3}
+      classes: 03
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.17433155, y: 0.11381769, z: -0.016584365}
+      euler: {x: -0.00000015096491, y: 268, z: -0.0000043230757}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 7106142203808275540, guid: bae8a3024113ed64b89e845925bd07a9, type: 3}
+      classes: 03
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.14464645, y: 0.11381769, z: -0.08742542}
+      euler: {x: -0.0000020307984, y: 242, z: -0.000003819376}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 7106142203808275540, guid: bae8a3024113ed64b89e845925bd07a9, type: 3}
+      classes: 03
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.008954854, y: 0.11381769, z: -0.13636905}
+      euler: {x: -0.0000043151736, y: 176, z: 0.0000003017463}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 7106142203808275540, guid: bae8a3024113ed64b89e845925bd07a9, type: 3}
+      classes: 04
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.1176103, y: 0.11381769, z: -0.11644281}
+      euler: {x: -0.000002894466, y: 228, z: -0.0000032146295}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 7106142203808275540, guid: bae8a3024113ed64b89e845925bd07a9, type: 3}
+      classes: 05
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.008954854, y: 0.11381769, z: -0.13636905}
+      euler: {x: -0.0000043151736, y: 176, z: 0.0000003017463}
+      scale: 1
+    - name: Pouch
+      prefab: {fileID: 7106142203808275540, guid: bae8a3024113ed64b89e845925bd07a9, type: 3}
+      classes: 05
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.0666827, y: 0.11381769, z: -0.13606992}
+      euler: {x: -0.000003819376, y: 208, z: -0.0000020307984}
+      scale: 1
+    - name: Grenade
+      prefab: {fileID: 3429175667724130998, guid: 15c42c8a46f94064d8b0e905dbc031b4, type: 3}
+      classes: 00
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.19460149, y: -0.05341786, z: -0.044667717}
+      euler: {x: -0.0000007511518, y: 260, z: -0.0000042599936}
+      scale: 0.9
+    - name: Grenade
+      prefab: {fileID: 3429175667724130998, guid: 15c42c8a46f94064d8b0e905dbc031b4, type: 3}
+      classes: 00
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.15064643, y: -0.05341786, z: -0.1119667}
+      euler: {x: -0.0000024189062, y: 236, z: -0.000003586177}
+      scale: 0.9
+    - name: Knife
+      prefab: {fileID: 8063924053998386341, guid: 9b8881c0fbb3d8045bc78f4ee5cd112c, type: 3}
+      classes: 0003
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.07295669, y: 0.08594346, z: -0.14855564}
+      euler: {x: 0.0000020307984, y: 298, z: 180}
+      scale: 0.8
+    - name: First aid kit
+      prefab: {fileID: 7888358981939075044, guid: f281bc33191a33d48aaa6b157ebaa913, type: 3}
+      classes: 01
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.19499122, y: -0.0165748, z: -0.03775844}
+      euler: {x: -0.0000006020225, y: 262, z: -0.0000042836136}
+      scale: 0.38
+    - name: First aid kit
+      prefab: {fileID: 7888358981939075044, guid: f281bc33191a33d48aaa6b157ebaa913, type: 3}
+      classes: 01
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.00000035123878, y: -0.0165748, z: -0.16765401}
+      euler: {x: -0.000004325711, y: 180, z: -3.7816565e-13}
+      scale: 0.38
+    - name: Ammo pouches
+      prefab: {fileID: 1270482133093062340, guid: 3c2e89549a0ea6f4f853657720a5ed50, type: 3}
+      classes: 02
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: 0.0000007492709, y: 0.105621934, z: -0.0005555898}
+      euler: {x: -0.000004325711, y: 180, z: 0}
+      scale: 1.08
+    - name: Toolbox
+      prefab: {fileID: 4337980536727441498, guid: 59acd335cbd226f44ade069d962cfb82, type: 3}
+      classes: 04
+      oneIn: 1
+      onPack: 1
+      digTool: -1
+      bone: 8
+      position: {x: -0.03789626, y: -0.47358972, z: 0.8848411}
+      euler: {x: 354.42456, y: 180, z: 0}
+      scale: 0.43069655
+    - name: Shovel
+      prefab: {fileID: 3894412079738886139, guid: 43ea6740d022f6f44be423cc33302c71, type: 3}
+      classes: 04
+      oneIn: 1
+      onPack: 1
+      digTool: 0
+      bone: 8
+      position: {x: -0.00000042104588, y: -0.13643585, z: -0.31480494}
+      euler: {x: 354.42456, y: 180, z: 0}
+      scale: 0.9
+    - name: Pickaxe
+      prefab: {fileID: 8978983383766714750, guid: 0e151afd0475c5c45b6331fb71a5e266, type: 3}
+      classes: 04
+      oneIn: 1
+      onPack: 1
+      digTool: 1
+      bone: 8
+      position: {x: -0.003878422, y: -0.15359141, z: -0.32404736}
+      euler: {x: -0, y: 270, z: 354.42456}
+      scale: 0.75
+    - name: Axe
+      prefab: {fileID: 3885292357096256467, guid: ec111016c7e18aa489bc3f43c8c544f9, type: 3}
+      classes: 04
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.15291515, y: -0.12809217, z: -0.09756264}
+      euler: {x: 0.0000041581397, y: 344, z: -0.0000011923279}
+      scale: 0.72
+    - name: Field glasses
+      prefab: {fileID: 6091405106129951762, guid: 9424e1dea1c3cd648a8d966656632bc9, type: 3}
+      classes: 0305
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 8
+      position: {x: 0.00000036499037, y: -0.044732954, z: 0.21727094}
+      euler: {x: 275.57544, y: 0, z: 0}
+      scale: 0.72
+    - name: Satchel
+      prefab: {fileID: 5367395815095865130, guid: 3b8b528f039b18d4bb44d17465c5be27, type: 3}
+      classes: 05
+      oneIn: 1
+      onPack: 0
+      digTool: -1
+      bone: 0
+      position: {x: -0.09992028, y: 0.0069437623, z: -0.027973091}
+      euler: {x: -0.0000007511518, y: 260, z: -0.0000042599936}
+      scale: 0.62
+    - name: Tin mug
+      prefab: {fileID: 1089792072975736836, guid: 1c9fb014fb332304db74087e76e7702d, type: 3}
+      classes: 
+      oneIn: 3
+      onPack: 1
+      digTool: -1
+      bone: 8
+      position: {x: 0.28143117, y: -0.14611474, z: -0.2372786}
+      euler: {x: -0, y: 90, z: 5.575429}
+      scale: 0.62
+  mud: {r: 0.87, g: 0.81, b: 0.73, a: 1}

@@ -37,17 +37,36 @@
     <Compile Include="../../Assets/Scripts/Networking/SoldierPoseRules.cs" Link="Game/SoldierPoseRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/ChatRules.cs" Link="Game/ChatRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/DigRules.cs" Link="Game/DigRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/LoadoutData.cs" Link="Game/LoadoutData.cs" />
     <Compile Include="../../Assets/Scripts/Networking/JoinAddress.cs" Link="Game/JoinAddress.cs" />
     <Compile Include="../../Assets/Scripts/Networking/JoinRules.cs" Link="Game/JoinRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/PlayerNameRules.cs" Link="Game/PlayerNameRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/ServerLaunchOptions.cs" Link="Game/ServerLaunchOptions.cs" />
     <Compile Include="../../Assets/Scripts/Teams/Teams.cs" Link="Game/Teams.cs" />
+    <Compile Include="../../Assets/Scripts/Teams/SoldierNames.cs" Link="Game/SoldierNames.cs" />
+    <Compile Include="../../Assets/Scripts/Characters/SoldierLookRules.cs" Link="Game/SoldierLookRules.cs" />
     <Compile Include="../../Assets/Scripts/Teams/RoundRules.cs" Link="Game/RoundRules.cs" />
     <Compile Include="../../Assets/Scripts/Teams/AttackSecureRules.cs" Link="Game/AttackSecureRules.cs" />
     <Compile Include="../../Assets/Scripts/Teams/ScoreRules.cs" Link="Game/ScoreRules.cs" />
     <Compile Include="../../Assets/Scripts/Teams/TeamBalanceRules.cs" Link="Game/TeamBalanceRules.cs" />
     <Compile Include="../../Assets/Scripts/UI/ObjectiveEventType.cs" Link="Game/ObjectiveEventType.cs" />
+    <Compile Include="../../Assets/Scripts/UI/ObjectiveTelegramRules.cs" Link="Game/ObjectiveTelegramRules.cs" />
+    <Compile Include="../../Assets/Scripts/World/AmbienceRules.cs" Link="Game/AmbienceRules.cs" />
+    <Compile Include="../../Assets/Scripts/World/BoundsRules.cs" Link="Game/BoundsRules.cs" />
+    <Compile Include="../../Assets/Scripts/Garrison/GarrisonRules.cs" Link="Game/GarrisonRules.cs" />
+    <Compile Include="../../Assets/Scripts/World/ShellingRules.cs" Link="Game/ShellingRules.cs" />
+    <Compile Include="../../Assets/Scripts/Teams/FrontLineRules.cs" Link="Game/FrontLineRules.cs" />
+    <Compile Include="../../Assets/Scripts/Garrison/SmokeRules.cs" Link="Game/SmokeRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/FieldKitRules.cs" Link="Game/FieldKitRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/SpawnSwoopRules.cs" Link="Game/SpawnSwoopRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/DeployMapRules.cs" Link="Game/DeployMapRules.cs" />
+    <Compile Include="../../Assets/Scripts/UI/NewspaperRules.cs" Link="Game/NewspaperRules.cs" />
+    <Compile Include="../../Assets/Scripts/UI/KillPhotoRules.cs" Link="Game/KillPhotoRules.cs" />
+    <Compile Include="../../Assets/Scripts/UI/KillFilmRules.cs" Link="Game/KillFilmRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/StrikeRules.cs" Link="Game/StrikeRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/GasRules.cs" Link="Game/GasRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/WeaponProfiles.cs" Link="Game/WeaponProfiles.cs" />
+    <Compile Include="../../Assets/Scripts/Weapons/SurfaceRules.cs" Link="Game/SurfaceRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/HeldActionRules.cs" Link="Game/HeldActionRules.cs" />
     <Compile Include="../../Assets/Editor/BuildVersion.cs" Link="Game/BuildVersion.cs" />
   </ItemGroup>

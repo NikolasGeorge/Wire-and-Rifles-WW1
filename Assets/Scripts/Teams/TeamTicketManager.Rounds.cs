@@ -99,6 +99,8 @@ public partial class TeamTicketManager
         // Warmup is free play in any mode; the attack starts with round 1.
         attacker = Team.Neutral;
         ServerSyncAttackState();
+        ServerClearFrontLine();
+        frontWarmupSet = false;
 
         ServerSetPhase(RoundPhase.Warmup, 0f);
     }
@@ -110,6 +112,7 @@ public partial class TeamTicketManager
             case RoundPhase.Warmup:
                 connectedPlayers = ServerManager.Clients.Count;
                 syncConnectedPlayers.Value = connectedPlayers;
+                ServerTickFrontWarmup();
 
                 if (RoundRules.HasEnoughPlayers(connectedPlayers, minPlayersToStart))
                 {
@@ -130,6 +133,10 @@ public partial class TeamTicketManager
                 if (IsAttackRound)
                 {
                     ServerTickAttackRound();
+                }
+                else if (IsFrontRound)
+                {
+                    ServerTickFrontLine();
                 }
                 else if (roundTimeLimitMinutes > 0f && TickPhaseTimer())
                 {
@@ -189,6 +196,7 @@ public partial class TeamTicketManager
     {
         ServerResetWorld();
         ServerClearScores();
+        ServerClearFallen(newMatch, replayRound ? roundNumber : -1);
 
         if (newMatch)
         {
@@ -219,7 +227,7 @@ public partial class TeamTicketManager
     private void ServerGoLive()
     {
         bleedTimer = 0f;
-        float seconds = IsAttackRound ? SectorSeconds : roundTimeLimitMinutes > 0f ? roundTimeLimitMinutes * 60f : 0f;
+        float seconds = IsAttackRound ? SectorSeconds : IsFrontRound ? FrontStageSeconds(frontStage) : roundTimeLimitMinutes > 0f ? roundTimeLimitMinutes * 60f : 0f;
         ServerSetPhase(RoundPhase.Live, seconds);
 
         Debug.Log("Round " + roundNumber + " is live.");
@@ -362,6 +370,11 @@ public partial class TeamTicketManager
             TerrainDigManager.Instance.ServerResetForNewMatch();
         }
 
+        if (GarrisonManager.Instance != null)
+        {
+            GarrisonManager.Instance.ServerResetForNewMatch();
+        }
+
         ServerResetMatchState();
     }
 
@@ -383,6 +396,12 @@ public partial class TeamTicketManager
         GUI.depth = -10;
         EnsureStyles();
 
+        // The front page first; the banner and the scoreboard after it.
+        if (Newspaper.IsUp)
+        {
+            return;
+        }
+
         if (result != MatchState.InProgress)
         {
             DrawResultBanner(result, networked);
@@ -391,12 +410,14 @@ public partial class TeamTicketManager
         {
             DrawRoundStatus();
             DrawSectorBanner();
+            DrawFrontBanner();
         }
 
         if (networked)
         {
             DrawKillFeed();
             DrawScoreboard();
+            DrawRollOfFallen();
         }
     }
 
@@ -407,33 +428,37 @@ public partial class TeamTicketManager
             return;
         }
 
-        statusTitleStyle = new GUIStyle(GUI.skin.label)
+        statusTitleStyle = GuiFonts.Heading(new GUIStyle(GUI.skin.label)
         {
             alignment = TextAnchor.MiddleCenter,
             fontSize = 26,
             fontStyle = FontStyle.Bold
-        };
+        });
 
-        statusSubStyle = new GUIStyle(GUI.skin.label)
+        statusSubStyle = GuiFonts.Typed(new GUIStyle(GUI.skin.label)
         {
             alignment = TextAnchor.MiddleCenter,
-            fontSize = 14,
+            fontSize = 15,
             fontStyle = FontStyle.Bold
-        };
+        });
 
-        resultStyle = new GUIStyle(GUI.skin.label)
+        resultStyle = GuiFonts.Heading(new GUIStyle(GUI.skin.label)
         {
             alignment = TextAnchor.MiddleCenter,
             fontSize = 46,
             fontStyle = FontStyle.Bold
-        };
+        });
 
-        resultSubStyle = new GUIStyle(GUI.skin.label)
+        resultSubStyle = GuiFonts.Typed(new GUIStyle(GUI.skin.label)
         {
             alignment = TextAnchor.MiddleCenter,
             fontSize = 20
-        };
+        });
     }
+
+    // GuiScale units from the top of the screen to the bottom of the clock's
+    // sub line below (DrawRoundStatus); the objective markers sit under it.
+    public const float RoundStatusBottom = 62f;
 
     // Top-centre strip, above the ticket counters: warmup / countdown / clock.
     private void DrawRoundStatus()
@@ -460,6 +485,10 @@ public partial class TeamTicketManager
                     string role = RoleLabel(LocalPlayerTeam());
                     sub = "ATTACK AND SECURE   |   " + (role.Length > 0 ? "YOU ARE " + role + "   |   " : "") + sub;
                 }
+                else if (IsFrontRound)
+                {
+                    sub = "FRONT LINE   |   TAKE YOUR TRENCH   |   " + sub;
+                }
                 titleColor = new Color(1f, 0.85f, 0.4f);
                 break;
 
@@ -467,6 +496,12 @@ public partial class TeamTicketManager
                 if (IsAttackRound)
                 {
                     DrawAttackRoundStatus(out title, out sub, out titleColor);
+                    break;
+                }
+
+                if (IsFrontRound)
+                {
+                    DrawFrontRoundStatus(out title, out sub, out titleColor);
                     break;
                 }
 
@@ -555,6 +590,11 @@ public partial class TeamTicketManager
         if (LastEndReason == RoundEndReason.SectorsTaken || LastEndReason == RoundEndReason.AttackHeld)
         {
             return AttackReasonLine(result);
+        }
+
+        if (LastEndReason == RoundEndReason.TrenchTaken)
+        {
+            return ResultName(result) + " took the enemy trench";
         }
 
         if (LastEndReason == RoundEndReason.TimeLimit)

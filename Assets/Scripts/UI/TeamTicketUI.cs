@@ -25,6 +25,9 @@ public class TeamTicketUI : MonoBehaviour
         {
             localPlayerTeam = FindLocalPlayerTeam();
         }
+
+        GuiFonts.Heading(alliedPowersTicketText);
+        GuiFonts.Heading(centralPowersTicketText);
     }
 
     private void OnEnable()

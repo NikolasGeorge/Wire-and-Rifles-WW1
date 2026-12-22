@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6122eb43833baa0479d8b225f2377888, type: 3}
+  m_Name: ImpactEffects
+  m_EditorClassIdentifier: Assembly-CSharp::ImpactEffects
+  effects:
+  - surface: 0
+    prefab: {fileID: 100002, guid: 56bfc2f4b4a0c534c8ef3d0fd1124c44, type: 3}
+    recolour: 0
+    colour: {r: 1, g: 1, b: 1, a: 1}
+  - surface: 1
+    prefab: {fileID: 100002, guid: d39ab699aa314a147969fd483aa55205, type: 3}
+    recolour: 0
+    colour: {r: 1, g: 1, b: 1, a: 1}
+  - surface: 2
+    prefab: {fileID: 100002, guid: 20b31fcfaed0cb842a56fbbe2419428f, type: 3}
+    recolour: 0
+    colour: {r: 1, g: 1, b: 1, a: 1}
+  - surface: 3
+    prefab: {fileID: 100002, guid: 00fedc70b62a31e448e8ccc298257b56, type: 3}
+    recolour: 0
+    colour: {r: 1, g: 1, b: 1, a: 1}
+  - surface: 4
+    prefab: {fileID: 100002, guid: fc7f8379080d0a844ad699b91bfd56f0, type: 3}
+    recolour: 1
+    colour: {r: 0.62, g: 0.52, b: 0.38, a: 1}
+  - surface: 5
+    prefab: {fileID: 100002, guid: 3b1513bcb86426b4795879be6a128ed7, type: 3}
+    recolour: 1
+    colour: {r: 0.38, g: 0.07, b: 0.06, a: 0.45}

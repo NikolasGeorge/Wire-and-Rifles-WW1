@@ -7,8 +7,35 @@ using System;
 //
 // Heights can be in any one unit (TerrainDigManager passes normalised
 // heightmap values), as long as every argument uses the same one.
+// What is in item slot 3. Everyone has the shovel; the engineer may take a
+// pickaxe instead (LoadoutData). Sent between client and server by value.
+public enum DigTool : byte
+{
+    Shovel = 0,
+    Pickaxe = 1
+}
+
 public static class DigRules
 {
+    // How much of TerrainDigManager.depthPerScoop one scoop moves. The
+    // pickaxe breaks ground twice as fast as the shovel but puts it back at a
+    // quarter of the shovel's speed. A class's own dig speed (engineer 2x) comes on top,
+    // as a deeper scoop: the second between scoops is the same for everyone.
+    public const float ShovelDig = 1f;
+    public const float ShovelFill = 2f;
+    public const float PickaxeDig = 2f;
+    public const float PickaxeFill = 0.5f;
+
+    public static float ScoopStrength(DigTool tool, bool fill)
+    {
+        if (tool == DigTool.Pickaxe)
+        {
+            return fill ? PickaxeFill : PickaxeDig;
+        }
+
+        return fill ? ShovelFill : ShovelDig;
+    }
+
     // Share of the scoop radius dug at full strength. The rest feathers out
     // to the rim, so a few scoops make a flat floor instead of a bowl.
     public const float FlatShare = 0.55f;

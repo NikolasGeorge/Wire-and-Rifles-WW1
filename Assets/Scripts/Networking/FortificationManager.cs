@@ -31,7 +31,7 @@ public enum FortificationType : byte
 //   damaged by enemy fire and repaired by friendly shovel work.
 // - Class boundaries: Engineer owns structures and wire; the ammo box
 //   belongs to Support and the med box to Medic.
-public class FortificationManager : NetworkBehaviour
+public partial class FortificationManager : NetworkBehaviour
 {
     public static FortificationManager Instance { get; private set; }
 
@@ -82,6 +82,25 @@ public class FortificationManager : NetworkBehaviour
     public int GetSupplies(Team team)
     {
         return team == Team.CentralPowers ? syncCentralSupplies.Value : syncAlliedSupplies.Value;
+    }
+
+    // Pays for something that is not a structure (manning a garrison post).
+    public bool ServerTrySpendSupplies(Team team, int cost)
+    {
+        if (!IsServerInitialized || team == Team.Neutral || cost < 0)
+        {
+            return false;
+        }
+
+        SyncVar<int> pool = team == Team.CentralPowers ? syncCentralSupplies : syncAlliedSupplies;
+
+        if (pool.Value < cost)
+        {
+            return false;
+        }
+
+        pool.Value -= cost;
+        return true;
     }
 
     // Pieces whose whole point is sitting where the player put them, rather
@@ -343,6 +362,7 @@ public class FortificationManager : NetworkBehaviour
         }
 
         StopAllCoroutines();
+        ServerClearStrikes();
 
         foreach (StructureRecord record in serverStructures)
         {
@@ -1114,10 +1134,10 @@ public class FortificationManager : NetworkBehaviour
             return;
         }
 
-        // Upper bound is only an anti-cheat guard on client-reported bullet
-        // damage; it must stay well clear of a legitimate axe swing.
+        // Upper bound is only a guard against a runaway number; it must stay
+        // well clear of a legitimate axe swing (2400 on sandbags).
         float multiplier = GetDamageMultiplier(record.type, damageType);
-        float structureDamage = Mathf.Clamp(damage * multiplier, 0f, 2000f);
+        float structureDamage = Mathf.Clamp(damage * multiplier, 0f, 10000f);
         record.health -= structureDamage;
         record.dirty = true;
 
@@ -1323,6 +1343,13 @@ public class FortificationManager : NetworkBehaviour
             if (!record.Complete || record.type != wantedType)
             {
                 continue;
+            }
+
+            // The garrison's men too.
+            if (GarrisonManager.Instance != null)
+            {
+                GarrisonManager.Instance.ServerSupply(ammoCrates, record.team, SettledPosition(record), crateEffectRadius,
+                    crateEffectInterval, medHealPerTick);
             }
 
             players ??= FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None);
@@ -1542,9 +1569,9 @@ public class FortificationManager : NetworkBehaviour
     }
 
     [ObserversRpc]
-    private void ObserversWorldFlareVisual(Vector3 origin, Vector3 velocity, float burnSeconds)
+    private void ObserversWorldFlareVisual(Vector3 origin, Vector3 velocity, float burnSeconds, Team team)
     {
-        FlareVisual.Spawn(origin, velocity, burnSeconds);
+        FlareVisual.Spawn(origin, velocity, burnSeconds, team != ClassSelectHud.LastKnownTeam);
     }
 
     // A burning flare that keeps revealing enemies underneath it for as long
@@ -1558,7 +1585,7 @@ public class FortificationManager : NetworkBehaviour
             return;
         }
 
-        ObserversWorldFlareVisual(origin, velocity, burnSeconds);
+        ObserversWorldFlareVisual(origin, velocity, burnSeconds, spottingTeam);
         RunPersistentEffect(ServerFlareRoutine(origin, velocity, spottingTeam, burnSeconds, radius));
     }
 
@@ -1605,6 +1632,12 @@ public class FortificationManager : NetworkBehaviour
                     {
                         target.ServerApplySpotted(spottingTeam);
                     }
+                }
+
+                // Garrison soldiers are spotted the same way.
+                if (GarrisonManager.Instance != null)
+                {
+                    GarrisonManager.Instance.ServerSpotNear(position, radius, spottingTeam);
                 }
             }
 

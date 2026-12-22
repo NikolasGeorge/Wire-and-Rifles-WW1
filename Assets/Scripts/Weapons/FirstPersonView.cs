@@ -288,11 +288,20 @@ public class FirstPersonView : MonoBehaviour
     {
         pendingBoltAt = -1f;
         StartAction(HeldAction.Reload, seconds, strokes, boltAction);
+        SoldierTracks.NoteReload(setup, seconds, strokes, boltAction);
     }
 
-    public void PlaySwing() => StartAction(HeldAction.Swing, HeldActionRules.SwingSeconds);
+    public void PlaySwing()
+    {
+        StartAction(HeldAction.Swing, HeldActionRules.SwingSeconds);
+        SoldierTracks.NoteSwing(setup);
+    }
 
-    public void PlayThrow() => StartAction(HeldAction.Throw, HeldActionRules.ThrowSeconds);
+    public void PlayThrow()
+    {
+        StartAction(HeldAction.Throw, HeldActionRules.ThrowSeconds);
+        SoldierTracks.NoteThrow(setup);
+    }
 
     private void StartAction(HeldAction next, float seconds, int strokes = 1, bool boltAction = false)
     {
@@ -392,6 +401,11 @@ public class FirstPersonView : MonoBehaviour
         bool hasHeld = ResolveHeld(out Held held);
 
         UpdateBodyMotion(dt, out Vector3 bobShift, out Vector3 bobAngles);
+
+        // Down out of the way while he puts his gas mask on or takes it off.
+        float lowered = GasMask.Local != null && GasMask.Local.gameObject == gameObject ? GasMask.Local.Lowered : 0f;
+        bobShift += Vector3.down * (0.5f * lowered);
+        bobAngles.x -= 35f * lowered;
         PlaceMotionRoot(MotionRoot, hasHeld ? held : default, pose, bobShift, bobAngles);
         HideThrown(held, hasHeld && pose.released);
 

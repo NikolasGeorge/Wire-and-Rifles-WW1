@@ -69,6 +69,15 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
+        public void ThePickaxeDigsFasterAndFillsSlowerThanTheShovel()
+        {
+            Assert.That(DigRules.ScoopStrength(DigTool.Shovel, false), Is.EqualTo(1f));
+            Assert.That(DigRules.ScoopStrength(DigTool.Shovel, true), Is.EqualTo(2f));
+            Assert.That(DigRules.ScoopStrength(DigTool.Pickaxe, false), Is.GreaterThan(DigRules.ScoopStrength(DigTool.Shovel, false)));
+            Assert.That(DigRules.ScoopStrength(DigTool.Pickaxe, true), Is.EqualTo(0.25f * DigRules.ScoopStrength(DigTool.Shovel, true)));
+        }
+
+        [Test]
         public void TrenchWallBaseIsTheDigLimitOnFlatGround()
         {
             Assert.That(DigRules.TrenchWallBase(1f, 1f, 1f, 0.6f), Is.EqualTo(0f).Within(0.0001f));

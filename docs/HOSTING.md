@@ -31,6 +31,12 @@ The game remembers your name, password and the last address you joined.
 
 The host panel (Esc while hosting) has a **GAME MODE** switch:
 
+- **Front Line** (the default): every point starts neutral. Each side has 2
+  minutes to take its own trench, dig and build; nobody can go past his
+  trench until then. Then the middle opens. Whoever takes the middle must hold it for 5 minutes (it starts
+  again for the other side if it changes hands). Then they have 5 minutes
+  to take the enemy's trench, which wins the round. If they fail, they
+  must hold the middle again while the other side attacks it. Every death costs a ticket.
 - **Conquest**: hold most of the objectives to drain the other team's
   tickets. The team with tickets left wins.
 - **Attack and Secure**: one team attacks, the other defends. Only the
@@ -43,7 +49,7 @@ The host panel (Esc while hosting) has a **GAME MODE** switch:
   sides every round.
 
 Switching mode in warmup applies straight away; later it restarts the match.
-A dedicated server takes `-mode attack` or `-mode conquest`.
+A dedicated server takes `-mode front`, `-mode conquest` or `-mode attack`.
 
 ## Managing players
 
@@ -129,7 +135,7 @@ Every build folder has two scripts:
   | `-maxplayers` | Most players at once | 32 |
   | `-minplayers` | Players needed before warmup ends | 2 |
   | `-password` | Players must type this to join (no spaces) | none |
-  | `-mode` | `conquest` or `attack` (Attack and Secure) | conquest |
+  | `-mode` | `front` (Front Line), `conquest` or `attack` (Attack and Secure) | front |
 
 - **StopServer.bat** stops it. Closing the StartServer window does not stop
   the server, because the server has no window of its own.

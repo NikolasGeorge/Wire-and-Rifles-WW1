@@ -21,7 +21,9 @@ public enum GameAction
     Slot2,
     Slot3,
     Slot4,
-    Revive
+    Slot5,
+    Revive,
+    GasMask
 }
 
 // Central, persistent client settings (Graphics / Audio / Keybinds /
@@ -30,6 +32,14 @@ public enum GameAction
 //
 // Input code reads keys through Held()/Pressed() instead of touching
 // Keyboard.current directly, which is what makes rebinding work.
+// Volume sliders in Options > Audio, under the master volume.
+public enum SoundCategory
+{
+    Weapons,
+    Effects,
+    Interface,
+}
+
 public static class GameSettings
 {
     // ---- Graphics ----
@@ -45,6 +55,9 @@ public static class GameSettings
     // ---- Audio ----
     public static float MasterVolume;
     public static bool Muted;
+    public static float WeaponsVolume = 1f;   // gunfire, reloads, bolts, explosions
+    public static float EffectsVolume = 1f;   // footsteps, melee, tools, suppression ring
+    public static float InterfaceVolume = 1f; // hit/kill sounds, telegram keys
 
     // ---- Gameplay ----
     public static bool TapToBuild;   // tap Interact to latch build/repair, vs. hold
@@ -84,7 +97,9 @@ public static class GameSettings
         { GameAction.Slot2, Key.Digit2 },
         { GameAction.Slot3, Key.Digit3 },
         { GameAction.Slot4, Key.Digit4 },
-        { GameAction.Revive, Key.E }
+        { GameAction.Slot5, Key.Digit5 },
+        { GameAction.Revive, Key.E },
+        { GameAction.GasMask, Key.Q }
     };
 
     // Apply saved settings at startup, before any scene input runs.
@@ -112,6 +127,9 @@ public static class GameSettings
 
         MasterVolume = PlayerPrefs.GetFloat("aud_master", 1f);
         Muted = PlayerPrefs.GetInt("aud_muted", 0) == 1;
+        WeaponsVolume = Mathf.Clamp01(PlayerPrefs.GetFloat("aud_weapons", 1f));
+        EffectsVolume = Mathf.Clamp01(PlayerPrefs.GetFloat("aud_effects", 1f));
+        InterfaceVolume = Mathf.Clamp01(PlayerPrefs.GetFloat("aud_interface", 1f));
 
         TapToBuild = PlayerPrefs.GetInt("gp_tapbuild", 0) == 1;
         ToggleAds = PlayerPrefs.GetInt("gp_toggleads", 0) == 1;
@@ -149,6 +167,9 @@ public static class GameSettings
 
         PlayerPrefs.SetFloat("aud_master", MasterVolume);
         PlayerPrefs.SetInt("aud_muted", Muted ? 1 : 0);
+        PlayerPrefs.SetFloat("aud_weapons", WeaponsVolume);
+        PlayerPrefs.SetFloat("aud_effects", EffectsVolume);
+        PlayerPrefs.SetFloat("aud_interface", InterfaceVolume);
 
         PlayerPrefs.SetInt("gp_tapbuild", TapToBuild ? 1 : 0);
         PlayerPrefs.SetInt("gp_toggleads", ToggleAds ? 1 : 0);
@@ -183,6 +204,22 @@ public static class GameSettings
     public static void ApplyAudio()
     {
         AudioListener.volume = Muted ? 0f : Mathf.Clamp01(MasterVolume);
+    }
+
+    // Each sound scales its own volume by its category (read at play time,
+    // or every frame for loops, so the sliders act live). Master and Mute
+    // stay on the AudioListener.
+    public static float Volume(SoundCategory category)
+    {
+        Load();
+
+        switch (category)
+        {
+            case SoundCategory.Weapons: return WeaponsVolume;
+            case SoundCategory.Effects: return EffectsVolume;
+            case SoundCategory.Interface: return InterfaceVolume;
+            default: return 1f;
+        }
     }
 
     // ---- Keybinds ----

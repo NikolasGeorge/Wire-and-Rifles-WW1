@@ -1,0 +1,7 @@
+The files as they were downloaded:
+
+ShellIncoming1  freesound_community-incoming-mortar-2-86032.mp3
+ShellIncoming2  freesound_community-incoming-mortar-3-86033.mp3
+ShellIncoming3  freesound_community-incoming-mortar-4-104654.mp3
+ShellBurst      flutie8211-bomb-and-echo-3-590449.mp3
+ShellBurstFar   youssefmizani-distant-fiery-explosion-510624.mp3

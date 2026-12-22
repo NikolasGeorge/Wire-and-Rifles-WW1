@@ -20,7 +20,7 @@ public static class ProceduralAudio
     {
         if (clip != null)
         {
-            AudioSource.PlayClipAtPoint(clip, position, Mathf.Clamp01(volume));
+            AudioSource.PlayClipAtPoint(clip, position, Mathf.Clamp01(volume) * GameSettings.Volume(SoundCategory.Effects));
         }
     }
 

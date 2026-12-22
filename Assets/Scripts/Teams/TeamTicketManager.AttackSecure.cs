@@ -15,13 +15,15 @@ using UnityEngine;
 // players may spawn on points their team fully holds, so the attackers'
 // forward spawns move up as sectors fall.
 //
-// Conquest (the default) is the original mode and is untouched by this file.
+// Conquest is the original mode and is untouched by this file; Front Line (the
+// default) is in TeamTicketManager.FrontLine.cs.
 public partial class TeamTicketManager
 {
     [Header("Game Mode")]
-    [Tooltip("Conquest: hold most objectives to drain the enemy's tickets. Attack and Secure: one team takes the " +
-        "objectives sector by sector against the clock. The host can switch mode from the host panel.")]
-    public GameMode gameMode = GameMode.Conquest;
+    [Tooltip("Front Line: take your trench, dig in, hold the middle, then attack the enemy trench. Conquest: hold most " +
+        "objectives to drain the enemy's tickets. Attack and Secure: one team takes the objectives sector by sector " +
+        "against the clock. The host can switch mode from the host panel.")]
+    public GameMode gameMode = GameMode.FrontLine;
 
     [Header("Attack and Secure")]
     [Tooltip("The team that attacks in round 1.")]
@@ -84,7 +86,7 @@ public partial class TeamTicketManager
         return !IsAttackRound || AttackSecureRules.PaysTickets(GameMode.AttackAndSecure, team, Attacker);
     }
 
-    private bool UsesObjectiveBleed => !IsAttackRound;
+    private bool UsesObjectiveBleed => !IsAttackRound && !IsFrontRound;
 
     // ---- Host controls ----
 
@@ -104,6 +106,10 @@ public partial class TeamTicketManager
         if (phase != RoundPhase.Warmup)
         {
             ServerStartPreRound(true);
+        }
+        else
+        {
+            frontWarmupSet = false;
         }
     }
 
@@ -128,8 +134,17 @@ public partial class TeamTicketManager
         activeSector = 0;
         sectorZones.Clear();
         zoneSectors = new int[0];
+        ServerClearFrontLine();
 
         RefreshObjectivesList();
+
+        if (gameMode == GameMode.FrontLine && objectives != null && ServerSetUpFrontLine())
+        {
+            attacker = Team.Neutral;
+            sectorCount = 0;
+            ServerSyncAttackState();
+            return;
+        }
 
         if (gameMode == GameMode.AttackAndSecure && objectives != null)
         {
@@ -161,7 +176,7 @@ public partial class TeamTicketManager
         attacker = AttackSecureRules.AttackerForRound(firstAttackingTeam, roundNumber, swapAttackersEachRound);
         Team defender = AttackSecureRules.OtherTeam(attacker);
 
-        zoneSectors = AttackSecureRules.AssignSectors(DistancesFromAttackers(), ManualSectors(), attacker);
+        zoneSectors = AttackSecureRules.AssignSectors(DistancesFrom(attacker, sectorZones), ManualSectors(), attacker);
         sectorCount = AttackSecureRules.SectorCount(zoneSectors);
         lastPressingTime = float.NegativeInfinity;
 
@@ -177,19 +192,19 @@ public partial class TeamTicketManager
             + " sector(s) " + DescribeSectors() + ".");
     }
 
-    // How far each objective lies along the line from the attacking base to
-    // the defending base. Without both bases, letter order stands in.
-    private float[] DistancesFromAttackers()
+    // How far each objective lies along the line from a team's base to the
+    // enemy's. Without both bases, letter order stands in.
+    private static float[] DistancesFrom(Team team, List<ObjectiveCaptureZone> zones)
     {
-        float[] distances = new float[sectorZones.Count];
-        Transform attackBase = TeamSpawnArea.GetSpawnPoint(attacker);
-        Transform defendBase = TeamSpawnArea.GetSpawnPoint(AttackSecureRules.OtherTeam(attacker));
+        float[] distances = new float[zones.Count];
+        Transform attackBase = TeamSpawnArea.GetSpawnPoint(team);
+        Transform defendBase = TeamSpawnArea.GetSpawnPoint(AttackSecureRules.OtherTeam(team));
 
         if (attackBase == null || defendBase == null)
         {
             for (int i = 0; i < distances.Length; i++)
             {
-                distances[i] = attacker == Team.CentralPowers ? -i : i;
+                distances[i] = team == Team.CentralPowers ? -i : i;
             }
 
             return distances;
@@ -202,7 +217,7 @@ public partial class TeamTicketManager
 
         for (int i = 0; i < distances.Length; i++)
         {
-            Vector3 offset = sectorZones[i].transform.position - from;
+            Vector3 offset = zones[i].transform.position - from;
             offset.y = 0f;
             distances[i] = Vector3.Dot(offset, direction);
         }

@@ -246,6 +246,25 @@ public class PlayerSuppression : MonoBehaviour
             return;
         }
 
+        ServerApplyShotSuppression(weapon.GetSuppressionWeightAt, start, end, shooterTeam, attackerClientId, hitTarget);
+    }
+
+    // The same for a shooter that is not a player's rifle (garrison
+    // soldiers): weightAt gives the suppression weight at a distance.
+    public static void ServerApplyShotSuppression(System.Func<float, float> weightAt, Vector3 start, Vector3 end,
+        Team shooterTeam, int attackerClientId, NetworkObject hitTarget = null)
+    {
+        if (weightAt == null)
+        {
+            return;
+        }
+
+        // Garrison soldiers at the windows are pinned the same way.
+        if (GarrisonManager.Instance != null)
+        {
+            GarrisonManager.Instance.ServerShotPassed(weightAt, start, end, shooterTeam);
+        }
+
         foreach (PlayerSuppression victim in all)
         {
             PlayerNetworkSetup victimSetup = victim.setup;
@@ -277,7 +296,7 @@ public class PlayerSuppression : MonoBehaviour
                 // Weighted by what that round could have done at this range,
                 // so a far-off shot with the damage bled out of it is far
                 // less alarming than one that could have killed you.
-                float potentialDamage = weapon.GetSuppressionWeightAt(Vector3.Distance(start, chest));
+                float potentialDamage = weightAt(Vector3.Distance(start, chest));
 
                 // A round that actually connected counts for more. This
                 // upgrades the near-miss the victim already qualified for
@@ -517,7 +536,8 @@ public class PlayerSuppression : MonoBehaviour
         // Death overrides the normal envelope entirely: the ring rides out
         // whatever it was doing at the moment of death, then falls silent
         // over a fixed duration instead of tracking suppression any further.
-        float target = ringDeathFadeActive ? 0f : maxRingVolume * Mathf.Max(level, blastShake);
+        float target = ringDeathFadeActive ? 0f : maxRingVolume * Mathf.Max(level, blastShake)
+            * GameSettings.Volume(SoundCategory.Effects);
 
         if (ringSource == null)
         {

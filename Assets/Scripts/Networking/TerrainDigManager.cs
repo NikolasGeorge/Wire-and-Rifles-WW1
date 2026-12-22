@@ -10,7 +10,7 @@ using UnityEngine;
 //   surface. Unity heightmaps cannot overhang, so tunnels are impossible.
 // - Digging is blocked near placed structures, so wire and sandbags cannot
 //   be undermined.
-// - Every class can dig; Engineer digs at its buildDigMultiplier rate.
+// - Every class can dig; Engineer moves buildDigMultiplier times as much.
 // - Fill (Shift) restores ground back toward the original height, never
 //   above it — no player-made mounds.
 //
@@ -23,11 +23,18 @@ public class TerrainDigManager : NetworkBehaviour
 {
     public static TerrainDigManager Instance { get; private set; }
 
+    // Raised wherever a dig or crater is applied to this machine's terrain
+    // (clients, and a server with no local client): the point and the
+    // radius it reached. Map dressing that stands on the ground
+    // (GroundSettle) follows it down.
+    public static event System.Action<Vector3, float> Dug;
+    public static event System.Action GroundReset;
+
     [Header("Dig Shape")]
     [Tooltip("Meters below the original surface a player can dig. ~3 feet.")]
     public float maxDigDepth = 0.9f;
     public float digRadius = 1.5f;
-    [Tooltip("Meters of depth removed per scoop at the dig center.")]
+    [Tooltip("Meters of depth moved per scoop at the dig center, before the tool's share of it (DigRules.ScoopStrength) and the class's dig speed.")]
     public float depthPerScoop = 0.1f;
     [Tooltip("Shovel scoops dig to one level floor (maxDigDepth below the lowest ground the scoop covers). On a " +
         "slope the uphill side may go this much deeper than maxDigDepth to keep the floor level; past that it steps.")]
@@ -35,8 +42,8 @@ public class TerrainDigManager : NetworkBehaviour
 
     [Header("Dig Rules")]
     public float maxDigDistance = 4f;
-    [Tooltip("Seconds between scoops at 1x dig speed.")]
-    public float scoopInterval = 0.8f;
+    [Tooltip("Seconds between scoops, the same for every class (a faster digger moves more per scoop).")]
+    public float scoopInterval = 1f;
 
     private struct DigOp
     {
@@ -54,6 +61,10 @@ public class TerrainDigManager : NetworkBehaviour
     private Terrain terrain;
     private TerrainData terrainData;
     private float[,] originalHeights;
+    // Samples dug since the last reset (x, z, inclusive): a reset puts back
+    // only these, not the whole 2049 x 2049 heightmap.
+    private RectInt dugSamples;
+    private bool anyDug;
 
     // Ops that arrived before the terrain finished initializing (Fish-Net
     // delivers the late-join sync RPCs before Start runs). Replayed once
@@ -204,20 +215,21 @@ public class TerrainDigManager : NetworkBehaviour
             return;
         }
 
-        // Rate limit per player, honoring the class dig multiplier.
-        float digMultiplier = Mathf.Max(0.1f, PlayerClasses.Get(setup.AssignedClass).buildDigMultiplier);
-        float interval = scoopInterval / digMultiplier;
-
+        // Rate limit per player.
         if (serverNextScoopTime.TryGetValue(sender.ClientId, out float nextAllowed) && Time.time < nextAllowed)
         {
             return;
         }
 
-        serverNextScoopTime[sender.ClientId] = Time.time + interval * 0.9f;
+        serverNextScoopTime[sender.ClientId] = Time.time + scoopInterval * 0.9f;
 
-        serverOps.Add(new DigOp { point = point, fill = fill, radiusScale = 1f, scoopMultiplier = 1f });
-        ObserversApplyDig(point, fill, 1f, 1f);
-        ServerApplyWithoutLocalClient(point, fill, 1f, 1f);
+        // The tool he spawned with, not what the client says.
+        float strength = DigRules.ScoopStrength(setup.AssignedDigTool, fill)
+            * Mathf.Max(0.1f, PlayerClasses.Get(setup.AssignedClass).buildDigMultiplier);
+
+        serverOps.Add(new DigOp { point = point, fill = fill, radiusScale = 1f, scoopMultiplier = strength });
+        ObserversApplyDig(point, fill, 1f, strength);
+        ServerApplyWithoutLocalClient(point, fill, 1f, strength);
     }
 
     // Server-only: explosion crater — one big wide scoop. Only craters when
@@ -321,7 +333,23 @@ public class TerrainDigManager : NetworkBehaviour
 
         if (terrainData != null && originalHeights != null)
         {
-            terrainData.SetHeights(0, 0, originalHeights);
+            if (anyDug)
+            {
+                float[,] patch = new float[dugSamples.height, dugSamples.width];
+
+                for (int z = 0; z < dugSamples.height; z++)
+                {
+                    for (int x = 0; x < dugSamples.width; x++)
+                    {
+                        patch[z, x] = originalHeights[dugSamples.y + z, dugSamples.x + x];
+                    }
+                }
+
+                terrainData.SetHeights(dugSamples.x, dugSamples.y, patch);
+                anyDug = false;
+            }
+
+            GroundReset?.Invoke();
         }
     }
 
@@ -465,10 +493,11 @@ public class TerrainDigManager : NetworkBehaviour
         float normalizedAllowance = levelFloorSlopeAllowance / size.y;
         float sampleSpacing = size.x / (resolution - 1);
 
-        // Shovel scoops (the 1x ops from RequestDig) have a flat bottom and dig
-        // to one level floor; explosion craters keep their bowl and dig a
-        // fixed depth below each spot (DigRules).
-        bool shovel = Mathf.Approximately(radiusScale, 1f) && Mathf.Approximately(scoopMultiplier, 1f);
+        // Scoops by hand (the 1x wide ops from RequestDig, whatever the tool)
+        // have a flat bottom and dig to one level floor; explosion craters
+        // (wider) keep their bowl and dig a fixed depth below each spot
+        // (DigRules).
+        bool shovel = Mathf.Approximately(radiusScale, 1f);
         float scoopLowestOriginal = float.MaxValue;
 
         for (int z = 0; z < height; z++)
@@ -511,5 +540,19 @@ public class TerrainDigManager : NetworkBehaviour
         }
 
         terrainData.SetHeights(minX, minZ, patch);
+        RectInt touched = new RectInt(minX, minZ, width, height);
+
+        if (anyDug)
+        {
+            int left = Mathf.Min(dugSamples.xMin, touched.xMin);
+            int bottom = Mathf.Min(dugSamples.yMin, touched.yMin);
+            dugSamples = new RectInt(left, bottom, Mathf.Max(dugSamples.xMax, touched.xMax) - left, Mathf.Max(dugSamples.yMax, touched.yMax) - bottom);
+        }
+        else
+        {
+            dugSamples = touched;
+            anyDug = true;
+        }
+        Dug?.Invoke(point, effectiveRadius);
     }
 }

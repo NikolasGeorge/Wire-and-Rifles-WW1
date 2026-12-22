@@ -5,7 +5,8 @@ using UnityEngine;
 
 // Spawns a player object for a connection once it has picked a class.
 // Replaces Fish-Net's automatic PlayerSpawner so class selection can gate
-// spawning both on join and after death.
+// spawning both on join and after death. That component must not be in the scene
+// at all: it hooks in from Awake, so it spawns bodies even when switched off.
 public class ClassSpawnManager : NetworkBehaviour
 {
     public static ClassSpawnManager Instance { get; private set; }
@@ -249,7 +250,7 @@ public class ClassSpawnManager : NetworkBehaviour
     // into GetZonesSortedByLetter(), valid only while that team owns the zone.
     [ServerRpc(RequireOwnership = false)]
     public void RequestSpawn(Team requestedTeam, PlayerClass playerClass, int weaponIndex,
-        GrenadeType grenade, EquipmentType equipment1, EquipmentType equipment2,
+        GrenadeType grenade, EquipmentType equipment1, EquipmentType equipment2, DigTool digTool,
         int spawnObjectiveIndex, NetworkConnection sender = null)
     {
         if (sender == null || playerPrefab == null)
@@ -334,12 +335,14 @@ public class ClassSpawnManager : NetworkBehaviour
                 weaponIndex = clampedIndex,
                 grenade = grenade,
                 equipment1 = equipment1,
-                equipment2 = equipment2
+                equipment2 = equipment2,
+                digTool = digTool
             });
 
             setup.pendingGrenade = sanitized.grenade;
             setup.pendingEquipment1 = sanitized.equipment1;
             setup.pendingEquipment2 = sanitized.equipment2;
+            setup.pendingDigTool = sanitized.digTool;
         }
 
         ServerManager.Spawn(instance, sender);

@@ -43,7 +43,10 @@ public enum RoundEndReason : byte
     SectorsTaken = 3,
 
     // Attack and Secure: the sector clock ran out with no attacker on a point.
-    AttackHeld = 4
+    AttackHeld = 4,
+
+    // Front Line: a side took the enemy's trench.
+    TrenchTaken = 5
 }
 
 public static class RoundRules

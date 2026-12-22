@@ -58,6 +58,36 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
+        public void DigToolValuesAreStable()
+        {
+            // Shovel must stay 0: it is what everyone has.
+            Assert.That((byte)DigTool.Shovel, Is.EqualTo(0));
+            Assert.That((byte)DigTool.Pickaxe, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void EquipmentTypeValuesAreStable()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That((byte)EquipmentType.AmmoPouch, Is.EqualTo(0));
+                Assert.That((byte)EquipmentType.Bandages, Is.EqualTo(1));
+                Assert.That((byte)EquipmentType.MedicalKit, Is.EqualTo(2));
+                Assert.That((byte)EquipmentType.AmmoCrate, Is.EqualTo(3));
+                Assert.That((byte)EquipmentType.FlareGun, Is.EqualTo(5));
+                Assert.That((byte)EquipmentType.Binoculars, Is.EqualTo(6));
+                Assert.That((byte)EquipmentType.Wirecutters, Is.EqualTo(7));
+                Assert.That((byte)EquipmentType.CommandWhistle, Is.EqualTo(9));
+                Assert.That((byte)EquipmentType.Axe, Is.EqualTo(11));
+                Assert.That((byte)EquipmentType.FragGrenade, Is.EqualTo(13));
+                Assert.That((byte)EquipmentType.SmokeGrenade, Is.EqualTo(14));
+                Assert.That((byte)EquipmentType.StickGrenade, Is.EqualTo(15));
+                Assert.That((byte)EquipmentType.IncendiaryGrenade, Is.EqualTo(16));
+                Assert.That((byte)EquipmentType.Toolbox, Is.EqualTo(12));
+            });
+        }
+
+        [Test]
         public void WeaponFireModeValuesAreStable()
         {
             Assert.Multiple(() =>
@@ -120,6 +150,7 @@ namespace WireAndRifles.Tests
                 Assert.That((byte)RoundEndReason.TimeLimit, Is.EqualTo(2));
                 Assert.That((byte)RoundEndReason.SectorsTaken, Is.EqualTo(3));
                 Assert.That((byte)RoundEndReason.AttackHeld, Is.EqualTo(4));
+                Assert.That((byte)RoundEndReason.TrenchTaken, Is.EqualTo(5));
             });
         }
 
@@ -131,6 +162,21 @@ namespace WireAndRifles.Tests
             {
                 Assert.That((byte)GameMode.Conquest, Is.EqualTo(0));
                 Assert.That((byte)GameMode.AttackAndSecure, Is.EqualTo(1));
+                Assert.That((byte)GameMode.FrontLine, Is.EqualTo(2));
+            });
+        }
+
+        [Test]
+        public void FrontStageValuesAreStable()
+        {
+            // None must stay 0: an unsynced client is in no Front Line round.
+            Assert.Multiple(() =>
+            {
+                Assert.That((byte)FrontStage.None, Is.EqualTo(0));
+                Assert.That((byte)FrontStage.Prepare, Is.EqualTo(1));
+                Assert.That((byte)FrontStage.Middle, Is.EqualTo(2));
+                Assert.That((byte)FrontStage.Hold, Is.EqualTo(3));
+                Assert.That((byte)FrontStage.Assault, Is.EqualTo(4));
             });
         }
     }

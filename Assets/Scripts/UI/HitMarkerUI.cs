@@ -202,13 +202,13 @@ public class HitMarkerUI : MonoBehaviour
 
         if (isHeadshot && headshotKillSound != null)
         {
-            audioSource.PlayOneShot(headshotKillSound, headshotKillSoundVolume);
+            audioSource.PlayOneShot(headshotKillSound, headshotKillSoundVolume * GameSettings.Volume(SoundCategory.Interface));
             return;
         }
 
         if (killSound != null)
         {
-            audioSource.PlayOneShot(killSound, killSoundVolume);
+            audioSource.PlayOneShot(killSound, killSoundVolume * GameSettings.Volume(SoundCategory.Interface));
         }
     }
 

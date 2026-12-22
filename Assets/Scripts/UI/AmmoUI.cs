@@ -6,6 +6,11 @@ public class AmmoUI : MonoBehaviour
     public BoltActionRifle rifle;
     public TMP_Text ammoText;
 
+    private void Awake()
+    {
+        GuiFonts.Heading(ammoText);
+    }
+
     private void Update()
     {
         if (rifle == null || ammoText == null)

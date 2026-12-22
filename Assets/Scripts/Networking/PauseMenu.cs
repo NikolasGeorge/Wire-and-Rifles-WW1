@@ -293,20 +293,20 @@ public class PauseMenu : MonoBehaviour
 
     private void DrawAudio()
     {
-        GUILayout.BeginHorizontal();
-        GUILayout.Label("Master Volume", RowLabelStyle(), GUILayout.Width(160f));
+        float master = VolumeRow("Master Volume", GameSettings.MasterVolume);
 
-        float volume = GUILayout.HorizontalSlider(GameSettings.MasterVolume, 0f, 1f,
-            GUILayout.Width(200f), GUILayout.Height(28f));
-
-        GUILayout.Label(Mathf.RoundToInt(volume * 100f) + "%", CenterValueStyle(), GUILayout.Width(50f));
-        GUILayout.EndHorizontal();
-
-        if (!Mathf.Approximately(volume, GameSettings.MasterVolume))
+        if (!Mathf.Approximately(master, GameSettings.MasterVolume))
         {
-            GameSettings.MasterVolume = volume;
+            GameSettings.MasterVolume = master;
             GameSettings.ApplyAudio(); // live, persisted on close
         }
+
+        GUILayout.Space(8f);
+
+        // Each scales its own sounds as they play (live, persisted on close).
+        GameSettings.WeaponsVolume = VolumeRow("Weapons", GameSettings.WeaponsVolume);
+        GameSettings.EffectsVolume = VolumeRow("Effects", GameSettings.EffectsVolume);
+        GameSettings.InterfaceVolume = VolumeRow("Interface", GameSettings.InterfaceVolume);
 
         GUILayout.Space(10f);
 
@@ -422,6 +422,21 @@ public class PauseMenu : MonoBehaviour
     }
 
     // Left-aligned label + right-aligned ON/OFF toggle button in one row.
+    // A 0-100% slider in 1% steps.
+    private float VolumeRow(string label, float value)
+    {
+        GUILayout.BeginHorizontal();
+        GUILayout.Label(label, RowLabelStyle(), GUILayout.Width(160f));
+
+        float result = GUILayout.HorizontalSlider(value, 0f, 1f, GUILayout.Width(200f), GUILayout.Height(28f));
+        result = Mathf.Round(result * 100f) / 100f;
+
+        GUILayout.Label(Mathf.RoundToInt(result * 100f) + "%", CenterValueStyle(), GUILayout.Width(50f));
+        GUILayout.EndHorizontal();
+
+        return Mathf.Approximately(result, value) ? value : result;
+    }
+
     private bool ToggleRow(string label, bool value)
     {
         GUILayout.BeginHorizontal();
@@ -447,12 +462,12 @@ public class PauseMenu : MonoBehaviour
 
     private static GUIStyle TitleStyle()
     {
-        GUIStyle style = new GUIStyle(GUI.skin.label)
+        GUIStyle style = GuiFonts.Heading(new GUIStyle(GUI.skin.label)
         {
-            fontSize = 24,
+            fontSize = 28,
             fontStyle = FontStyle.Bold,
             alignment = TextAnchor.MiddleCenter
-        };
+        });
         style.normal.textColor = Color.white;
         return style;
     }

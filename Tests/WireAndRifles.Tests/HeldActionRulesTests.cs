@@ -102,6 +102,24 @@ namespace WireAndRifles.Tests
             Assert.That(HeldActionRules.BoltSeconds(1.2f), Is.LessThan(1.2f - HeldActionRules.BoltDelay));
         }
 
+        // Others see the wind-up before the damage, and so does he.
+        [Test]
+        public void ASwingComesDownAsItLands()
+        {
+            float lands = HeldActionRules.SwingHitSeconds / HeldActionRules.SwingSeconds;
+            float down = HeldActionRules.Evaluate(HeldAction.Swing, lands).pitch;
+
+            for (float t = 0f; t <= 1f; t += 0.01f)
+            {
+                Assert.That(HeldActionRules.Evaluate(HeldAction.Swing, t).pitch, Is.LessThanOrEqualTo(down + 1e-3f), "lowest as it lands");
+            }
+
+            Assert.That(HeldActionRules.Evaluate(HeldAction.Swing, lands * 0.7f).pitch, Is.LessThan(-20f), "raised well before");
+            Assert.That(HeldActionRules.SwingHitSeconds, Is.InRange(0.3f, 0.7f), "time to see it coming");
+            Assert.That(HeldActionRules.SwingSeconds, Is.LessThan(1f), "over before the next one");
+            Assert.That(HeldActionRules.SwingClipStart, Is.InRange(0.1f, 0.3f), "still winding up (furthest back at 0.4)");
+        }
+
         [Test]
         public void OutOfRangeTimesClampAndNaNIsRest()
         {

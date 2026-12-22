@@ -19,9 +19,11 @@ using HeldStance = WeaponVisuals.HeldStance;
 // - crouch: hips lowered with the feet kept on the ground by IK, so a
 //   crouched player's hitboxes really are lower
 // - the upper body bends to the synced look pitch
+// - downed or killed, a fall clip takes the whole body until he stands up
+//   again (PlayFall, StandUp); a hit that does not drop him makes him
+//   flinch (PlayHit)
 // Inputs come from PlayerNetworkSetup.PoseBits (SoldierPoseRules). Lives on
-// the Animator's object so OnAnimatorIK reaches it. Pauses the animator
-// while the player is downed or dead so the downed pose owns the body. The
+// the Animator's object so OnAnimatorIK reaches it. The
 // controller and every grip are built by Tools > Wire and Warfare > Set Up
 // Soldier Animations. ExecuteAlways only so the editor previews get the
 // crouch IK; the runtime logic is play-mode only.
@@ -56,6 +58,62 @@ public class SoldierAnimationDriver : MonoBehaviour
     // Editor previews: pose a stance before anything is in the hands.
     public HeldStance? StanceOverride { get; set; }
 
+    // Pose bits from somewhere other than a player (garrison soldiers).
+    public System.Func<ushort> poseSource;
+
+    // Soles on the ground after the animation: the clips carry their own hip
+    // height (measured up to half a metre above this rig's rest pose), so
+    // the whole rig is moved up or down each frame until the lowest foot is
+    // on the ground. groundHeight = the world height of that ground (null =
+    // the movement root's, i.e. the player's feet).
+    public bool groundFeet = true;
+    public System.Func<float> groundHeight;
+    public float groundOffset;
+
+    // Measured on the soldier rig (rest pose, baked mesh): the toe bone is
+    // 0.01 m above the sole, the foot (ankle) bone 0.12 m.
+    private const float SoleUnderToes = 0.01f;
+    private const float SoleUnderAnkle = 0.12f;
+    private Transform[] groundBones;
+    private float soleUnderGroundBones;
+
+    // Where the soles are now (world height), from the foot bones.
+    public bool SoleHeight(out float sole)
+    {
+        sole = 0f;
+
+        if (groundBones == null || groundBones.Length == 0)
+        {
+            return false;
+        }
+
+        float lowest = float.MaxValue;
+
+        foreach (Transform bone in groundBones)
+        {
+            lowest = Mathf.Min(lowest, bone.position.y);
+        }
+
+        sole = lowest - soleUnderGroundBones;
+        return true;
+    }
+
+    public void GroundFeet()
+    {
+        if (!groundFeet || !SoleHeight(out float sole))
+        {
+            return;
+        }
+
+        float ground = (groundHeight != null ? groundHeight() : movementRoot != null ? movementRoot.position.y : transform.position.y) + groundOffset;
+        float shift = ground - sole;
+
+        if (Mathf.Abs(shift) > 0.001f)
+        {
+            transform.position += Vector3.up * shift;
+        }
+    }
+
     public int HeldSlot
     {
         get => heldSlot;
@@ -82,6 +140,7 @@ public class SoldierAnimationDriver : MonoBehaviour
     {
         public GameObject instance;
         public HeldStance stance;
+        public bool grenade; // cooked and thrown
         public Vector3 gripPosition;
         public Quaternion gripRotation;
         public float gripScale;
@@ -95,17 +154,22 @@ public class SoldierAnimationDriver : MonoBehaviour
         public Vector3 stowPosition;
         public Quaternion stowRotation;
         public float stowScale;
+        public bool toEyes;
+        public Vector3 eyePoint;
     }
 
-    private readonly Prop[] props = new Prop[5]; // by slot, 1-4
+    private readonly Prop[] props = new Prop[SoldierPoseRules.MaxSlot + 1]; // by slot, 1-5
     private int heldSlot = 1;
+
+    // How much further back a slung gun hangs, over a pack (SoldierKit).
+    public float PackDepth { get; set; }
 
     private PlayerNetworkHealth health;
     private PlayerNetworkSetup setup;
     private Vector3 lastPosition;
     private bool hasLastPosition;
     private int holdLayer = -1, leftGripLayer = -1, rightGripLayer = -1, upperLayer = -1;
-    private float holdWeight, rightGripWeight, leftHandWeight;
+    private float holdWeight, rightGripWeight, leftHandWeight, eyeWeight;
     private Transform[] spineBones;
     private Transform rightHand, rightUpperArm, rightForearm, leftUpperArm, leftForearm, leftHand;
 
@@ -129,6 +193,171 @@ public class SoldierAnimationDriver : MonoBehaviour
     private static readonly int SwingId = Animator.StringToHash("Swing");
     private static readonly int ThrowSpeedId = Animator.StringToHash("ThrowSpeed");
 
+    // ---- Falling and getting hit (clips put in by SoldierAnimationSetup) ----
+
+    private static readonly int[] FallIds =
+        { Animator.StringToHash("Fall1"), Animator.StringToHash("Fall2"), Animator.StringToHash("Fall3") };
+    private static readonly int LocomotionId = Animator.StringToHash("Locomotion");
+    private static readonly int EmptyId = Animator.StringToHash("Empty");
+    private static readonly int[] HitIds = { Animator.StringToHash("Hit1"), Animator.StringToHash("Hit2") };
+
+    // The clips start standing: his feet are put on the ground at the start
+    // and the rig is left at that height for the rest of the fall.
+    private const float FallGroundSeconds = 0.12f;
+    private const float HitInterval = 0.3f;
+
+    private int hitLayer = -1;
+    private int fallId;
+    private float fallStarted;
+    private float nextHit;
+
+    // Down (or dead): a fall clip has the body until StandUp.
+    public bool Fallen { get; private set; }
+
+    // The breech of the gun in his hands, and the gun's own axes.
+    public bool TryGetBreech(out Vector3 position, out Quaternion frame)
+    {
+        Prop held = props[1];
+        position = Vector3.zero;
+        frame = Quaternion.identity;
+
+        if (heldSlot != 1 || held == null || held.instance == null || held.grips == null || !held.grips.valid)
+        {
+            return false;
+        }
+
+        held.grips.Breech(held.instance.transform, out position, out frame);
+        return true;
+    }
+
+    // False if this rig cannot (hidden, or no clips): the caller lays the
+    // body down itself. instant = already lying there (joined late).
+    public bool PlayFall(int fall, bool instant)
+    {
+        if (!Application.isPlaying || animator == null || !animator.gameObject.activeInHierarchy
+            || animator.runtimeAnimatorController == null)
+        {
+            return false;
+        }
+
+        int id = FallIds[Mathf.Clamp(fall, 0, FallIds.Length - 1)];
+        animator.enabled = true;
+
+        if (!animator.HasState(0, id))
+        {
+            return false;
+        }
+
+        Fallen = true;
+        LookYaw = 0f;
+        fallId = id;
+        fallStarted = Time.time;
+        action = HeldAction.None;
+        pendingBoltAt = -1f;
+
+        if (throwHeld)
+        {
+            ReleaseThrow();
+        }
+
+        if (!instant)
+        {
+            animator.CrossFadeInFixedTime(id, 0.08f, 0, 0f);
+            return true;
+        }
+
+        CrouchWeight = 0f;
+        PitchDegrees = 0f;
+        FadeForFall(1f);
+        animator.Play(id, 0, 0f);
+        animator.Update(0f);
+        GroundFeet();
+        animator.Play(id, 0, 1f);
+        animator.Update(0f);
+        fallStarted = Time.time - 1f;
+        return true;
+    }
+
+    // Revived, or the post manned again.
+    public void StandUp()
+    {
+        if (!Fallen)
+        {
+            return;
+        }
+
+        Fallen = false;
+        hasLastPosition = false;
+
+        if (animator == null || !animator.gameObject.activeInHierarchy)
+        {
+            return;
+        }
+
+        animator.enabled = true;
+        animator.CrossFadeInFixedTime(LocomotionId, 0.3f, 0, 0f);
+
+        foreach (int layer in new[] { upperLayer, hitLayer })
+        {
+            if (layer >= 0)
+            {
+                animator.Play(EmptyId, layer, 0f);
+                animator.SetLayerWeight(layer, 1f);
+            }
+        }
+    }
+
+    // A flinch of the back and head; the hands stay on what they hold.
+    public void PlayHit()
+    {
+        if (Fallen || hitLayer < 0 || animator == null || !animator.isActiveAndEnabled || Time.time < nextHit)
+        {
+            return;
+        }
+
+        nextHit = Time.time + HitInterval;
+        animator.CrossFadeInFixedTime(HitIds[Random.Range(0, HitIds.Length)], 0.04f, hitLayer, 0f);
+    }
+
+    private void UpdateFall()
+    {
+        // Come to rest: nothing left to animate until he gets up.
+        if (!animator.enabled)
+        {
+            return;
+        }
+
+        float k = 1f - Mathf.Exp(-14f * Time.deltaTime);
+        CrouchWeight = Mathf.Lerp(CrouchWeight, 0f, k);
+        PitchDegrees = Mathf.Lerp(PitchDegrees, 0f, k);
+        FadeForFall(k);
+
+        if (Time.time - fallStarted > 0.5f && !animator.IsInTransition(0))
+        {
+            AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(0);
+
+            if (info.shortNameHash == fallId && info.normalizedTime >= 1f)
+            {
+                animator.enabled = false;
+            }
+        }
+    }
+
+    // The clip takes the whole body; only the right hand stays closed on
+    // what it held.
+    private void FadeForFall(float k)
+    {
+        holdWeight = Mathf.Lerp(holdWeight, 0f, k);
+        leftHandWeight = Mathf.Lerp(leftHandWeight, 0f, k);
+        rightGripWeight = Mathf.Lerp(rightGripWeight, 1f, k);
+
+        if (holdLayer >= 0) animator.SetLayerWeight(holdLayer, holdWeight);
+        if (leftGripLayer >= 0) animator.SetLayerWeight(leftGripLayer, leftHandWeight);
+        if (rightGripLayer >= 0) animator.SetLayerWeight(rightGripLayer, rightGripWeight);
+        if (upperLayer >= 0) animator.SetLayerWeight(upperLayer, Mathf.Lerp(animator.GetLayerWeight(upperLayer), 0f, k));
+        if (hitLayer >= 0) animator.SetLayerWeight(hitLayer, Mathf.Lerp(animator.GetLayerWeight(hitLayer), 0f, k));
+    }
+
     public HeldStance Stance
     {
         get
@@ -138,7 +367,7 @@ public class SoldierAnimationDriver : MonoBehaviour
                 return StanceOverride.Value;
             }
 
-            Prop held = heldSlot >= 1 && heldSlot <= 4 ? props[heldSlot] : null;
+            Prop held = heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot ? props[heldSlot] : null;
             return held != null ? held.stance : heldSlot == 1 ? HeldStance.Rifle : HeldStance.Kit;
         }
     }
@@ -181,6 +410,7 @@ public class SoldierAnimationDriver : MonoBehaviour
         leftGripLayer = hasController ? animator.GetLayerIndex("LeftGrip") : -1;
         rightGripLayer = hasController ? animator.GetLayerIndex("RightGrip") : -1;
         upperLayer = hasController ? animator.GetLayerIndex("Upper") : -1;
+        hitLayer = hasController ? animator.GetLayerIndex("Hit") : -1;
         hasThrowSpeed = false;
 
         if (hasController)
@@ -209,6 +439,22 @@ public class SoldierAnimationDriver : MonoBehaviour
         }
 
         spineBones = bones.ToArray();
+        Transform leftToes = animator.GetBoneTransform(HumanBodyBones.LeftToes);
+        Transform rightToes = animator.GetBoneTransform(HumanBodyBones.RightToes);
+        Transform leftFoot = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+        Transform rightFoot = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+
+        if (leftToes != null && rightToes != null)
+        {
+            groundBones = new[] { leftToes, rightToes };
+            soleUnderGroundBones = SoleUnderToes;
+        }
+        else if (leftFoot != null && rightFoot != null)
+        {
+            groundBones = new[] { leftFoot, rightFoot };
+            soleUnderGroundBones = SoleUnderAnkle;
+        }
+
         rightHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
         rightUpperArm = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
         rightForearm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
@@ -221,6 +467,12 @@ public class SoldierAnimationDriver : MonoBehaviour
     {
         if (!Application.isPlaying || animator == null)
         {
+            return;
+        }
+
+        if (Fallen)
+        {
+            UpdateFall();
             return;
         }
 
@@ -269,7 +521,7 @@ public class SoldierAnimationDriver : MonoBehaviour
         animator.SetFloat(MoveXId, local.x, moveDamp, dt);
         animator.SetFloat(MoveZId, local.z, moveDamp, dt);
 
-        ushort pose = setup != null ? setup.PoseBits : (ushort)0;
+        ushort pose = poseSource != null ? poseSource() : setup != null ? setup.PoseBits : (ushort)0;
         HeldSlot = SoldierPoseRules.HeldSlot(pose);
         Sprinting = SoldierPoseRules.IsSprinting(pose);
         Aiming = SoldierPoseRules.IsAiming(pose);
@@ -280,7 +532,7 @@ public class SoldierAnimationDriver : MonoBehaviour
         float pitchTarget = Sprinting ? 0f : SoldierPoseRules.Pitch(pose);
         PitchDegrees = Mathf.Lerp(PitchDegrees, pitchTarget, 1f - Mathf.Exp(-pitchBlendSpeed * dt));
 
-        bool cooking = SoldierPoseRules.IsCooking(pose) && heldSlot == 2;
+        bool cooking = SoldierPoseRules.IsCooking(pose) && (heldSlot == SoldierPoseRules.GrenadeSlot || HeldGrenade != null);
 
         if (cooking && !throwHeld)
         {
@@ -299,6 +551,12 @@ public class SoldierAnimationDriver : MonoBehaviour
             {
                 StartAction(HeldAction.Bolt, pendingBoltSeconds);
             }
+        }
+
+        // The garrison's men are told when by their own view.
+        if (poseSource == null)
+        {
+            LookAbout(AtEase(local), PlayerLookDegrees);
         }
 
         ApplyToAnimator(dt);
@@ -331,9 +589,11 @@ public class SoldierAnimationDriver : MonoBehaviour
             animator.SetLayerWeight(rightGripLayer, rightGripWeight);
         }
 
-        Prop held = heldSlot >= 1 && heldSlot <= 4 ? props[heldSlot] : null;
+        Prop held = heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot ? props[heldSlot] : null;
         bool busy = upperLayer >= 0 && (InUpperState(ThrowId) || InUpperState(SwingId));
-        bool wantLeft = held != null && held.leftHand && !busy && (!held.leftHandOnlyAiming || animator.GetBool(AimId));
+        bool looking = held != null && held.toEyes && Aiming && !Sprinting && !busy;
+        eyeWeight = Mathf.Lerp(eyeWeight, looking ? 1f : 0f, dt > 0f ? 1f - Mathf.Exp(-10f * dt) : 1f);
+        bool wantLeft = held != null && held.leftHand && !busy && (!held.leftHandOnlyAiming || animator.GetBool(AimId) || looking);
         leftHandWeight = Mathf.Lerp(leftHandWeight, wantLeft ? 1f : 0f, dt > 0f ? 1f - Mathf.Exp(-12f * dt) : 1f);
 
         // Left fingers close round the fore-end whenever the hand is on it.
@@ -365,12 +625,67 @@ public class SoldierAnimationDriver : MonoBehaviour
             return;
         }
 
+        SettleHeld();
+
+        if (Fallen)
+        {
+            if (Time.time - fallStarted < FallGroundSeconds)
+            {
+                GroundFeet();
+            }
+
+            ApplyPitch();
+            return;
+        }
+
+        GroundFeet();
         ApplyPitch();
+        ApplyLook();
         HeldPose pose = CurrentPose();
         HideThrownGrenade();
         ApplyAction(pose);
+        RaiseToEyes();
         PlaceLeftHand(pose);
     }
+
+    // Back to its place in the hand every frame. ApplyAction moves the gun
+    // apart from the hand (the hand may be at the bolt), and the next frame
+    // must not start from there: every bolt used to leave the rifle a little
+    // further off, until it hung in the air metres away.
+    private void SettleHeld()
+    {
+        Prop held = heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot ? props[heldSlot] : null;
+
+        if (held != null && held.instance != null && held.instance.transform.parent == rightHand)
+        {
+            held.instance.transform.SetLocalPositionAndRotation(held.gripPosition, held.gripRotation);
+        }
+    }
+
+    // Binoculars: the right hand brings them up so the eyepieces are at his
+    // eyes, looking where he looks; the left hand then takes its own side.
+    private void RaiseToEyes()
+    {
+        Prop held = heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot ? props[heldSlot] : null;
+        Transform head = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Head) : null;
+
+        if (held == null || !held.toEyes || held.instance == null || eyeWeight < 0.01f || head == null
+            || rightHand == null || rightUpperArm == null || rightForearm == null)
+        {
+            return;
+        }
+
+        Transform root = movementRoot != null ? movementRoot : transform;
+        Quaternion look = Quaternion.AngleAxis(PitchDegrees, root.right) * Quaternion.LookRotation(root.forward, Vector3.up);
+        Vector3 eyes = head.position + look * EyesFromHead;
+        Vector3 itemPosition = eyes - look * (held.eyePoint * held.instance.transform.lossyScale.x);
+        Quaternion handRotation = look * Quaternion.Inverse(held.gripRotation);
+        Vector3 handPosition = itemPosition - handRotation * (held.gripPosition * rightHand.lossyScale.x);
+        SolveTwoBone(rightUpperArm, rightForearm, rightHand, handPosition, handRotation, eyeWeight);
+    }
+
+    // Just in front of the eyes, from the head bone, looking straight ahead.
+    private static readonly Vector3 EyesFromHead = new Vector3(0f, 0.08f, 0.1f);
 
     // Bends the spine after the animation is written, so the weapon, head and
     // hitboxes all follow where the player looks. The chest is brought back
@@ -393,10 +708,73 @@ public class SoldierAnimationDriver : MonoBehaviour
         }
     }
 
+    // His head turned from the way he faces (degrees, positive = right). To
+    // look at only: this is the soldier others see, so the player himself
+    // never does, and it says nothing about where he aims.
+    public float LookYaw { get; set; }
+
+    public const float BotLookDegrees = 38f;
+    private const float PlayerLookDegrees = 28f;
+    private const float LookSpeed = 70f;
+    private float lookGoal;
+    private float nextLookAt;
+
+    // One way and another, now and then straight ahead, while he is free to;
+    // quickly back to the front the moment he is not.
+    public void LookAbout(bool free, float degrees)
+    {
+        if (!free)
+        {
+            lookGoal = 0f;
+            nextLookAt = Time.time + Random.Range(1f, 2.5f);
+        }
+        else if (Time.time >= nextLookAt)
+        {
+            lookGoal = Random.value < 0.3f ? 0f : Random.Range(-degrees, degrees);
+            nextLookAt = Time.time + Random.Range(1.6f, 4.5f);
+        }
+
+        float speed = free ? LookSpeed : LookSpeed * 4f;
+        float left = Mathf.Abs(lookGoal - LookYaw);
+        LookYaw = Mathf.MoveTowards(LookYaw, lookGoal, speed * Mathf.Clamp(left / 12f, 0.25f, 1f) * Time.deltaTime);
+    }
+
+    // A player looks about while he stands with nothing to do: his head is
+    // what others shoot at, so it is still whenever he moves or fights.
+    private bool AtEase(Vector3 localVelocity)
+    {
+        return localVelocity == Vector3.zero && !Aiming && !Sprinting && !throwHeld && action == HeldAction.None
+            && Time.time >= nextHit
+            && (upperLayer < 0 || (!animator.IsInTransition(upperLayer) && animator.GetCurrentAnimatorStateInfo(upperLayer).shortNameHash == EmptyId));
+    }
+
+    private void ApplyLook()
+    {
+        if (Mathf.Abs(LookYaw) < 0.1f || !animator.isHuman)
+        {
+            return;
+        }
+
+        Vector3 up = movementRoot != null ? movementRoot.up : Vector3.up;
+        Transform neck = animator.GetBoneTransform(HumanBodyBones.Neck);
+        Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+        float inNeck = neck != null ? 0.4f : 0f;
+
+        if (neck != null)
+        {
+            neck.rotation = Quaternion.AngleAxis(LookYaw * inNeck, up) * neck.rotation;
+        }
+
+        if (head != null)
+        {
+            head.rotation = Quaternion.AngleAxis(LookYaw * (1f - inNeck), up) * head.rotation;
+        }
+    }
+
     // The left hand on the fore-end, or on its way to the loading point.
     private void PlaceLeftHand(HeldPose pose)
     {
-        Prop held = heldSlot >= 1 && heldSlot <= 4 ? props[heldSlot] : null;
+        Prop held = heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot ? props[heldSlot] : null;
 
         if (held == null || held.instance == null || !held.instance.activeSelf
             || leftUpperArm == null || leftForearm == null || leftHand == null)
@@ -478,7 +856,7 @@ public class SoldierAnimationDriver : MonoBehaviour
     // a child of the hand, which may have left it).
     private void ApplyAction(HeldPose pose)
     {
-        Prop held = heldSlot >= 1 && heldSlot <= 4 ? props[heldSlot] : null;
+        Prop held = heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot ? props[heldSlot] : null;
 
         if (pose.IsRest || held == null || held.instance == null || !held.instance.activeSelf
             || rightHand == null || rightUpperArm == null || rightForearm == null)
@@ -535,6 +913,9 @@ public class SoldierAnimationDriver : MonoBehaviour
         }
     }
 
+    private Prop HeldGrenade => heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot && props[heldSlot] != null && props[heldSlot].grenade
+        ? props[heldSlot] : null;
+
     private void ReleaseThrow()
     {
         throwHeld = false;
@@ -549,7 +930,7 @@ public class SoldierAnimationDriver : MonoBehaviour
     // one comes up when the throw is over.
     private void HideThrownGrenade()
     {
-        Prop held = heldSlot == 2 ? props[2] : null;
+        Prop held = HeldGrenade;
 
         if (held == null || held.instance == null || upperLayer < 0 || animator == null || !Application.isPlaying)
         {
@@ -689,7 +1070,14 @@ public class SoldierAnimationDriver : MonoBehaviour
         PlayUpper("Throw", 0.1f);
     }
 
-    public void PlaySwing() => PlayUpper("Swing", 0.08f);
+    // Strikes HeldActionRules.SwingHitSeconds from now, as the damage lands.
+    public void PlaySwing()
+    {
+        if (animator != null && animator.isActiveAndEnabled && upperLayer >= 0)
+        {
+            animator.CrossFade(SwingId, 0.08f, upperLayer, HeldActionRules.SwingClipStart);
+        }
+    }
 
     private void PlayUpper(string state, float fade)
     {
@@ -736,13 +1124,13 @@ public class SoldierAnimationDriver : MonoBehaviour
 
     public GameObject HeldInstance(int slot)
     {
-        return slot >= 1 && slot <= 4 && props[slot] != null ? props[slot].instance : null;
+        return slot >= 1 && slot <= SoldierPoseRules.MaxSlot && props[slot] != null ? props[slot].instance : null;
     }
 
     // Where the left hand is pinned on the held weapon (world), if it is.
     public bool LeftHandTarget(out Vector3 position)
     {
-        Prop held = heldSlot >= 1 && heldSlot <= 4 ? props[heldSlot] : null;
+        Prop held = heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot ? props[heldSlot] : null;
         position = default;
 
         if (held == null || held.instance == null || !held.leftHand || leftHandWeight < 0.01f)
@@ -754,7 +1142,7 @@ public class SoldierAnimationDriver : MonoBehaviour
         return true;
     }
 
-    // Grenade (slot 2), shovel (3), equipment (4).
+    // Grenade (slot 2), shovel (3), equipment (4 and 5).
     public GameObject SetItem(int slot, WeaponVisuals.WorldItem entry)
     {
         if (entry == null)
@@ -767,7 +1155,14 @@ public class SoldierAnimationDriver : MonoBehaviour
 
         if (prop != null)
         {
+            prop.grenade = entry.id != null && entry.id.StartsWith("Grenade.");
             prop.grips = entry.grips;
+            prop.toEyes = entry.toEyes;
+            prop.eyePoint = entry.eyePoint;
+            prop.leftHand = entry.toEyes;
+            prop.leftHandOnlyAiming = true;
+            prop.leftHandPosition = entry.leftHandPosition;
+            prop.leftHandRotation = Quaternion.Euler(entry.leftHandEuler);
         }
 
         PlaceProps();
@@ -785,6 +1180,7 @@ public class SoldierAnimationDriver : MonoBehaviour
 
         GameObject instance = Instantiate(model, rightHand);
         instance.name = "Held" + slot + " " + model.name;
+        SoldierKit.KeepVisible(instance);
 
         // Never let a prop stop bullets or shove the player.
         foreach (Collider propCollider in instance.GetComponentsInChildren<Collider>(true))
@@ -825,7 +1221,7 @@ public class SoldierAnimationDriver : MonoBehaviour
     // everything else away.
     private void PlaceProps()
     {
-        for (int slot = 1; slot <= 4; slot++)
+        for (int slot = 1; slot <= SoldierPoseRules.MaxSlot; slot++)
         {
             Prop prop = props[slot];
 
@@ -850,7 +1246,8 @@ public class SoldierAnimationDriver : MonoBehaviour
             if (stowBone != null)
             {
                 t.SetParent(stowBone, false);
-                t.SetLocalPositionAndRotation(prop.stowPosition, prop.stowRotation);
+                Vector3 over = prop.stowBone != HumanBodyBones.Hips ? Vector3.back * PackDepth : Vector3.zero;
+                t.SetLocalPositionAndRotation(prop.stowPosition + over, prop.stowRotation);
                 t.localScale = Vector3.one * prop.stowScale;
                 prop.instance.SetActive(true);
             }

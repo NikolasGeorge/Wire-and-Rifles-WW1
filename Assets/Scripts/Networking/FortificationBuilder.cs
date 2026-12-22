@@ -65,12 +65,12 @@ public class FortificationBuilder : MonoBehaviour
 
     private static void CloseBuildMenu()
     {
-        if (!MenuOpen)
+        if (!buildMenuOpen)
         {
             return;
         }
 
-        MenuOpen = false;
+        buildMenuOpen = false;
         SetMenuCursor(false);
     }
 
@@ -108,7 +108,10 @@ public class FortificationBuilder : MonoBehaviour
     // Static like PauseMenu.IsOpen, and for the same reason: movement,
     // looking, firing and slot switching all have to stand down while it is
     // up, and only the local player ever has a builder.
-    public static bool MenuOpen { get; private set; }
+    // The Officer's fire support menu counts too (StrikeCaller).
+    public static bool MenuOpen => buildMenuOpen || StrikeCaller.MenuOpen;
+
+    private static bool buildMenuOpen;
 
     private PlayerItemSlots slots;
 
@@ -120,32 +123,32 @@ public class FortificationBuilder : MonoBehaviour
 
     private void HandleBuildMenu()
     {
-        bool wasOpen = MenuOpen;
+        bool wasOpen = buildMenuOpen;
 
-        if (Keyboard.current.bKey.wasPressedThisFrame && (MenuOpen || CanOpenBuildMenu()))
+        if (Keyboard.current.bKey.wasPressedThisFrame && (buildMenuOpen || CanOpenBuildMenu()))
         {
-            MenuOpen = !MenuOpen;
+            buildMenuOpen = !buildMenuOpen;
         }
 
-        if (MenuOpen && Keyboard.current.escapeKey.wasPressedThisFrame)
+        if (buildMenuOpen && Keyboard.current.escapeKey.wasPressedThisFrame)
         {
-            MenuOpen = false;
+            buildMenuOpen = false;
         }
 
         // Putting the shovel away closes it.
-        if (MenuOpen && !CanOpenBuildMenu())
+        if (buildMenuOpen && !CanOpenBuildMenu())
         {
-            MenuOpen = false;
+            buildMenuOpen = false;
         }
 
-        if (MenuOpen != wasOpen)
+        if (buildMenuOpen != wasOpen)
         {
-            SetMenuCursor(MenuOpen);
+            SetMenuCursor(buildMenuOpen);
         }
     }
 
     // The grid is clicked, so the cursor has to come back while it is up.
-    private static void SetMenuCursor(bool open)
+    internal static void SetMenuCursor(bool open)
     {
         Cursor.lockState = open ? CursorLockMode.None : CursorLockMode.Locked;
         Cursor.visible = open;
@@ -154,7 +157,7 @@ public class FortificationBuilder : MonoBehaviour
     private void SelectBuildable(FortificationType type)
     {
         StartGhost(type);
-        MenuOpen = false;
+        buildMenuOpen = false;
         SetMenuCursor(false);
     }
 
@@ -164,7 +167,7 @@ public class FortificationBuilder : MonoBehaviour
 
     private void DrawBuildMenu()
     {
-        if (!MenuOpen || FortificationManager.Instance == null)
+        if (!buildMenuOpen || FortificationManager.Instance == null)
         {
             return;
         }
@@ -199,12 +202,12 @@ public class FortificationBuilder : MonoBehaviour
         int supplies = setup != null ? FortificationManager.Instance.GetSupplies(setup.AssignedTeam) : 0;
         float perMinute = FortificationManager.Instance.SuppliesPerMinute;
 
-        GUIStyle headerStyle = new GUIStyle(GUI.skin.label)
+        GUIStyle headerStyle = GuiFonts.Typed(new GUIStyle(GUI.skin.label)
         {
             fontSize = 18,
             fontStyle = FontStyle.BoldAndItalic,
             alignment = TextAnchor.MiddleCenter
-        };
+        });
         headerStyle.normal.textColor = new Color(0.95f, 0.92f, 0.82f);
 
         GUI.Label(new Rect(x, y + 8f, width, 26f),
@@ -339,24 +342,22 @@ public class FortificationBuilder : MonoBehaviour
             HandleBuildInteraction();
             HandleDeconstruct();
         }
-
-        digAimTimer -= Time.deltaTime;
     }
 
     // Digging is universal (slot 3, the Shovel — see PlayerItemSlots): a
     // swing that lands on open ground calls this once with fill=false;
-    // holding RMB calls it every frame with fill=true. The server paces
-    // scoops by class dig multiplier (Engineer 2x) and enforces every rule.
-    private float digAimTimer;
+    // holding RMB calls it with fill=true. PlayerItemSlots keeps the second
+    // between swings and scoops; the server does too and enforces every rule.
+    // True when a scoop was asked for.
     private string digBlockedReason = "";
     private float digReasonTime = -999f;
 
-    public void TryDigScoop(bool fill)
+    public bool TryDigScoop(bool fill)
     {
         if (TerrainDigManager.Instance == null || !TerrainDigManager.Instance.DiggingAvailable
             || playerCamera == null)
         {
-            return;
+            return false;
         }
 
         TerrainDigManager digManager = TerrainDigManager.Instance;
@@ -365,26 +366,17 @@ public class FortificationBuilder : MonoBehaviour
             out RaycastHit hit, digManager.maxDigDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {
             SetDigBlockedReason("AIM AT NEARBY GROUND TO DIG");
-            return;
+            return false;
         }
 
         if (hit.collider.GetComponent<TerrainCollider>() == null)
         {
             SetDigBlockedReason("CAN ONLY DIG NATURAL GROUND");
-            return;
+            return false;
         }
 
-        // Client-side pacing mirrors the server's rate limit so we do not
-        // spam RPCs that would just be dropped.
-        float digMultiplier = setup != null
-            ? Mathf.Max(0.1f, PlayerClasses.Get(setup.AssignedClass).buildDigMultiplier)
-            : 1f;
-
-        if (digAimTimer <= 0f)
-        {
-            digAimTimer = TerrainDigManager.Instance.scoopInterval / digMultiplier;
-            digManager.RequestDig(hit.point, fill);
-        }
+        digManager.RequestDig(hit.point, fill);
+        return true;
     }
 
     private void SetDigBlockedReason(string reason)
@@ -985,7 +977,7 @@ public class FortificationBuilder : MonoBehaviour
 
         int supplies = setup != null ? FortificationManager.Instance.GetSupplies(setup.AssignedTeam) : 0;
         string text = "SUPPLIES: " + supplies
-            + (CanOpenBuildMenu() ? "    [B] BUILD MENU" : "    SHOVEL OUT TO BUILD");
+            + (CanOpenBuildMenu() ? "    [B] BUILD MENU" : "    " + (setup != null ? LoadoutData.GetDigToolName(setup.AssignedDigTool).ToUpper() : "SHOVEL") + " OUT TO BUILD");
 
 
         if (ghost != null)
@@ -997,7 +989,9 @@ public class FortificationBuilder : MonoBehaviour
                 : ghostInvalidReason + "   X = cancel";
         }
 
-        GUI.Label(new Rect(16f, Screen.height - 78f, Screen.width - 32f, 22f), text, style);
+        // Just above the health panel (PlayerNetworkHealth.DrawHealthBar).
+        float bottom = (GuiScale.Height - PlayerNetworkHealth.HealthPanelTop - 6f) * GuiScale.Factor;
+        GUI.Label(new Rect(28f * GuiScale.Factor, bottom - 22f, Screen.width - 56f * GuiScale.Factor, 22f), text, style);
     }
 
     // Red hint when the player is trying to dig but the dig is blocked.

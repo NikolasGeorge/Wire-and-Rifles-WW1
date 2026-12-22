@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using FishNet.Object;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -5,12 +6,18 @@ using UnityEngine.InputSystem;
 // Owner-side item slots for a uniform FPS feel:
 //   1 — primary weapon (rifle)
 //   2 — grenade (LMB throws)
-//   3 — Shovel: universal melee/dig tool, EVERY class gets this regardless
-//       of loadout. LMB swings (melee hit + digs if it lands on open
-//       ground); RMB holds to fill dirt back in.
+//   3 — Shovel (or the Engineer's Pickaxe, setup.AssignedDigTool): universal
+//       melee/dig tool, EVERY class gets one regardless of loadout. LMB
+//       swings (melee hit + digs if it lands on open ground); RMB holds to
+//       fill dirt back in.
 //   4 — class equipment (setup.AssignedEquipment1): Medic's Medical Kit,
-//       Support's Ammo Crate, everyone else defaults to the Axe — a
-//       melee-only tool with no dig/fill, built to wreck buildables.
+//       Support's Ammo Crate, Engineer's Toolbox...
+//   5 — second equipment (setup.AssignedEquipment2): usually Bandages; the
+//       Engineer's Felling Axe (melee only, built to wreck buildables), the
+//       Officer's and Scout's Binoculars (BinocularView: aim to look).
+//   6 — Assault only: one extra frag grenade, thrown like slot 2.
+// Bandages and the ammo pouch: LMB on yourself, RMB on the teammate you
+// look at (HandleFieldKit).
 // Switching takes a short raise time during which nothing can be used. The
 // rifle only fires, aims, and reloads while slot 1 is active; other slots
 // show a simple held placeholder in hand.
@@ -32,9 +39,39 @@ public class PlayerItemSlots : MonoBehaviour
     public bool RifleActive => activeSlot == 1 && switchRemaining <= 0f;
     public bool IsCooking => cooking;
 
-    // The model in hand for slots 2-4 (first person) and its WorldItem id.
+    // The model in hand for slots 2-5 (first person) and its WorldItem id.
     public GameObject HeldItem => heldPlaceholder;
     public string HeldItemId { get; private set; }
+
+    // Binoculars in hand and ready to look through (BinocularView).
+    private BinocularView binoculars;
+    public bool BinocularsReady => BinocularsInHand && switchRemaining <= 0f && (health == null || health.State == PlayerLifeState.Alive);
+    public bool BinocularsRaised => binoculars != null && binoculars.Raised;
+    private bool BinocularsInHand => EquipmentInHand == EquipmentType.Binoculars;
+
+    // The equipment in hand (slots 4 and 5), or null.
+    private EquipmentType? EquipmentInHand => (activeSlot == 4 || activeSlot == 5) && setup != null ? EquipmentIn(activeSlot) : (EquipmentType?)null;
+    private bool FieldKitInHand => EquipmentInHand == EquipmentType.Bandages || EquipmentInHand == EquipmentType.AmmoPouch;
+
+    public bool Cooking => cooking;
+    public bool HasOut(EquipmentType equipment) => EquipmentInHand == equipment;
+
+    // Puts a piece of equipment in his hands. False if he has none, or a pin
+    // is out.
+    public bool TakeOut(EquipmentType equipment)
+    {
+        if (setup == null || cooking || !setup.Carries(equipment))
+        {
+            return false;
+        }
+
+        SwitchToEquipment(EquipmentIn(4) == equipment ? 4 : 5);
+        return true;
+    }
+
+    // The grenade in hand (slot 2, or 4 and 5 for an Assault with more of them), or null.
+    private GrenadeType? GrenadeInHand => setup != null ? setup.GrenadeIn(activeSlot)
+        : activeSlot == SoldierPoseRules.GrenadeSlot ? GrenadeType.Frag : (GrenadeType?)null;
 
     private FirstPersonView view;
     private FirstPersonView View => view != null ? view : view = GetComponent<FirstPersonView>();
@@ -46,6 +83,7 @@ public class PlayerItemSlots : MonoBehaviour
         builder = GetComponent<FortificationBuilder>();
         rifle = GetComponentInChildren<BoltActionRifle>(true);
         playerCamera = GetComponentInChildren<Camera>(true);
+        binoculars = gameObject.AddComponent<BinocularView>();
     }
 
     private void OnDestroy()
@@ -58,8 +96,11 @@ public class PlayerItemSlots : MonoBehaviour
 
     private void Update()
     {
+        UpdateSwing(); // one under way lands, whatever is on the screen
+
         if (Keyboard.current == null || Mouse.current == null || PauseMenu.IsOpen || ChatBox.BlocksInput)
         {
+            StopKit();
             return;
         }
 
@@ -68,6 +109,7 @@ public class PlayerItemSlots : MonoBehaviour
             // Dying mid-cook has to clear the latch, or the next life would
             // start believing a pin was already pulled.
             cooking = false;
+            StopKit();
 
             if (activeSlot != 1)
             {
@@ -95,6 +137,7 @@ public class PlayerItemSlots : MonoBehaviour
         // pin is already out cannot be stowed.
         if (FortificationBuilder.MenuOpen)
         {
+            StopKit();
             return;
         }
 
@@ -103,12 +146,30 @@ public class PlayerItemSlots : MonoBehaviour
             if (GameSettings.Pressed(GameAction.Slot1)) SwitchTo(1);
             if (GameSettings.Pressed(GameAction.Slot2)) SwitchTo(2);
             if (GameSettings.Pressed(GameAction.Slot3)) SwitchTo(3);
-            if (GameSettings.Pressed(GameAction.Slot4)) SwitchTo(4);
+            if (GameSettings.Pressed(GameAction.Slot4)) SwitchToEquipment(4);
+            if (GameSettings.Pressed(GameAction.Slot5)) SwitchToEquipment(5);
         }
 
-        if (switchRemaining <= 0f && activeSlot == 2)
+        // Nothing is used blind on the way down from the deploy map.
+        if (SpawnSwoop.IsPlaying)
+        {
+            return;
+        }
+
+        // Nor with both hands at his gas mask.
+        if (GasMask.HandsBusy)
+        {
+            StopKit();
+            return;
+        }
+
+        if (switchRemaining <= 0f && GrenadeInHand != null)
         {
             HandleGrenadeInput();
+        }
+        else if (FieldKitInHand)
+        {
+            HandleFieldKit(EquipmentInHand.Value);
         }
         else if (switchRemaining <= 0f && Mouse.current.leftButton.wasPressedThisFrame)
         {
@@ -118,10 +179,22 @@ public class PlayerItemSlots : MonoBehaviour
         // Shovel (slot 3): RMB holds to fill dirt back in. LMB's swing+dig
         // is handled by UseActiveItem() above, on press rather than hold, so
         // it reads as an attack rather than a continuous hose-down.
-        if (switchRemaining <= 0f && activeSlot == 3 && builder != null && Mouse.current.rightButton.isPressed)
+        if (switchRemaining <= 0f && activeSlot == 3 && builder != null && Mouse.current.rightButton.isPressed
+            && Time.time >= nextSwingAt && builder.TryDigScoop(true))
         {
-            builder.TryDigScoop(true);
+            nextSwingAt = Time.time + TerrainDigManager.Instance.scoopInterval;
         }
+    }
+
+    // Swings and scoops share one cooldown, whatever the tool, so switching
+    // between them is no faster (the server keeps its own).
+    private float nextSwingAt;
+
+    // A grenade may be carried in another slot than its own (with others of
+    // its kind): the key brings that one out.
+    private void SwitchToEquipment(int slot)
+    {
+        SwitchTo(setup != null ? setup.CarriedIn(slot) : slot);
     }
 
     private void SwitchTo(int slot)
@@ -131,6 +204,7 @@ public class PlayerItemSlots : MonoBehaviour
             return;
         }
 
+        StopKit();
         activeSlot = slot;
         switchRemaining = switchTime;
 
@@ -167,13 +241,14 @@ public class PlayerItemSlots : MonoBehaviour
 
         UpdateHeldPlaceholder();
 
+
         if (View != null)
         {
             View.PlayDraw();
         }
     }
 
-    // What is in the hand for slots 2-4, under the first-person motion root
+    // What is in the hand for slots 2-5, under the first-person motion root
     // (FirstPersonView) so it bobs and moves with the hands: the shovel where
     // WeaponVisuals puts it, grenades and equipment as the arms hold them
     // (WorldItem.fpPosition, fitted by Set Up Soldier Animations), else a
@@ -193,19 +268,21 @@ public class PlayerItemSlots : MonoBehaviour
             return;
         }
 
-        bool grenade = activeSlot == 2;
+        bool grenade = GrenadeInHand != null;
+        GrenadeType grenadeType = GrenadeInHand ?? GrenadeType.Frag;
         FirstPersonView firstPerson = View;
         Transform parent = firstPerson != null && firstPerson.MotionRoot != null ? firstPerson.MotionRoot : playerCamera.transform;
         WeaponVisuals weaponVisuals = WeaponVisuals.Load();
 
         if (setup != null)
         {
-            HeldItemId = grenade ? WeaponVisuals.GrenadeItemId(setup.AssignedGrenade)
-                : activeSlot == 3 ? "Shovel" : WeaponVisuals.EquipmentItemId(setup.AssignedEquipment1);
+            HeldItemId = grenade ? WeaponVisuals.GrenadeItemId(grenadeType)
+                : activeSlot == 3 ? LoadoutData.GetDigToolName(setup.AssignedDigTool)
+                : WeaponVisuals.EquipmentItemId(EquipmentIn(activeSlot), setup.AssignedTeam, setup.AssignedClass);
         }
 
         // The shovel model in hand (WeaponVisuals in Resources).
-        if (activeSlot == 3 && weaponVisuals != null && weaponVisuals.shovel != null)
+        if (activeSlot == 3 && (setup == null || setup.AssignedDigTool == DigTool.Shovel) && weaponVisuals != null && weaponVisuals.shovel != null)
         {
             heldPlaceholder = HeldModel(weaponVisuals.shovel, parent, weaponVisuals.shovelPosition, weaponVisuals.shovelEuler, weaponVisuals.shovelScale);
             return;
@@ -223,7 +300,7 @@ public class PlayerItemSlots : MonoBehaviour
         if (grenade && setup != null)
         {
             GrenadeVisuals visuals = GrenadeVisuals.Load();
-            GameObject model = visuals != null ? visuals.GetGrenadeModel(setup.AssignedGrenade) : null;
+            GameObject model = visuals != null ? visuals.GetGrenadeModel(grenadeType) : null;
 
             if (model != null)
             {
@@ -282,18 +359,26 @@ public class PlayerItemSlots : MonoBehaviour
                 break;
 
             case 4:
-                if (setup.AssignedEquipment1 == EquipmentType.Axe)
+            case 5:
+            {
+                EquipmentType equipment = EquipmentIn(activeSlot);
+
+                if (equipment == EquipmentType.Axe)
                 {
                     PerformMeleeSwing(DamageType.Axe);
                 }
                 else
                 {
-                    UseEquipment(setup.AssignedEquipment1);
+                    UseEquipment(equipment);
                 }
 
                 break;
+            }
         }
     }
+
+    // Slot 4 carries the first equipment, slot 5 the second.
+    private EquipmentType EquipmentIn(int slot) => slot == 5 ? setup.AssignedEquipment2 : setup.AssignedEquipment1;
 
     // ---- Grenades: hold to pull the pin, release to throw ----
     // One hold does two jobs at once — it winds up the throw AND burns the
@@ -324,11 +409,11 @@ public class PlayerItemSlots : MonoBehaviour
 
         if (!cooking)
         {
-            if (Mouse.current.leftButton.wasPressedThisFrame && setup.GrenadesLeft > 0)
+            if (Mouse.current.leftButton.wasPressedThisFrame && setup.GrenadesIn(activeSlot) > 0)
             {
                 cooking = true;
                 cookStartTime = Time.time;
-                setup.RequestBeginCook();
+                setup.RequestBeginCook(activeSlot);
 
                 // The pin is the player's only cue the fuse has started.
                 ProceduralAudio.PlayAt(ProceduralAudio.PinPull, playerCamera != null
@@ -376,7 +461,7 @@ public class PlayerItemSlots : MonoBehaviour
 
     private void UseEquipment(EquipmentType equipment)
     {
-        // Scout's flare gun: fires a flare that arcs up and drifts down,
+        // The flare gun: fires a flare that arcs up and drifts down,
         // revealing enemies underneath it the whole way.
         if (equipment == EquipmentType.FlareGun)
         {
@@ -401,18 +486,262 @@ public class PlayerItemSlots : MonoBehaviour
         }
     }
 
-    // Local raycast for a melee swing: resolves whether it lands on a
-    // player, a structure, or open ground, then hands the result to the
-    // server for validation. A landing shovel swing on bare terrain also
-    // triggers one dig scoop (TryDigScoop paces/validates itself, so this
-    // never double-digs or digs through a structure).
-    private void PerformMeleeSwing(DamageType damageType)
+    // ---- Bandages and the ammo pouch ----
+    // Bandages (+15 HP, regen starts again at once): hold LMB for yourself,
+    // hold RMB for the teammate you look at, who is done quicker. The ammo
+    // pouch (one clip, fills again in a second per round): LMB for yourself,
+    // RMB hands it to him. Checked here first, so what would do nothing says
+    // why instead of spending one; the server checks and times it again
+    // (FieldKitRules).
+    private float nextKitUse;
+    private string kitMessage;
+    private float kitMessageUntil;
+
+    private bool kitHeld;               // a bandage is going on
+    private bool kitOnMate;
+    private float kitStarted;
+    private PlayerNetworkSetup kitMate; // whom it is for
+    private PlayerNetworkSetup mateInReach;
+    private static readonly RaycastHit[] mateHits = new RaycastHit[24];
+
+    private void StopKit()
     {
-        if (setup == null || playerCamera == null)
+        kitHeld = false;
+        kitMate = null;
+        mateInReach = null;
+    }
+
+    private void HandleFieldKit(EquipmentType equipment)
+    {
+        if (switchRemaining > 0f)
         {
             return;
         }
 
+        mateInReach = FindMateInReach();
+        var self = Mouse.current.leftButton;
+        var other = Mouse.current.rightButton;
+
+        if (kitHeld)
+        {
+            bool stillOn = kitOnMate ? other.isPressed && kitMate != null && mateInReach == kitMate : self.isPressed;
+
+            if (!stillOn)
+            {
+                StopKit();
+            }
+            else if (Time.time - kitStarted >= FieldKitRules.BandageSeconds(kitOnMate))
+            {
+                setup.RequestUseBandage(kitOnMate);
+
+                if (!kitOnMate)
+                {
+                    ShowKitMessage("BANDAGED  +" + FieldKitRules.BandageHeal.ToString("0") + " HP");
+                }
+
+                KitUsed();
+                StopKit();
+            }
+
+            return;
+        }
+
+        bool onMate = other.wasPressedThisFrame;
+
+        if ((!self.wasPressedThisFrame && !onMate) || Time.time < nextKitUse)
+        {
+            return;
+        }
+
+        PlayerNetworkSetup mate = onMate ? mateInReach : null;
+        string refusal = onMate && mate == null ? "NO TEAMMATE IN REACH" : KitRefusal(equipment, mate);
+
+        if (refusal != null)
+        {
+            ShowKitMessage(refusal);
+            return;
+        }
+
+        if (equipment == EquipmentType.Bandages)
+        {
+            kitHeld = true;
+            kitOnMate = onMate;
+            kitMate = mate;
+            kitStarted = Time.time;
+            setup.RequestBeginBandage(mate != null ? mate.NetworkObject : null);
+        }
+        else
+        {
+            // The server answers with what came of it.
+            setup.RequestUseAmmoPouch(mate != null ? mate.NetworkObject : null);
+            KitUsed();
+        }
+    }
+
+    private void KitUsed()
+    {
+        nextKitUse = Time.time + FieldKitRules.UseCooldownSeconds;
+
+        if (View != null)
+        {
+            View.PlayDraw();
+        }
+    }
+
+    // Why it would do nothing, or null. mate null = for himself.
+    private string KitRefusal(EquipmentType equipment, PlayerNetworkSetup mate)
+    {
+        if (equipment == EquipmentType.Bandages)
+        {
+            PlayerNetworkHealth patient = mate != null ? mate.GetComponent<PlayerNetworkHealth>() : health;
+
+            if (setup.BandagesLeft <= 0) return "NO BANDAGES LEFT";
+            if (patient == null || patient.CurrentHealth < patient.maxHealth) return null;
+            return mate != null ? mate.PlayerName.ToUpperInvariant() + " IS NOT HURT" : "HEALTH FULL";
+        }
+
+        if (setup.AmmoPouchesLeft <= 0) return "POUCH REFILLING  " + Mathf.CeilToInt(setup.AmmoPouchRechargeLeft) + "s";
+        return mate == null && rifle != null && rifle.ReserveAmmo >= rifle.ReserveCap ? "AMMO FULL" : null;
+    }
+
+    // The living teammate he is looking at, close by.
+    private PlayerNetworkSetup FindMateInReach()
+    {
+        if (playerCamera == null)
+        {
+            return null;
+        }
+
+        Transform eye = playerCamera.transform;
+        int count = Physics.SphereCastNonAlloc(eye.position, 0.25f, eye.forward, mateHits, FieldKitRules.MateReach,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        PlayerNetworkSetup best = null;
+        float nearest = float.MaxValue;
+
+        for (int i = 0; i < count; i++)
+        {
+            PlayerNetworkSetup hit = mateHits[i].collider.GetComponentInParent<PlayerNetworkSetup>();
+
+            if (hit == null || hit == setup || hit.AssignedTeam != setup.AssignedTeam || mateHits[i].distance >= nearest
+                || !hit.TryGetComponent(out PlayerNetworkHealth mateHealth) || mateHealth.State != PlayerLifeState.Alive)
+            {
+                continue;
+            }
+
+            nearest = mateHits[i].distance;
+            best = hit;
+        }
+
+        return best;
+    }
+
+    public void ShowKitMessage(string message)
+    {
+        kitMessage = message;
+        kitMessageUntil = Time.time + 1.6f;
+    }
+
+    // Under the crosshair: whom RMB would help, and how far the bandage is.
+    private void DrawKitPrompt()
+    {
+        if (!FieldKitInHand || (!kitHeld && mateInReach == null))
+        {
+            return;
+        }
+
+        bool bandages = EquipmentInHand == EquipmentType.Bandages;
+        PlayerNetworkSetup mate = kitHeld ? kitMate : mateInReach;
+        string name = mate != null ? mate.PlayerName.ToUpperInvariant() : "";
+        string text = kitHeld ? (kitOnMate ? "BANDAGING " + name : "BANDAGING")
+            : bandages ? "HOLD RIGHT MOUSE: BANDAGE " + name : "RIGHT MOUSE: GIVE AMMO TO " + name;
+
+        Matrix4x4 previousMatrix = GUI.matrix;
+        GuiScale.Begin();
+        float centre = GuiScale.Width * 0.5f;
+        float y = GuiScale.Height * 0.6f;
+        GUIStyle style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 15, fontStyle = FontStyle.Bold };
+        style.normal.textColor = new Color(0f, 0f, 0f, 0.7f);
+        GUI.Label(new Rect(centre - 299f, y + 1f, 600f, 24f), text, style);
+        style.normal.textColor = new Color(1f, 1f, 1f, 0.9f);
+        GUI.Label(new Rect(centre - 300f, y, 600f, 24f), text, style);
+
+        if (kitHeld)
+        {
+            float done = Mathf.Clamp01((Time.time - kitStarted) / FieldKitRules.BandageSeconds(kitOnMate));
+            GuiScale.RoundedBox(new Rect(centre - 102f, y + 28f, 204f, 12f), new Color(0f, 0f, 0f, 0.55f), 5f);
+            GuiScale.RoundedBox(new Rect(centre - 100f, y + 30f, 200f * done, 8f), new Color(0.45f, 0.85f, 0.45f, 0.95f), 4f);
+        }
+
+        GUI.matrix = previousMatrix;
+    }
+
+    // ---- Swings: the wind-up at the click, the blow SwingHitSeconds later ----
+
+    private const float WhooshLead = 0.16f; // the sound peaks as the tool comes down
+
+    private DamageType swingTool;
+    private int swingSlot;
+    private float swingLandsAt = -1f;
+    private bool swingHeard;
+
+    private void PerformMeleeSwing(DamageType damageType)
+    {
+        if (setup == null || playerCamera == null || Time.time < nextSwingAt)
+        {
+            return;
+        }
+
+        nextSwingAt = Time.time + (damageType == DamageType.Axe ? setup.axeSwingCooldown : setup.shovelSwingCooldown);
+
+        swingTool = damageType;
+        swingSlot = activeSlot;
+        swingLandsAt = Time.time + HeldActionRules.SwingHitSeconds;
+        swingHeard = false;
+
+        if (View != null)
+        {
+            View.PlaySwing();
+        }
+
+        // The others see the wind-up from here on.
+        setup.RequestSwing(damageType);
+    }
+
+    private void UpdateSwing()
+    {
+        if (swingLandsAt < 0f)
+        {
+            return;
+        }
+
+        // Dropped, killed, or the tool put away before it came down.
+        if (setup == null || playerCamera == null || activeSlot != swingSlot
+            || (health != null && health.State != PlayerLifeState.Alive))
+        {
+            swingLandsAt = -1f;
+            return;
+        }
+
+        if (!swingHeard && Time.time >= swingLandsAt - WhooshLead)
+        {
+            swingHeard = true;
+            ProceduralAudio.PlayAt(ProceduralAudio.Swing, playerCamera.transform.position, 0.45f);
+        }
+
+        if (Time.time >= swingLandsAt)
+        {
+            swingLandsAt = -1f;
+            LandSwing(swingTool);
+        }
+    }
+
+    // Local raycast for the blow, along where he looks as it comes down:
+    // resolves whether it lands on a player, a structure, or open ground, then
+    // hands the result to the server for validation. A shovel landing on bare
+    // terrain also triggers one dig scoop (TryDigScoop validates for itself, so
+    // this never double-digs or digs through a structure).
+    private void LandSwing(DamageType damageType)
+    {
         float range = damageType == DamageType.Axe ? setup.axeMeleeRange : setup.shovelMeleeRange;
         Vector3 origin = playerCamera.transform.position;
         Ray ray = playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
@@ -421,26 +750,27 @@ public class PlayerItemSlots : MonoBehaviour
         NetworkObject targetObject = null;
         int structureId = -1;
 
-        if (View != null)
-        {
-            View.PlaySwing();
-        }
-
-        // Played locally off the client's own raycast so the swing lands on
-        // the ear at the same instant it lands on screen; waiting for the
+        // The sounds are played off the client's own raycast so the blow lands
+        // on the ear at the same instant it lands on screen; waiting for the
         // server to confirm would make every hit feel late.
-        ProceduralAudio.PlayAt(ProceduralAudio.Swing, origin, 0.45f);
-
         if (Physics.Raycast(ray, out RaycastHit hit, range, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {
             hitPoint = hit.point;
 
             FortificationStructure structure = hit.collider.GetComponentInParent<FortificationStructure>();
 
+            GarrisonBody garrisonBody = hit.collider.GetComponentInParent<GarrisonBody>();
+
             if (structure != null)
             {
                 structureId = structure.id;
                 ProceduralAudio.PlayAt(ProceduralAudio.MeleeHard, hitPoint, 0.7f);
+            }
+            else if (garrisonBody != null && garrisonBody.PostIndex >= 0)
+            {
+                // Sent in the structure slot as -2 - post (see RequestMeleeAttack).
+                structureId = -2 - garrisonBody.PostIndex;
+                ProceduralAudio.PlayAt(ProceduralAudio.MeleeFlesh, hitPoint, 0.8f);
             }
             else if (IsPracticeDummy(hit.collider, out HealthComponent dummy))
             {
@@ -470,7 +800,10 @@ public class PlayerItemSlots : MonoBehaviour
             }
         }
 
-        setup.RequestMeleeAttack(origin, hitPoint, targetObject, structureId, damageType);
+        if (targetObject != null || structureId != -1)
+        {
+            setup.RequestMeleeAttack(origin, hitPoint, targetObject, structureId, damageType);
+        }
     }
 
     // Practice dummies run the older HealthComponent rather than the
@@ -547,7 +880,11 @@ public class PlayerItemSlots : MonoBehaviour
         GUI.color = Color.white;
     }
 
-    // ---- HUD: slot list bottom-right ----
+    // ---- HUD: slot list bottom-right, stacked above the ammo counter ----
+
+    private AmmoUI ammoUI;
+    private float ammoLookupTime = -10f;
+    private readonly Vector3[] ammoCorners = new Vector3[4];
 
     private void OnGUI()
     {
@@ -556,37 +893,129 @@ public class PlayerItemSlots : MonoBehaviour
             return;
         }
 
-        string[] labels =
-        {
-            "1  RIFLE",
-            "2  " + LoadoutData.GetGrenadeName(setup.AssignedGrenade).ToUpper() + "  x" + setup.GrenadesLeft,
-            "3  SHOVEL",
-            "4  " + LoadoutData.GetEquipmentName(setup.AssignedEquipment1).ToUpper()
-        };
-
         DrawGrenadeChargeBar();
+        DrawKitPrompt();
 
-        const float rowHeight = 20f;
-        float x = Screen.width - 250f;
-        float y = Screen.height - 30f - labels.Length * rowHeight;
-
-        for (int i = 0; i < labels.Length; i++)
+        var labels = new List<string>
         {
-            bool isActive = activeSlot == i + 1;
+            "RIFLE",
+            GrenadeLabel(SoldierPoseRules.GrenadeSlot),
+            LoadoutData.GetDigToolName(setup.AssignedDigTool).ToUpper()
+        };
+        var slots = new List<int> { 1, 2, 3 };
 
-            GUIStyle style = new GUIStyle(GUI.skin.label)
+        // A grenade carried in another slot counts there and has no row here.
+        for (int slot = 4; slot <= 5; slot++)
+        {
+            if (setup.CarriedIn(slot) == slot)
             {
-                fontSize = isActive ? 14 : 12,
-                fontStyle = isActive ? FontStyle.Bold : FontStyle.Normal,
-                alignment = TextAnchor.MiddleRight
-            };
-
-            style.normal.textColor = isActive
-                ? Color.white
-                : new Color(1f, 1f, 1f, 0.45f);
-
-            string text = isActive && switchRemaining > 0f ? labels[i] + "  ..." : labels[i];
-            GUI.Label(new Rect(x, y + i * rowHeight, 230f, rowHeight), text, style);
+                labels.Add(setup.GrenadeIn(slot) != null ? GrenadeLabel(slot) : EquipmentLabel(EquipmentIn(slot)));
+                slots.Add(slot);
+            }
         }
+
+        Matrix4x4 previousMatrix = GUI.matrix;
+        GuiScale.Begin();
+
+        const float rowHeight = 26f;
+        const float panelWidth = 270f;
+        const float keySize = 20f;
+        float right = GuiScale.Width - 28f;
+        float bottom = AmmoTopInGuiUnits() - 12f;
+        float top = bottom - labels.Count * rowHeight;
+        float left = right - panelWidth;
+
+        GUIStyle labelStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleRight, fontSize = 14 };
+        GUIStyle keyStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 12, fontStyle = FontStyle.Bold };
+
+        for (int i = 0; i < labels.Count; i++)
+        {
+            bool isActive = activeSlot == slots[i];
+            Rect row = new Rect(left, top + i * rowHeight, panelWidth, rowHeight);
+
+            if (isActive)
+            {
+                GuiScale.RoundedBox(new Rect(row.x, row.y + 1f, row.width, row.height - 2f), new Color(1f, 1f, 1f, 0.12f), 5f);
+            }
+
+            Rect key = new Rect(row.xMax - 12f - keySize, row.y + (rowHeight - keySize) * 0.5f, keySize, keySize);
+            GuiScale.RoundedBox(key, isActive ? new Color(1f, 0.78f, 0.3f, 0.95f) : new Color(1f, 1f, 1f, 0.18f), 4f);
+            keyStyle.normal.textColor = isActive ? new Color(0.1f, 0.08f, 0.05f) : new Color(1f, 1f, 1f, 0.7f);
+            GUI.Label(key, slots[i].ToString(), keyStyle);
+
+            labelStyle.fontStyle = isActive ? FontStyle.Bold : FontStyle.Normal;
+            labelStyle.fontSize = isActive ? 16 : 14;
+            labelStyle.normal.textColor = isActive ? Color.white : new Color(1f, 1f, 1f, 0.55f);
+            string text = isActive && switchRemaining > 0f ? labels[i] + "  ..." : labels[i];
+            GUI.Label(new Rect(row.x, row.y, key.x - 10f - row.x, row.height), text, labelStyle);
+        }
+
+        // What the last bandage / pouch did (or why it did nothing).
+        if (!string.IsNullOrEmpty(kitMessage) && Time.time < kitMessageUntil)
+        {
+            labelStyle.fontStyle = FontStyle.Bold;
+            labelStyle.fontSize = 15;
+            labelStyle.normal.textColor = new Color(1f, 0.85f, 0.45f, Mathf.Clamp01((kitMessageUntil - Time.time) / 0.4f));
+            GUI.Label(new Rect(left, top - rowHeight - 4f, panelWidth - 12f, rowHeight), kitMessage, labelStyle);
+        }
+
+        GUI.matrix = previousMatrix;
+    }
+
+    private string GrenadeLabel(int slot)
+    {
+        return LoadoutData.GetGrenadeName(setup.GrenadeIn(slot) ?? GrenadeType.Frag).ToUpper() + "  x" + setup.GrenadesIn(slot);
+    }
+
+    private string EquipmentLabel(EquipmentType equipment)
+    {
+        string name = LoadoutData.GetEquipmentName(equipment).ToUpper();
+
+        switch (equipment)
+        {
+            case EquipmentType.Bandages: return name + "  x" + setup.BandagesLeft;
+            case EquipmentType.AmmoPouch:
+                return setup.AmmoPouchesLeft > 0 ? name + "  x" + setup.AmmoPouchesLeft
+                    : name + "  " + Mathf.CeilToInt(setup.AmmoPouchRechargeLeft) + "s";
+            default: return name;
+        }
+    }
+
+    // Top of the ammo counter's text (AmmoUI, a canvas text in the bottom
+    // right) in GuiScale units from the top of the screen, so the list
+    // never overlaps it; the bottom margin if there is none.
+    private float AmmoTopInGuiUnits()
+    {
+        float fallback = GuiScale.Height - 28f;
+
+        if (ammoUI == null && Time.unscaledTime - ammoLookupTime > 2f)
+        {
+            ammoLookupTime = Time.unscaledTime;
+            ammoUI = FindAnyObjectByType<AmmoUI>();
+        }
+
+        if (ammoUI == null || ammoUI.ammoText == null || !ammoUI.ammoText.isActiveAndEnabled)
+        {
+            return fallback;
+        }
+
+        RectTransform rect = ammoUI.ammoText.rectTransform;
+        Canvas canvas = ammoUI.ammoText.canvas;
+        Camera canvasCamera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+        Bounds text = ammoUI.ammoText.textBounds;
+        Vector3 topWorld;
+
+        if (text.size.y > 0.01f)
+        {
+            topWorld = rect.TransformPoint(new Vector3(text.center.x, text.max.y, 0f));
+        }
+        else
+        {
+            rect.GetWorldCorners(ammoCorners);
+            topWorld = ammoCorners[1];
+        }
+
+        float screenTop = RectTransformUtility.WorldToScreenPoint(canvasCamera, topWorld).y;
+        return Mathf.Min(fallback, (Screen.height - screenTop) / GuiScale.Factor);
     }
 }

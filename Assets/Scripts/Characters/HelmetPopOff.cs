@@ -20,6 +20,12 @@ public class HelmetPopOff : MonoBehaviour
     [Header("Reset")]
     public float resetDelay = 2f;
 
+    [Tooltip("Off on players and garrison soldiers: the helmet stays on the ground until PutBack (revive, re-manning).")]
+    public bool autoReset = true;
+
+    [Tooltip("A helmet still lying loose when its soldier is removed stays this long, then goes.")]
+    public float looseHelmetSeconds = 30f;
+
     private Transform originalParent;
     private Vector3 originalLocalPosition;
     private Quaternion originalLocalRotation;
@@ -111,7 +117,10 @@ public class HelmetPopOff : MonoBehaviour
         helmetRigidbody.AddForce(force, ForceMode.Impulse);
         helmetRigidbody.AddTorque(Random.insideUnitSphere * torqueForce, ForceMode.Impulse);
 
-        resetCoroutine = StartCoroutine(ResetAfterDelay());
+        if (autoReset)
+        {
+            resetCoroutine = StartCoroutine(ResetAfterDelay());
+        }
     }
 
     private IEnumerator ResetAfterDelay()
@@ -119,6 +128,33 @@ public class HelmetPopOff : MonoBehaviour
         yield return new WaitForSeconds(resetDelay);
 
         ResetHelmet();
+    }
+
+    public bool IsOff => helmet != null && originalParent != null && helmet.parent != originalParent;
+
+    // Back on the head (revive, a post manned again). Nothing if it is on.
+    public void PutBack()
+    {
+        if (resetCoroutine != null)
+        {
+            StopCoroutine(resetCoroutine);
+            resetCoroutine = null;
+        }
+
+        if (IsOff)
+        {
+            ResetHelmet();
+        }
+    }
+
+    // A helmet knocked off is no longer under the soldier, so it would
+    // outlive him: let it lie a while, then clear it.
+    private void OnDestroy()
+    {
+        if (IsOff)
+        {
+            Destroy(helmet.gameObject, Mathf.Max(0f, looseHelmetSeconds));
+        }
     }
 
     private void ResetHelmet()

@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using FishNet;
+using FishNet.Object;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 // Battlefield-style deploy screen shown whenever this client has no live
 // player:
@@ -26,12 +28,136 @@ public class ClassSelectHud : MonoBehaviour
 
     [Header("Map Camera")]
     public float minCameraHeight = 60f;
-    public float maxCameraHeight = 220f;
+    public float maxCameraHeight = 400f;
+
+    // Metres of ground shown past the outermost spawn, and at least this far
+    // to either side of the line between the bases.
+    private const float MapMargin = 22f;
+    private const float MapHalfWidth = 95f;
+
+    // Pieces of the map drop out of sight with height (their LODs): from up
+    // there the bridges and ruins were gone and the men under them in plain
+    // view. The map camera draws everything as if it were only this high.
+    private const float MapDetailHeight = 50f;
+
+    private float ownLodBias = -1f;
+
+    private void OnEnable()
+    {
+        RenderPipelineManager.beginCameraRendering += BeforeMapCamera;
+        RenderPipelineManager.endCameraRendering += AfterMapCamera;
+    }
+
+    private void BeforeMapCamera(ScriptableRenderContext context, Camera view)
+    {
+        if (view == fallbackCamera && ownLodBias < 0f)
+        {
+            ownLodBias = QualitySettings.lodBias;
+            QualitySettings.lodBias = ownLodBias * Mathf.Max(1f, view.transform.position.y / MapDetailHeight);
+        }
+    }
+
+    private void AfterMapCamera(ScriptableRenderContext context, Camera view)
+    {
+        if (view == fallbackCamera)
+        {
+            RestoreLodBias();
+        }
+    }
+
+    private void RestoreLodBias()
+    {
+        if (ownLodBias >= 0f)
+        {
+            QualitySettings.lodBias = ownLodBias;
+            ownLodBias = -1f;
+        }
+    }
+
+    [Tooltip("Fog while the overhead deploy map shows, as a share of the map's own fog density (0.5 = half). The map's fog comes back when you deploy.")]
+    [Range(0f, 1f)] public float deployMapFogScale = 0.5f;
+
+    private float baseFogDensity = -1f;
+
+    [Tooltip("Seconds the camera takes to fly from the deploy map down into the soldier's eyes on spawning (a click skips it). 0 = cut straight to him.")]
+    [Range(0f, 3f)] public float spawnSwoopSeconds = 1.1f;
+
+    // How long the map waits for the new player's camera to be ready.
+    private const float SwoopWaitSeconds = 0.5f;
+
+    private SpawnSwoop swoop;
+    private AudioListener mapListener;
+    private float playerSeenAt = -1f;
+
+    // share: 1 = the deploy map's thinner fog, 0 = the map's own.
+    private void SetDeployMapFog(float share)
+    {
+        if (share > 0f)
+        {
+            if (baseFogDensity < 0f)
+            {
+                baseFogDensity = RenderSettings.fogDensity;
+            }
+
+            RenderSettings.fogDensity = baseFogDensity * Mathf.Lerp(1f, deployMapFogScale, share);
+        }
+        else if (baseFogDensity >= 0f)
+        {
+            RenderSettings.fogDensity = baseFogDensity;
+            baseFogDensity = -1f;
+        }
+    }
+
+    // The player has just spawned with the map still up: fly down to him.
+    // True while the map camera should stay (waiting for his camera, or on
+    // the way).
+    private bool TrySwoop()
+    {
+        if (spawnSwoopSeconds <= 0f || !SpawnSwoop.CanPlay
+            || fallbackCamera == null || !fallbackCamera.isActiveAndEnabled)
+        {
+            return false;
+        }
+
+        NetworkObject player = InstanceFinder.ClientManager.Connection.FirstObject;
+        Camera eyes = PlayerNetworkSetup.LocalPlayerCamera;
+
+        // His own ears from here on.
+        mapListener.enabled = false;
+
+        // On the host he exists a moment before his client side starts.
+        if (eyes == null || !eyes.transform.IsChildOf(player.transform))
+        {
+            if (playerSeenAt < 0f)
+            {
+                playerSeenAt = Time.unscaledTime;
+            }
+
+            return Time.unscaledTime - playerSeenAt < SwoopWaitSeconds;
+        }
+
+        swoop.Begin(eyes, player.GetComponent<PlayerNetworkSetup>(), spawnSwoopSeconds);
+        cameraFramed = false;
+        return SpawnSwoop.IsPlaying;
+    }
+
+    private void OnDisable()
+    {
+        RenderPipelineManager.beginCameraRendering -= BeforeMapCamera;
+        RenderPipelineManager.endCameraRendering -= AfterMapCamera;
+        RestoreLodBias();
+        SetDeployMapFog(0f);
+    }
 
     private PlayerClass selectedClass = PlayerClass.Assault;
     private LoadoutSelection loadout;
     private bool loadoutLoaded;
-    private int selectedSpawnIndex = -1;
+
+    // The marker he clicked: an index into the zones by letter, or
+    // DeployMapRules.Headquarters. Until he clicks one it is the spawn closest
+    // to the fight, wherever that is by now; every deploy screen starts so.
+    private const int ClosestSpawn = -2;
+    private int selectedSpawnIndex = ClosestSpawn;
     private Team selectedTeam = Team.Neutral;
     private bool teamConfirmed;
     private Team appliedKnownTeam = Team.Neutral;
@@ -41,7 +167,7 @@ public class ClassSelectHud : MonoBehaviour
     private static Texture2D discTexture;
 
     // Which loadout dropdown is open: 0 none, 1 weapon, 2 grenade,
-    // 3 equipment slot 1, 4 equipment slot 2.
+    // 3 equipment slot 1, 4 equipment slot 2, 5 digging tool.
     private int openDropdown;
 
     // DEPLOY pressed during the pre-round countdown: this client spawns
@@ -82,17 +208,41 @@ public class ClassSelectHud : MonoBehaviour
         else
         {
             deployWhenRoundStarts = false;
+
+            // In the field: the next deploy screen starts from the team he
+            // really has (a refused swap leaves him on his old one).
+            appliedKnownTeam = Team.Neutral;
+            selectedSpawnIndex = ClosestSpawn;
         }
 
         bool needFallbackCamera = !InstanceFinder.IsClientStarted
             || InstanceFinder.ClientManager.Connection.FirstObject == null;
 
+        if (needFallbackCamera)
+        {
+            playerSeenAt = -1f;
+
+            if (swoop != null)
+            {
+                swoop.Cancel();
+            }
+        }
+        else if (SpawnSwoop.IsPlaying || TrySwoop())
+        {
+            SetDeployMapFog(SpawnSwoop.IsPlaying ? swoop.MapFogShare : 1f);
+            return;
+        }
+
         EnsureFallbackCamera(needFallbackCamera);
     }
 
-    // Straight-down map view framing the objectives and both base areas.
+    // Straight-down map view of the whole front: the line from base to base lies
+    // across the screen, Allied on the left as in the HUD, with every objective
+    // and both bases (each a marker to click) in view.
     private void EnsureFallbackCamera(bool active)
     {
+        SetDeployMapFog(active ? 1f : 0f);
+
         if (!active)
         {
             if (fallbackCamera != null)
@@ -108,15 +258,21 @@ public class ClassSelectHud : MonoBehaviour
         {
             GameObject cameraObject = new GameObject("DeployMapCamera");
             fallbackCamera = cameraObject.AddComponent<Camera>();
-            cameraObject.AddComponent<AudioListener>();
+            mapListener = cameraObject.AddComponent<AudioListener>();
+            swoop = cameraObject.AddComponent<SpawnSwoop>();
 
             // A tight near plane at map height avoids depth-fighting flicker
             // on overlapping ground geometry seen from straight above.
-            fallbackCamera.nearClipPlane = 5f;
+            fallbackCamera.nearClipPlane = SpawnSwoopRules.MapNearClip;
             fallbackCamera.farClipPlane = 2000f;
+
+            // Over the player's own camera until the flight down is done.
+            fallbackCamera.depth = 10f;
         }
 
         fallbackCamera.gameObject.SetActive(true);
+        fallbackCamera.enabled = true;
+        mapListener.enabled = true;
 
         // Frame the battlefield ONCE per activation; recomputing every frame
         // caused visible shaking.
@@ -127,32 +283,32 @@ public class ClassSelectHud : MonoBehaviour
 
         cameraFramed = true;
 
-        Vector3 focus = Vector3.zero;
-        float extent = 30f;
-        int pointCount = 0;
+        Vector3 along = TeamSpawnArea.TryGetCentre(Team.AlliedPowers, out Vector3 allied)
+            && TeamSpawnArea.TryGetCentre(Team.CentralPowers, out Vector3 central) ? central - allied : Vector3.right;
+        // Square with the map.
+        Quaternion turn = Quaternion.Euler(0f, Mathf.Round(Mathf.Atan2(-along.z, along.x) * Mathf.Rad2Deg / 90f) * 90f, 0f);
+        Vector3 low = Vector3.positiveInfinity;
+        Vector3 high = Vector3.negativeInfinity;
 
         foreach (Vector3 point in GetFramingPoints())
         {
-            focus += point;
-            pointCount++;
+            Vector3 onScreen = Quaternion.Inverse(turn) * point;
+            low = Vector3.Min(low, onScreen);
+            high = Vector3.Max(high, onScreen);
         }
 
-        if (pointCount > 0)
+        if (low.x > high.x)
         {
-            focus /= pointCount;
-
-            foreach (Vector3 point in GetFramingPoints())
-            {
-                Vector3 flat = point - focus;
-                flat.y = 0f;
-                extent = Mathf.Max(extent, flat.magnitude);
-            }
+            low = high = Vector3.zero;
         }
 
-        float height = Mathf.Clamp(extent * 1.6f, minCameraHeight, maxCameraHeight);
+        Vector3 half = (high - low) * 0.5f;
+        float slope = Mathf.Tan(fallbackCamera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        float height = Mathf.Max((half.x + MapMargin) / (slope * Mathf.Max(0.1f, fallbackCamera.aspect)),
+            Mathf.Max(half.z + MapMargin, MapHalfWidth) / slope);
 
-        fallbackCamera.transform.position = focus + Vector3.up * height;
-        fallbackCamera.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+        fallbackCamera.transform.position = turn * ((low + high) * 0.5f) + Vector3.up * Mathf.Clamp(height, minCameraHeight, maxCameraHeight);
+        fallbackCamera.transform.rotation = turn * Quaternion.Euler(90f, 0f, 0f);
     }
 
     private IEnumerable<Vector3> GetFramingPoints()
@@ -162,17 +318,14 @@ public class ClassSelectHud : MonoBehaviour
             yield return zone.transform.position;
         }
 
-        Transform allied = TeamSpawnArea.GetSpawnPoint(Team.AlliedPowers);
-        Transform central = TeamSpawnArea.GetSpawnPoint(Team.CentralPowers);
-
-        if (allied != null)
+        if (TeamSpawnArea.TryGetCentre(Team.AlliedPowers, out Vector3 allied))
         {
-            yield return allied.position;
+            yield return allied;
         }
 
-        if (central != null)
+        if (TeamSpawnArea.TryGetCentre(Team.CentralPowers, out Vector3 central))
         {
-            yield return central.position;
+            yield return central;
         }
     }
 
@@ -241,15 +394,10 @@ public class ClassSelectHud : MonoBehaviour
             appliedKnownTeam = LastKnownTeam;
             selectedTeam = LastKnownTeam;
             teamConfirmed = true;
-            selectedSpawnIndex = -1;
+            selectedSpawnIndex = ClosestSpawn;
         }
 
-        if (!teamConfirmed && selectedTeam == Team.Neutral && LastKnownTeam != Team.Neutral)
-        {
-            selectedTeam = LastKnownTeam;
-            teamConfirmed = true;
-        }
-
+        // First join, or CHANGE TEAM was pressed: stays up until he picks.
         if (!teamConfirmed)
         {
             DrawTeamScreen();
@@ -278,17 +426,17 @@ public class ClassSelectHud : MonoBehaviour
         GUI.DrawTexture(new Rect(0f, 0f, GuiScale.Width, GuiScale.Height), Texture2D.whiteTexture);
         GUI.color = Color.white;
 
-        GUIStyle titleStyle = new GUIStyle(GUI.skin.label)
+        GUIStyle titleStyle = GuiFonts.Heading(new GUIStyle(GUI.skin.label)
         {
             alignment = TextAnchor.MiddleCenter,
-            fontSize = 38,
+            fontSize = 44,
             fontStyle = FontStyle.Bold
-        };
+        });
         titleStyle.normal.textColor = Color.white;
 
         GUI.Label(new Rect(0f, GuiScale.Height * 0.26f, GuiScale.Width, 48f), "WIRE AND WARFARE", titleStyle);
 
-        GUIStyle subtitleStyle = new GUIStyle(titleStyle) { fontSize = 17, fontStyle = FontStyle.Normal };
+        GUIStyle subtitleStyle = GuiFonts.Typed(new GUIStyle(titleStyle) { fontSize = 18, fontStyle = FontStyle.Normal });
         subtitleStyle.normal.textColor = new Color(1f, 1f, 1f, 0.75f);
         GUI.Label(new Rect(0f, GuiScale.Height * 0.26f + 52f, GuiScale.Width, 26f), "SELECT YOUR TEAM", subtitleStyle);
 
@@ -327,7 +475,7 @@ public class ClassSelectHud : MonoBehaviour
         {
             selectedTeam = Team.AlliedPowers;
             teamConfirmed = true;
-            selectedSpawnIndex = -1;
+            selectedSpawnIndex = ClosestSpawn;
         }
 
         GUI.enabled = previousEnabled && centralOpen;
@@ -337,7 +485,7 @@ public class ClassSelectHud : MonoBehaviour
         {
             selectedTeam = Team.CentralPowers;
             teamConfirmed = true;
-            selectedSpawnIndex = -1;
+            selectedSpawnIndex = ClosestSpawn;
         }
 
         GUI.enabled = previousEnabled;
@@ -379,23 +527,23 @@ public class ClassSelectHud : MonoBehaviour
         GUI.DrawTexture(new Rect(0f, 0f, GuiScale.Width, 44f), Texture2D.whiteTexture);
         GUI.color = Color.white;
 
-        GUIStyle nameStyle = new GUIStyle(GUI.skin.label)
+        GUIStyle nameStyle = GuiFonts.Heading(new GUIStyle(GUI.skin.label)
         {
-            fontSize = 16,
+            fontSize = 18,
             fontStyle = FontStyle.Bold,
             alignment = TextAnchor.MiddleLeft
-        };
+        });
         nameStyle.normal.textColor = Color.white;
 
         string teamName = selectedTeam == Team.AlliedPowers ? "ALLIED POWERS" : "CENTRAL POWERS";
         GUI.Label(new Rect(20f, 0f, 600f, 44f), "WIRE AND WARFARE   |   " + teamName, nameStyle);
 
-        GUIStyle hintStyle = new GUIStyle(nameStyle)
+        GUIStyle hintStyle = GuiFonts.Typed(new GUIStyle(nameStyle)
         {
             alignment = TextAnchor.MiddleRight,
             fontSize = 13,
             fontStyle = FontStyle.Normal
-        };
+        });
         hintStyle.normal.textColor = new Color(1f, 1f, 1f, 0.7f);
         GUI.Label(new Rect(GuiScale.Width - 420f, 0f, 400f, 44f), "CLICK A MARKER ON THE MAP TO PICK YOUR SPAWN", hintStyle);
     }
@@ -410,6 +558,8 @@ public class ClassSelectHud : MonoBehaviour
         }
 
         List<ObjectiveCaptureZone> zones = ClassSpawnManager.GetZonesSortedByLetter();
+        bool hasBase = TeamSpawnArea.TryGetCentre(selectedTeam, out Vector3 baseCentre);
+        int spawnAt = SpawnChoice(zones);
 
         for (int i = 0; i < zones.Count; i++)
         {
@@ -418,11 +568,6 @@ public class ClassSelectHud : MonoBehaviour
             // Same rule the server applies: a friendly point that is
             // contested or not fully held cannot be spawned on.
             bool spawnable = zones[i].IsSpawnableFor(selectedTeam);
-
-            if (selectedSpawnIndex == i && !spawnable)
-            {
-                selectedSpawnIndex = -1;
-            }
 
             Color markerColor;
 
@@ -446,22 +591,56 @@ public class ClassSelectHud : MonoBehaviour
             }
 
             if (DrawMapMarker(zones[i].transform.position, zones[i].objectiveLetter, markerColor,
-                selectedSpawnIndex == i, spawnable))
+                spawnAt == i, spawnable))
             {
                 selectedSpawnIndex = i;
             }
         }
 
-        Transform baseSpawn = TeamSpawnArea.GetSpawnPoint(selectedTeam);
-
-        if (baseSpawn != null)
+        if (hasBase)
         {
-            if (DrawMapMarker(baseSpawn.position, "HQ", new Color(0.25f, 0.5f, 0.95f),
-                selectedSpawnIndex < 0, true))
+            if (DrawMapMarker(baseCentre, "HQ", new Color(0.25f, 0.5f, 0.95f),
+                spawnAt == DeployMapRules.Headquarters, true))
             {
-                selectedSpawnIndex = -1;
+                selectedSpawnIndex = DeployMapRules.Headquarters;
             }
         }
+    }
+
+    // Where DEPLOY puts him right now: an index into zones, or
+    // DeployMapRules.Headquarters. A point he clicked that can no longer be
+    // spawned on goes back to the closest.
+    private int SpawnChoice(List<ObjectiveCaptureZone> zones)
+    {
+        if (selectedSpawnIndex >= 0
+            && (selectedSpawnIndex >= zones.Count || !zones[selectedSpawnIndex].IsSpawnableFor(selectedTeam)))
+        {
+            selectedSpawnIndex = ClosestSpawn;
+        }
+
+        if (selectedSpawnIndex != ClosestSpawn)
+        {
+            return selectedSpawnIndex;
+        }
+
+        TeamSpawnArea.TryGetCentre(selectedTeam, out Vector3 baseCentre);
+        TeamSpawnArea.TryGetCentre(selectedTeam == Team.AlliedPowers ? Team.CentralPowers : Team.AlliedPowers, out Vector3 enemyBase);
+
+        DeployPoint[] points = new DeployPoint[zones.Count];
+
+        for (int i = 0; i < points.Length; i++)
+        {
+            Vector3 at = zones[i].transform.position;
+            points[i] = new DeployPoint
+            {
+                X = at.x,
+                Z = at.z,
+                Spawnable = zones[i].IsSpawnableFor(selectedTeam),
+                InPlay = zones[i].CanBeTakenBy(selectedTeam)
+            };
+        }
+
+        return DeployMapRules.ClosestToTheFight(points, baseCentre.x, baseCentre.z, enemyBase.x, enemyBase.z);
     }
 
     // Returns true when clicked. Selectable markers get a white selection
@@ -580,14 +759,15 @@ public class ClassSelectHud : MonoBehaviour
     private void GetDropdownRect(int id, out Rect rect)
     {
         float y = GuiScale.Height - 92f;
-        float x = (GuiScale.Width - 672f) * 0.5f;
+        float x = (GuiScale.Width - 862f) * 0.5f;
 
         switch (id)
         {
             case 1: rect = new Rect(x, y, 210f, 32f); break;
             case 2: rect = new Rect(x + 218f, y, 190f, 32f); break;
-            case 3: rect = new Rect(x + 416f, y, 120f, 32f); break;
-            default: rect = new Rect(x + 544f, y, 128f, 32f); break;
+            case 5: rect = new Rect(x + 416f, y, 130f, 32f); break;
+            case 3: rect = new Rect(x + 554f, y, 150f, 32f); break;
+            default: rect = new Rect(x + 712f, y, 150f, 32f); break;
         }
     }
 
@@ -618,14 +798,17 @@ public class ClassSelectHud : MonoBehaviour
 
             case 3:
             case 4:
-                EquipmentType other = id == 3 ? loadout.equipment2 : loadout.equipment1;
-
-                foreach (EquipmentType equipment in EquipmentPool())
+                foreach (EquipmentType equipment in EquipmentChoices(id))
                 {
-                    if (equipment != other)
-                    {
-                        options.Add(LoadoutData.GetEquipmentName(equipment));
-                    }
+                    options.Add(LoadoutData.GetEquipmentName(equipment));
+                }
+
+                break;
+
+            case 5:
+                foreach (DigTool tool in LoadoutData.GetDigToolPool(selectedClass))
+                {
+                    options.Add(LoadoutData.GetDigToolName(tool));
                 }
 
                 break;
@@ -647,38 +830,37 @@ public class ClassSelectHud : MonoBehaviour
                 break;
 
             case 3:
+                loadout.equipment1 = EquipmentChoices(id)[optionIndex];
+                break;
+
             case 4:
-                EquipmentType other = id == 3 ? loadout.equipment2 : loadout.equipment1;
-                int seen = 0;
+                loadout.equipment2 = EquipmentChoices(id)[optionIndex];
+                break;
 
-                foreach (EquipmentType equipment in EquipmentPool())
-                {
-                    if (equipment == other)
-                    {
-                        continue;
-                    }
-
-                    if (seen == optionIndex)
-                    {
-                        if (id == 3)
-                        {
-                            loadout.equipment1 = equipment;
-                        }
-                        else
-                        {
-                            loadout.equipment2 = equipment;
-                        }
-
-                        break;
-                    }
-
-                    seen++;
-                }
-
+            case 5:
+                loadout.digTool = LoadoutData.GetDigToolPool(selectedClass)[optionIndex];
                 break;
         }
 
         LoadoutData.Set(selectedClass, loadout);
+    }
+
+    // What slot 4 (dropdown 3) or 5 (dropdown 4) can take: not what the other
+    // one has, except grenades.
+    private List<EquipmentType> EquipmentChoices(int id)
+    {
+        EquipmentType other = id == 3 ? loadout.equipment2 : loadout.equipment1;
+        var choices = new List<EquipmentType>();
+
+        foreach (EquipmentType equipment in EquipmentPool())
+        {
+            if (equipment != other || LoadoutData.GrenadeOf(equipment) != null)
+            {
+                choices.Add(equipment);
+            }
+        }
+
+        return choices;
     }
 
     // The selected class's slot-4 options (empty when its kit is locked).
@@ -708,8 +890,11 @@ public class ClassSelectHud : MonoBehaviour
         DrawDropdownHeader(1, "WEAPON: " + WeaponProfiles.Get(weapons[loadout.weaponIndex]).displayName,
             weapons.Length > 1, buttonStyle);
         DrawDropdownHeader(2, "GRENADE: " + LoadoutData.GetGrenadeName(loadout.grenade), customizable, buttonStyle);
-        // Slot 4's tool is selectable whenever the class has a pool, even if
-        // the rest of its kit is locked (Engineer).
+        // The digging tool is a choice only for the Engineer; slot 4's item
+        // whenever the class has a pool, even if the rest of its kit is
+        // locked.
+        DrawDropdownHeader(5, LoadoutData.GetDigToolName(loadout.digTool),
+            LoadoutData.GetDigToolPool(selectedClass).Length > 1, buttonStyle);
         DrawDropdownHeader(3, LoadoutData.GetEquipmentName(loadout.equipment1),
             EquipmentPool().Length > 0, buttonStyle);
         DrawDropdownHeader(4, LoadoutData.GetEquipmentName(loadout.equipment2), customizable, buttonStyle);
@@ -788,12 +973,12 @@ public class ClassSelectHud : MonoBehaviour
 
     private void DrawDeployButton()
     {
-        GUIStyle deployStyle = new GUIStyle(GUI.skin.button)
+        GUIStyle deployStyle = GuiFonts.Heading(new GUIStyle(GUI.skin.button)
         {
-            fontSize = 19,
+            fontSize = 22,
             fontStyle = FontStyle.Bold,
             alignment = TextAnchor.MiddleCenter
-        };
+        });
 
         Rect rect = new Rect(GuiScale.Width - 240f, GuiScale.Height - 218f, 210f, 54f);
 
@@ -845,7 +1030,8 @@ public class ClassSelectHud : MonoBehaviour
         LoadoutData.Set(selectedClass, loadout);
 
         ClassSpawnManager.Instance.RequestSpawn(selectedTeam, selectedClass, loadout.weaponIndex,
-            loadout.grenade, loadout.equipment1, loadout.equipment2, selectedSpawnIndex);
+            loadout.grenade, loadout.equipment1, loadout.equipment2, loadout.digTool,
+            SpawnChoice(ClassSpawnManager.GetZonesSortedByLetter()));
     }
 
     // Fires the readied deploy once the countdown ends. Leaving PreRound any
@@ -873,7 +1059,7 @@ public class ClassSelectHud : MonoBehaviour
         {
             teamConfirmed = false;
             selectedTeam = Team.Neutral;
-            selectedSpawnIndex = -1;
+            selectedSpawnIndex = ClosestSpawn;
             deployWhenRoundStarts = false;
         }
     }

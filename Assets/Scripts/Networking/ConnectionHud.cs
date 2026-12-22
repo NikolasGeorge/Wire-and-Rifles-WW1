@@ -661,7 +661,7 @@ public class ConnectionHud : MonoBehaviour
         GUILayout.Label("GAME MODE", infoStyle);
         GUILayout.BeginHorizontal();
 
-        foreach (GameMode mode in new[] { GameMode.Conquest, GameMode.AttackAndSecure })
+        foreach (GameMode mode in new[] { GameMode.FrontLine, GameMode.Conquest, GameMode.AttackAndSecure })
         {
             bool current = rounds.gameMode == mode;
             GUI.enabled = !current;

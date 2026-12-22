@@ -91,6 +91,15 @@ public class WeaponVisuals : ScriptableObject
             return modelRotation * Quaternion.LookRotation(f, u);
         }
 
+        // Where the spent case comes out: at the bolt handle, else just ahead
+        // of and above the trigger hand.
+        public void Breech(Transform model, out Vector3 position, out Quaternion frame)
+        {
+            frame = Frame(model.rotation);
+            position = bolt ? model.TransformPoint(boltPoint)
+                : model.TransformPoint(rightGrip) + frame * new Vector3(0.015f, 0.07f, 0.06f);
+        }
+
         // A hand bone's pose for a grip at a model pose (uniform scale).
         public static void Hand(Vector3 point, Vector3 offset, Vector3 euler,
             Vector3 modelPosition, Quaternion modelRotation, float modelScale,
@@ -178,7 +187,7 @@ public class WeaponVisuals : ScriptableObject
     [System.Serializable]
     public class WorldItem
     {
-        [Tooltip("Shovel, Axe, FlareGun, AmmoCrate, MedicalKit, Toolbox, or Grenade.<type>.")]
+        [Tooltip("Shovel, Pickaxe, Axe, FlareGun, AmmoCrate, MedicalKit, Toolbox, Bandages(.Medic), Binoculars.<side>, or Grenade.<type>.")]
         public string id;
         public GameObject model;
         public HeldStance stance;
@@ -195,6 +204,16 @@ public class WeaponVisuals : ScriptableObject
         public Vector3 fpPosition;
         public Vector3 fpEuler;
         public float fpScale;
+
+        [Tooltip("Binoculars: lifted to the eyes with both hands while aiming (third person).")]
+        public bool toEyes;
+
+        [Tooltip("Between the two eyepieces, in the model's own space.")]
+        public Vector3 eyePoint;
+
+        [Tooltip("Where the left hand bone goes meanwhile, in the model's own space.")]
+        public Vector3 leftHandPosition;
+        public Vector3 leftHandEuler;
     }
 
     [Header("Weapons and items in other players' hands (third person)")]
@@ -219,17 +238,24 @@ public class WeaponVisuals : ScriptableObject
         return null;
     }
 
-    // Slot 4 equipment as held in the world.
-    public static string EquipmentItemId(EquipmentType equipment)
+    // Slot 4 and 5 equipment as held in the hand. Each side has its own
+    // binoculars, and the medic's dressing has the red cross on it.
+    public static string EquipmentItemId(EquipmentType equipment, Team team, PlayerClass playerClass)
     {
         switch (equipment)
         {
+            case EquipmentType.Binoculars: return team == Team.CentralPowers ? "Binoculars.Central" : "Binoculars.Allied";
+            case EquipmentType.Bandages when playerClass == PlayerClass.Medic: return "Bandages.Medic";
             case EquipmentType.Axe: return "Axe";
             case EquipmentType.FlareGun: return "FlareGun";
             case EquipmentType.MedicalKit: return "MedicalKit";
             case EquipmentType.Bandages: return "Bandages";
             case EquipmentType.AmmoCrate:
             case EquipmentType.AmmoPouch: return "AmmoCrate";
+            case EquipmentType.FragGrenade:
+            case EquipmentType.SmokeGrenade:
+            case EquipmentType.StickGrenade:
+            case EquipmentType.IncendiaryGrenade: return GrenadeItemId(LoadoutData.GrenadeOf(equipment).Value);
             default: return "Toolbox";
         }
     }

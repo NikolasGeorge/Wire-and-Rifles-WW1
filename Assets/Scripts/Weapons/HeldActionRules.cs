@@ -71,7 +71,18 @@ public static class HeldActionRules
 {
     // Same as PlayerItemSlots.switchTime: the item is up when it can be used.
     public const float DrawSeconds = 0.35f;
-    public const float SwingSeconds = 0.5f;
+
+    // A tool strikes this long after the click: the damage, the dig and both
+    // animations go by it, so whoever is swung at sees all of the wind-up.
+    public const float SwingHitSeconds = 0.45f;
+    private const float SwingStrike = 0.5f;
+    public const float SwingSeconds = SwingHitSeconds / SwingStrike;
+
+    // The clip others see (SoldierAnimationDriver; the throw clip at 1.4 x):
+    // the hand strikes at 0.475 of it. Started this far in, that is on time.
+    public const float SwingClipSeconds = 2.333f / 1.4f;
+    public const float SwingClipStart = 0.475f - SwingHitSeconds / SwingClipSeconds;
+
     public const float ThrowSeconds = 0.55f;
 
     // Share of the throw at which the grenade leaves the hand.
@@ -180,12 +191,12 @@ public static class HeldActionRules
             return HeldPose.Lerp(default, raised, Ease(t / 0.36f));
         }
 
-        if (t < 0.5f)
+        if (t < SwingStrike)
         {
-            return HeldPose.Lerp(raised, struck, Ease((t - 0.36f) / 0.14f));
+            return HeldPose.Lerp(raised, struck, Ease((t - 0.36f) / (SwingStrike - 0.36f)));
         }
 
-        return HeldPose.Lerp(struck, default, Ease((t - 0.5f) / 0.5f));
+        return HeldPose.Lerp(struck, default, Ease((t - SwingStrike) / (1f - SwingStrike)));
     }
 
     private static HeldPose Throw(float t)

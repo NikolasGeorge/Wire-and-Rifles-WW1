@@ -334,7 +334,7 @@ public class BotClient : MonoBehaviour
         PlayerClass playerClass = classes[random.Next(classes.Length)];
 
         ClassSpawnManager.Instance.RequestSpawn(Team.Neutral, playerClass, 0,
-            GrenadeType.Frag, EquipmentType.AmmoPouch, EquipmentType.Bandages, -1);
+            GrenadeType.Frag, EquipmentType.AmmoPouch, EquipmentType.Bandages, DigTool.Shovel, -1);
     }
 
     private void GiveUpWhenAllowed()
@@ -357,6 +357,12 @@ public class BotClient : MonoBehaviour
 
         float lookSpeed = controller.LookSpeed;
         ScanForEnemy();
+
+        // Mask on in gas, off when it has cleared.
+        if (GasMask.Local != null && GasMask.Local.WantsChange)
+        {
+            keys.Add(GameSettings.GetKey(GameAction.GasMask));
+        }
 
         if (enemy != null)
         {
@@ -506,8 +512,8 @@ public class BotClient : MonoBehaviour
 
         foreach (ObjectiveCaptureZone zone in zones)
         {
-            // Attack and Secure: only the front can change hands.
-            if (zone.IsLocked)
+            // Only the points being fought over can change hands.
+            if (!zone.CanBeTakenBy(me.AssignedTeam))
             {
                 continue;
             }
@@ -534,7 +540,21 @@ public class BotClient : MonoBehaviour
             return best;
         }
 
-        return open.Count > 0 ? open[random.Next(open.Count)] : zones[random.Next(zones.Length)];
+        if (open.Count > 0)
+        {
+            return open[random.Next(open.Count)];
+        }
+
+        // Everything locked (Front Line's start): wait on his own point.
+        foreach (ObjectiveCaptureZone zone in zones)
+        {
+            if (zone.controllingTeam == me.AssignedTeam)
+            {
+                return zone;
+            }
+        }
+
+        return zones[random.Next(zones.Length)];
     }
 
     private void CheckStuck(Vector3 position, bool wantsToMove)
