@@ -32,6 +32,18 @@ git config merge.unityyamlmerge.driver "'C:/Program Files/Unity/Hub/Editor/6000.
 git config merge.unityyamlmerge.recursive binary
 ```
 
+## Files that aren't in the repository
+
+Two things are left out because of their licenses. Without them the project
+opens and runs, but shells fall without sound, fire or smoke. Add both before
+you work on anything that has to do with shelling:
+
+1. **Shelling sounds:** ask a maintainer for `Team-Shelling-Sounds.zip` and unzip
+   it into the project folder **before** you open Unity. The `.meta` files in it
+   have to come along, or Unity won't connect the sounds.
+2. **Particle Pack:** get Unity's free "Particle Pack" from the Asset Store and
+   import only `Fire & Explosion Effects`.
+
 ## Workflow
 
 `main` is the only long-lived branch. Everything else is a short-lived branch
@@ -106,7 +118,7 @@ The server owns the game. Clients ask; the server checks and decides.
 dotnet test Tests/WireAndRifles.Tests
 ```
 
-The suite covers rules and data that don't need Unity (see the README). If you
+The suite covers rules and data that don't need Unity (see [docs/TESTING.md](docs/TESTING.md)). If you
 add or change code that has no Unity dependency, add a test for it there.
 
 ## Reporting bugs
