@@ -163,7 +163,7 @@ public static partial class MapBuilder
 
             foreach ((float from, float to) in new[] { (splitWest, TrenchWestX), (TrenchEastX, splitEast) })
             {
-                Trench near = new Trench { rampStart = false, rampEnd = false };
+                Trench near = new Trench { rampStart = false, rampEnd = false, easy = true };
                 GreekKey(near, from, to, z0, zBack, BayLength, TraverseLength);
                 trenches.Add(near);
                 frontExtensions.Add((near, side));
@@ -390,21 +390,21 @@ public static partial class MapBuilder
             }
         }
 
-        // Sandbags where the trench walls would be, top about 0.5 m over the
-        // ground as in play (the wall model is 2.2 m, based 1 m under the
-        // floor; the slope is ~0.8 of the depth down at that spot).
+        // Planks where the trench walls would be, top about 0.2 m over the ground
+        // as in play (the wall model is 2.2 m, based 2 m under the ground; the
+        // slope is ~0.8 of the depth down at that spot).
         foreach ((Trench trench, int side) in frontExtensions)
         {
-            float sink = 1.7f - 0.81f * trench.depth;
+            float sink = 2f - 0.81f * trench.depth;
 
             foreach ((Vector2 at, float yaw) in TrenchWallSlots(trench, side, FrontZ * side))
             {
                 if (FarRand(0f, 1f) < 0.2f || !OnFarFront(at) || InCrater(at)) continue;
-                if (Put("Prop_Sandbag_Wall_04", at, yaw, 1f, sink, 0f) != null) farSandbags++;
+                if (Put(TrenchKitSetup.Old[farSandbags % TrenchKitSetup.Old.Length], at, yaw, 1f, sink, 0f) != null) farSandbags++;
             }
         }
 
-        report.AppendLine("Far front: " + farWire + " wire and " + farSandbags + " sandbag props past the line");
+        report.AppendLine("Far front: " + farWire + " wire and " + farSandbags + " trench walls past the line");
 
         // Telegraph poles on down the farm road.
         for (float pz = -620f; pz < 625f; pz += 24f)

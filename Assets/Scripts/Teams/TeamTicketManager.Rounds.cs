@@ -210,9 +210,13 @@ public partial class TeamTicketManager
     // Resets the battlefield and opens the deploy-screen countdown.
     // newMatch: round 1 with the score cleared. replayRound: the same round
     // number again with the score untouched. Otherwise the next round.
+    [Header("Trenches")]
+    [Tooltip("What was dug and built stays for all rounds of a match. Off: every round starts on the map as it was made.")]
+    public bool keepTrenchesBetweenRounds = true;
+
     private void ServerStartPreRound(bool newMatch, bool replayRound = false)
     {
-        ServerResetWorld();
+        ServerResetWorld(keepTrenchesBetweenRounds && !newMatch && !replayRound);
         ServerClearScores();
         ServerClearFallen(newMatch, replayRound ? roundNumber : -1);
 
@@ -363,7 +367,7 @@ public partial class TeamTicketManager
 
     // Everyone drops back to the deploy screen (the same despawn a death
     // uses) and every piece of round state returns to its starting value.
-    private void ServerResetWorld()
+    private void ServerResetWorld(bool keepWorks)
     {
         foreach (PlayerNetworkHealth player in FindObjectsByType<PlayerNetworkHealth>())
         {
@@ -380,12 +384,12 @@ public partial class TeamTicketManager
 
         if (FortificationManager.Instance != null)
         {
-            FortificationManager.Instance.ServerResetForNewMatch();
+            FortificationManager.Instance.ServerResetForNewMatch(keepWorks);
         }
 
         if (TerrainDigManager.Instance != null)
         {
-            TerrainDigManager.Instance.ServerResetForNewMatch();
+            TerrainDigManager.Instance.ServerResetForNewMatch(keepWorks);
         }
 
         if (GarrisonManager.Instance != null)

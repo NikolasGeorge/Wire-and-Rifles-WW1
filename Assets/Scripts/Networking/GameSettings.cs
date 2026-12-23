@@ -46,6 +46,7 @@ public static class GameSettings
     public static int QualityLevel;
     public static bool Fullscreen;
     public static bool VSync;
+    public static bool Grass = true;                     // the dead grass on the fields (GroundGrass)
     public static float FieldOfView = DefaultFieldOfView; // hip-fire vertical FOV; aiming zoom is per weapon
 
     public const float DefaultFieldOfView = 80f;
@@ -123,6 +124,7 @@ public static class GameSettings
         QualityLevel = PlayerPrefs.GetInt("gfx_quality", QualitySettings.GetQualityLevel());
         Fullscreen = PlayerPrefs.GetInt("gfx_fullscreen", Screen.fullScreen ? 1 : 0) == 1;
         VSync = PlayerPrefs.GetInt("gfx_vsync", QualitySettings.vSyncCount > 0 ? 1 : 0) == 1;
+        Grass = PlayerPrefs.GetInt("gfx_grass", 1) == 1;
         FieldOfView = Mathf.Clamp(PlayerPrefs.GetFloat("gfx_fov", DefaultFieldOfView), MinFieldOfView, MaxFieldOfView);
 
         MasterVolume = PlayerPrefs.GetFloat("aud_master", 1f);
@@ -163,6 +165,7 @@ public static class GameSettings
         PlayerPrefs.SetInt("gfx_quality", QualityLevel);
         PlayerPrefs.SetInt("gfx_fullscreen", Fullscreen ? 1 : 0);
         PlayerPrefs.SetInt("gfx_vsync", VSync ? 1 : 0);
+        PlayerPrefs.SetInt("gfx_grass", Grass ? 1 : 0);
         PlayerPrefs.SetFloat("gfx_fov", FieldOfView);
 
         PlayerPrefs.SetFloat("aud_master", MasterVolume);

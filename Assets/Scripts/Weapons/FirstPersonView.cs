@@ -18,7 +18,7 @@ using HeldStance = WeaponVisuals.HeldStance;
 // Added to the owner's player by PlayerNetworkSetup; not on headless or bot
 // processes.
 [DefaultExecutionOrder(200)]
-public class FirstPersonView : MonoBehaviour
+public partial class FirstPersonView : MonoBehaviour
 {
     [Header("Walk bob")]
     [Tooltip("Metres a step: as his footsteps sound (FootstepAudio.strideLength).")]
@@ -43,6 +43,10 @@ public class FirstPersonView : MonoBehaviour
     [Header("Landing")]
     public float landDipPerSpeed = 0.007f;
     public float landMaxDip = 0.06f;
+
+    [Header("Running and climbing")]
+    [Tooltip("The gun carried across him while he sprints, and low while he goes up or down a ladder. 1 = all the way, 0 = held as ever.")]
+    [Range(0f, 1f)] public float carried = 1f;
 
     [Header("Bolt and reload")]
     [Tooltip("How far the bolt handle comes back (m).")]
@@ -447,9 +451,9 @@ public class FirstPersonView : MonoBehaviour
         {
             HeldPose pose = CurrentPose();
 
-            if (TryGetMask(out GasMask mask) && mask.Moment.Hands > 0.5f)
+            if (climbing > 0.5f && carried > 0.5f || TryGetMask(out GasMask mask) && mask.Moment.Hands > 0.5f)
             {
-                arms.SetStance(HeldStance.Kit, 1f); // the fingers of both round the mask
+                arms.SetStance(HeldStance.Kit, 1f); // the fingers of both round the mask, or the rungs
             }
             else
             {
@@ -493,6 +497,10 @@ public class FirstPersonView : MonoBehaviour
 
 
         UpdateBodyMotion(dt, out Vector3 bobShift, out Vector3 bobAngles);
+        UpdateCarry(dt, hasHeld ? held.stance : HeldStance.Rifle);
+        Carry(hasHeld ? held.stance : HeldStance.Rifle, HeldActionRules.Ease(running) * carried, HeldActionRules.Ease(climbing) * carried, out Vector3 carryShift, out Vector3 carryAngles);
+        bobShift += carryShift;
+        bobAngles += carryAngles;
 
         // Down out of the way while he puts his gas mask on or takes it off.
         // And for good when he is brought down: the gun does not float there
@@ -525,6 +533,7 @@ public class FirstPersonView : MonoBehaviour
         if (show)
         {
             PoseArms(arms, held, pose, view.transform, boltTravel, loadTravel);
+            PoseClimb();
         }
 
         if (moment.Hands > 0f && maskInHands == null)
@@ -664,6 +673,35 @@ public class FirstPersonView : MonoBehaviour
         }
 
         return swungShape;
+    }
+
+    private float running, climbing, climbedY, climbedAt = -9f;
+
+    // Whatever his hands do comes first, and the gun is up again before the sprint lets
+    // him shoot (WeaponData.sprintFireLockoutTime).
+    private void UpdateCarry(float dt, HeldStance stance)
+    {
+        bool free = action == HeldAction.None && cookWeight <= 0f && aimBlend <= 0f;
+        bool runs = controller != null && controller.IsSprinting && controller.IsGrounded && body != null && new Vector2(body.velocity.x, body.velocity.z).magnitude > 2f;
+
+        if (controller != null && (controller.IsClambering || controller.IsOnLadder && Mathf.Abs(transform.position.y - climbedY) > 0.4f * dt))
+        {
+            climbedAt = Time.time;
+        }
+
+        climbedY = transform.position.y;
+        bool climbs = Time.time - climbedAt < 0.25f;
+        running = Mathf.MoveTowards(running, runs && free && !climbs ? 1f : 0f, dt / (runs ? 0.3f : 0.22f));
+        climbing = Mathf.MoveTowards(climbing, climbs && free ? 1f : 0f, dt / 0.25f);
+    }
+
+    // Moved and turned in his view (up, right, clockwise). Shared with the editor's pictures.
+    public static void Carry(HeldStance stance, float running, float climbing, out Vector3 shift, out Vector3 angles)
+    {
+        bool gun = stance == HeldStance.Rifle;
+        shift = (gun ? new Vector3(-0.015f, -0.045f, -0.02f) : new Vector3(0f, -0.04f, 0f)) * running + new Vector3(0.02f, -0.42f, -0.04f) * climbing;
+        angles = (gun ? new Vector3(9f, -34f, -12f) : stance == HeldStance.Pistol ? new Vector3(24f, -6f, 0f) : new Vector3(-7f, 0f, 0f)) * running
+            + new Vector3(-24f, -10f, 0f) * climbing;
     }
 
     private void UpdateBodyMotion(float dt, out Vector3 shift, out Vector3 angles)
@@ -829,7 +867,7 @@ public class FirstPersonView : MonoBehaviour
 
             held.model = model;
             held.grips = entry != null ? entry.grips : visuals.defaultGrips;
-            held.stance = setup.AssignedWeapon == WeaponId.Pistol ? HeldStance.Pistol : HeldStance.Rifle;
+            held.stance = WeaponProfiles.IsPistol(setup.AssignedWeapon) ? HeldStance.Pistol : HeldStance.Rifle;
             held.weapon = true;
             return true;
         }

@@ -3,13 +3,12 @@ using FishNet.Connection;
 using FishNet.Object;
 using UnityEngine;
 
-// Server-authoritative shallow digging on the scene's Unity Terrain.
+// Server-authoritative digging on the scene's Unity Terrain.
 //
 // Design rules (from the digging notes):
-// - Shallow only: dig depth is capped ~3 feet (0.9m) below the ORIGINAL
-//   surface. Unity heightmaps cannot overhang, so tunnels are impossible.
-// - Digging is blocked near placed structures, so wire and sandbags cannot
-//   be undermined.
+// - Down to 1.4 m below the ORIGINAL surface, a trench of the map's to 2 m below
+//   the country round it, 1 m by a building (DigLimits, DigRules).
+//   Unity heightmaps cannot overhang, so tunnels are impossible.
 // - Every class can dig; Engineer moves buildDigMultiplier times as much.
 // - Fill (Shift) restores ground back toward the original height, never
 //   above it — no player-made mounds.
@@ -31,13 +30,15 @@ public class TerrainDigManager : NetworkBehaviour
     public static event System.Action GroundReset;
 
     [Header("Dig Shape")]
-    [Tooltip("Meters below the original surface a player can dig. ~3 feet.")]
-    public float maxDigDepth = 0.9f;
+    [Tooltip("How deep each spot may be dug (made by the map builder). Without it: Max Dig Depth everywhere.")]
+    public DigLimits limits;
+    [Tooltip("Meters below the original surface a player can dig on a map without Limits.")]
+    public float maxDigDepth = 1.4f;
     public float digRadius = 1.5f;
     [Tooltip("Meters of depth moved per scoop at the dig center, before the tool's share of it (DigRules.ScoopStrength) and the class's dig speed.")]
     public float depthPerScoop = 0.1f;
-    [Tooltip("Shovel scoops dig to one level floor (maxDigDepth below the lowest ground the scoop covers). On a " +
-        "slope the uphill side may go this much deeper than maxDigDepth to keep the floor level; past that it steps.")]
+    [Tooltip("Shovel scoops dig to one level floor (as deep as the lowest ground the scoop covers may be dug). On a " +
+        "slope the uphill side may go this much deeper than its own limit to keep the floor level; past that it steps.")]
     public float levelFloorSlopeAllowance = 0.6f;
 
     [Header("Dig Rules")]
@@ -51,7 +52,16 @@ public class TerrainDigManager : NetworkBehaviour
         public bool fill;
         public float radiusScale;
         public float scoopMultiplier;
+        public Vector3[] walls;     // the trench walls near it (x, z, yaw), or null; by hand, and thrown up, turned so that they look at their earth
     }
+
+    // More than this near one crater, and the rest are left out.
+    private const int MostWalls = 14;
+
+    // An op this wide is no hole: earth is thrown up behind the first of its walls.
+    private const float ThrownUp = -1f;
+    private const float ThrownUpReach = 4.2f;   // metres round the wall's middle
+    private const float ThrownUpDeep = 2f;      // and behind its boards
 
     private readonly List<DigOp> serverOps = new List<DigOp>();
     private readonly Dictionary<int, float> serverNextScoopTime = new Dictionary<int, float>();
@@ -61,6 +71,9 @@ public class TerrainDigManager : NetworkBehaviour
     private Terrain terrain;
     private TerrainData terrainData;
     private float[,] originalHeights;
+    // The same as it has been dug, with all its edges; the terrain shows it rounded
+    // off (Soften).
+    private float[,] dugHeights;
     // Samples dug since the last reset (x, z, inclusive): a reset puts back
     // only these, not the whole 2049 x 2049 heightmap.
     private RectInt dugSamples;
@@ -69,8 +82,7 @@ public class TerrainDigManager : NetworkBehaviour
     // Ops that arrived before the terrain finished initializing (Fish-Net
     // delivers the late-join sync RPCs before Start runs). Replayed once
     // ready — without this, joining clients silently dropped existing digs.
-    private readonly List<(Vector3 point, bool fill, float radiusScale, float scoopMultiplier)> pendingOps =
-        new List<(Vector3, bool, float, float)>();
+    private readonly List<DigOp> pendingOps = new List<DigOp>();
 
     private void Awake()
     {
@@ -84,12 +96,9 @@ public class TerrainDigManager : NetworkBehaviour
         // Replay any ops that arrived before the terrain was ready.
         if (originalHeights != null && pendingOps.Count > 0)
         {
-            foreach ((Vector3 point, bool fill, float radiusScale, float scoopMultiplier) op in pendingOps)
-            {
-                ApplyDigLocal(op.point, op.fill, op.radiusScale, op.scoopMultiplier);
-            }
-
+            DigOp[] waiting = pendingOps.ToArray();
             pendingOps.Clear();
+            ApplyOps(waiting);
         }
     }
 
@@ -158,6 +167,8 @@ public class TerrainDigManager : NetworkBehaviour
             terrain.transform.position += Vector3.down * deepest;
             originalHeights = raised;
         }
+
+        dugHeights = (float[,])originalHeights.Clone();
     }
 
     private void OnDestroy()
@@ -171,6 +182,7 @@ public class TerrainDigManager : NetworkBehaviour
         }
 
         originalHeights = null;
+        dugHeights = null;
 
         if (Instance == this)
         {
@@ -249,9 +261,369 @@ public class TerrainDigManager : NetworkBehaviour
         float strength = DigRules.ScoopStrength(setup.AssignedDigTool, fill)
             * Mathf.Max(0.1f, PlayerClasses.Get(setup.AssignedClass).buildDigMultiplier);
 
-        serverOps.Add(new DigOp { point = point, fill = fill, radiusScale = 1f, scoopMultiplier = strength });
-        ObserversApplyDig(point, fill, 1f, strength);
-        ServerApplyWithoutLocalClient(point, fill, 1f, strength);
+        DigOp op = ByHand(point, fill, strength);
+
+        // Nothing to move there: not worth telling anyone, nor whoever joins later.
+        if (!Moves(op))
+        {
+            return;
+        }
+
+        ServerDo(op);
+    }
+
+    // The earth behind a trench wall stays: it is held up by it.
+    private DigOp ByHand(Vector3 point, bool fill, float strength)
+    {
+        return new DigOp
+        {
+            point = point, fill = fill, radiusScale = 1f, scoopMultiplier = strength,
+            walls = FortificationManager.WallsWithEarth(point, digRadius * DigRules.HandWider + DigRules.BankReach * 2f + 1f, MostWalls)
+        };
+    }
+
+    // ---- The dugout ----
+
+    // Its front and stairs cut into the ground, with a way down to it where there is no
+    // trench. point: the sill of its door; scoopMultiplier: its yaw; fill: it has a way down of its own.
+    private const float DugOut = -2f;
+
+    // And fallen in: a hole one can walk out of.
+    private const float FallenIn = -3f;
+    private const float DugoutReach = 6.5f;     // metres round its door
+
+    // Its front and stairs, and the room under the ground behind them.
+    private static readonly Vector2[] frontSpots =
+    {
+        new Vector2(-1.5f, 0.7f), new Vector2(0f, 0.7f), new Vector2(1.5f, 0.7f), new Vector2(-1.5f, 1.8f), new Vector2(0f, 1.8f), new Vector2(1.5f, 1.8f)
+    };
+
+    private static readonly Vector2[] roomSpots =
+    {
+        new Vector2(-1.8f, 2.8f), new Vector2(0f, 2.8f), new Vector2(1.8f, 2.8f), new Vector2(-1.8f, 4.4f), new Vector2(0f, 4.4f), new Vector2(1.8f, 4.4f),
+        new Vector2(-1.8f, 6f), new Vector2(0f, 6f), new Vector2(1.8f, 6f)
+    };
+
+    // Under the sides of the earth heaped over the stairs: a hollow there would be filled.
+    private static readonly Vector2[] besideSpots = { new Vector2(-3f, 0.9f), new Vector2(3f, 0.9f), new Vector2(-3f, 2.4f), new Vector2(3f, 2.4f) };
+
+    // How deep one would stand with its door there. ground: the height it is dug into;
+    // before: of what lies in front of its door. False: there is not enough earth to dig
+    // it into, or it is too uneven.
+    public bool TryPlanDugout(Vector3 door, float yaw, out float floor, out bool ramp, out float ground, out float before)
+    {
+        floor = ground = before = door.y;
+        ramp = false;
+
+        if (originalHeights == null || !ServerValidation.IsFinite(door))
+        {
+            return false;
+        }
+
+        Quaternion turn = Quaternion.Euler(0f, yaw, 0f);
+        float low = float.MaxValue, high = float.MinValue, least = float.MaxValue, deepest = float.MinValue;
+        ground = 0f;
+
+        float Feel(Vector2 spot)
+        {
+            Vector3 at = door + turn * new Vector3(spot.x, 0f, spot.y);
+            return terrain.SampleHeight(at) + terrain.transform.position.y;
+        }
+
+        foreach (Vector2 spot in frontSpots)
+        {
+            float height = Feel(spot);
+            Vector3 at = door + turn * new Vector3(spot.x, 0f, spot.y);
+            float allowed = AllowedAt(at.x, at.z);
+            least = Mathf.Min(least, allowed);
+            deepest = Mathf.Max(deepest, height + DroppedAt(at.x, at.z) - allowed);
+            low = Mathf.Min(low, height);
+            high = Mathf.Max(high, height);
+            ground += height / frontSpots.Length;
+        }
+
+        before = (Feel(new Vector2(-0.4f, -1.1f)) + Feel(new Vector2(0.4f, -1.1f))) * 0.5f;
+
+        // Into the side of a trench: that may be dug away wherever a trench may be, but
+        // not onto a slope. On open ground it goes by what may be dug there.
+        if (high - low > 1.1f || (DugoutRules.IsBank(ground, before) ? !DugoutRules.EvenBefore(before, Feel(new Vector2(0f, -1.9f))) : least < 0.5f)
+            || !DugoutRules.TryFloor(ground, before, ground - deepest, out floor, out ramp))
+        {
+            return false;
+        }
+
+        foreach (Vector2 spot in roomSpots)
+        {
+            if (Feel(spot) < floor + DugoutRules.EarthOver)
+            {
+                return false;
+            }
+        }
+
+        // The way down to it has to go all the way, what is right before the door be made
+        // even, and no drop be near.
+        for (float along = 0.5f; along < (ramp ? DugoutRules.RampLong(before, floor) + 0.6f : 2.8f); along += 0.4f)
+        {
+            Vector3 at = door + turn * new Vector3(0f, 0f, -along);
+            float height = Feel(new Vector2(0f, -along)), lowest = height + DroppedAt(at.x, at.z) - AllowedAt(at.x, at.z);
+
+            float wanted = Mathf.Min(height, floor + Mathf.Max(0f, along - DugoutRules.RampFlat) * DugoutRules.RampSlope);
+
+            if ((ramp || along < DugoutRules.ApronLong) && wanted < lowest - (ramp && along < 1.4f ? 0.03f : 0.12f) || height < floor - DugoutRules.DropBefore)
+            {
+                return false;
+            }
+        }
+
+        foreach (Vector2 spot in besideSpots)
+        {
+            if (Feel(spot) < ground - 1f)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Server-only: it is finished.
+    public void ServerDigDugout(Vector3 door, float yaw)
+    {
+        if (IsServerStarted && terrain != null)
+        {
+            // As the ground is by now: somebody may have dug before it meanwhile.
+            TryPlanDugout(door, yaw, out _, out _, out float ground, out float before);
+            bool way = before > door.y + 0.05f;
+
+            // A hump before it goes too, but not the far side of a trench.
+            for (float along = 0.6f; !DugoutRules.IsBank(ground, before) && along < 2.4f; along += 0.5f)
+            {
+                Vector3 at = door + Quaternion.Euler(0f, yaw, 0f) * new Vector3(0f, 0f, -along);
+                way |= terrain.SampleHeight(at) + terrain.transform.position.y > door.y + 0.05f;
+            }
+
+            ServerDo(new DigOp { point = door, fill = way, radiusScale = DugOut, scoopMultiplier = yaw, walls = new[] { FortificationManager.DugoutWall(door, yaw) } });
+        }
+    }
+
+    // Server-only: it is gone, and nobody is in it.
+    public void ServerFallIn(Vector3 door, float yaw)
+    {
+        if (IsServerStarted && terrain != null)
+        {
+            var op = new DigOp { point = door, radiusScale = FallenIn, scoopMultiplier = yaw };
+            op.walls = FortificationManager.Instance != null ? FortificationManager.Instance.ServerTrenchWallsNear(door, DugoutReach, MostWalls) : null;
+            ServerDo(op);
+        }
+    }
+
+    private void DigDugout(DigOp op, RectInt area, float[,] patch)
+    {
+        Vector3 origin = terrain.transform.position;
+        float tall = terrainData.size.y, spacing = terrainData.size.x / (terrainData.heightmapResolution - 1);
+        float cos = Mathf.Cos(op.scoopMultiplier * Mathf.Deg2Rad), sin = Mathf.Sin(op.scoopMultiplier * Mathf.Deg2Rad), floor = op.point.y - origin.y;
+
+        for (int k = 0; k < area.height; k++)
+        {
+            for (int i = 0; i < area.width; i++)
+            {
+                float x = origin.x + (area.x + i) * spacing, z = origin.z + (area.y + k) * spacing, dx = x - op.point.x, dz = z - op.point.z;
+                float across = dx * cos - dz * sin, inward = dx * sin + dz * cos, now = patch[k, i] * tall;
+                float to = op.radiusScale == DugOut ? DugoutRules.Dug(across, inward, floor, op.fill, now) : DugoutRules.Ruin(across, inward, floor, now), original = originalHeights[area.y + k, area.x + i] * tall;
+
+                // The way down keeps to what may be dug; what is left of it does not take
+                // the ground from under a wall that stands beside it.
+                if (op.radiusScale == DugOut && inward < -0.35f)
+                {
+                    to = Mathf.Max(to, Mathf.Min(now, original - AllowedAt(x, z)));
+                }
+                else if (op.radiusScale == FallenIn && FromWalls(op.walls, x, z) < 0.5f)
+                {
+                    to = Mathf.Max(to, now);
+                }
+
+                patch[k, i] = to / tall;
+            }
+        }
+    }
+
+    // Nobody moves any earth over a dugout that stands, and none from beside it steeper
+    // than a man can walk. before: as it was, both of that area.
+    private void HoldDugouts(Vector3[] walls, RectInt area, float[,] before, float[,] after, float[,] patch, Vector2Int corner)
+    {
+        Vector3 origin = terrain.transform.position;
+        float tall = terrainData.size.y, spacing = terrainData.size.x / (terrainData.heightmapResolution - 1);
+
+        foreach (Vector3 wall in walls)
+        {
+            if (!FortificationManager.IsDugoutMark(wall))
+            {
+                continue;
+            }
+
+            Quaternion turn = Quaternion.Euler(0f, wall.z, 0f);
+
+            for (int k = 0; k < area.height; k++)
+            {
+                for (int i = 0; i < area.width; i++)
+                {
+                    float x = origin.x + (area.x + i) * spacing, z = origin.z + (area.y + k) * spacing;
+                    FortificationManager.InDugoutAxes(wall, x, z, out float across, out float inward);
+                    float off = DugoutRules.FromHeld(across, inward);
+
+                    if (off <= 0f)
+                    {
+                        after[k, i] = before[k, i];
+                    }
+                    else if ((inward > 0f ? off : Mathf.Abs(across) - 1.2f) < 4f && inward > -5f && after[k, i] < before[k, i])
+                    {
+                        // Before the door the sill is what counts: nobody digs a ditch there.
+                        if (inward <= 0f)
+                        {
+                            off = Mathf.Max(0f, Mathf.Abs(across) - 1f) + Mathf.Max(0f, -inward - 1.2f);
+                            across = 0f;
+                            inward = 0.4f;
+                        }
+
+                        // As high as the nearest of what is held, less the slope down from it.
+                        Vector3 held = turn * new Vector3(Mathf.Clamp(across, -DugoutRules.HeldHalf, DugoutRules.HeldHalf), 0f, Mathf.Clamp(inward, 0f, DugoutRules.RoomTo + DugoutRules.PitWider));
+                        int column = Mathf.RoundToInt((wall.x + held.x - origin.x) / spacing), row = Mathf.RoundToInt((wall.y + held.z - origin.z) / spacing);
+                        int inX = column - corner.x, inZ = row - corner.y;
+                        float there = inX >= 0 && inZ >= 0 && inX < patch.GetLength(1) && inZ < patch.GetLength(0) ? patch[inZ, inX]
+                            : dugHeights[Mathf.Clamp(row, 0, dugHeights.GetLength(0) - 1), Mathf.Clamp(column, 0, dugHeights.GetLength(1) - 1)];
+                        after[k, i] = Mathf.Max(after[k, i], Mathf.Min(before[k, i], there - off * DigRules.WalkSlope / tall));
+                    }
+                }
+            }
+        }
+    }
+
+    // Shown as sharp as it was dug: over it, and level before its door.
+    private static bool IsExact(Vector3[] walls, float x, float z)
+    {
+        for (int i = 0; walls != null && i < walls.Length; i++)
+        {
+            if (FortificationManager.IsDugoutMark(walls[i]))
+            {
+                FortificationManager.InDugoutAxes(walls[i], x, z, out float across, out float inward);
+                if (DugoutRules.FromHeld(across, inward) <= 0f || inward < 0f && inward > -1.7f && Mathf.Abs(across) < 1.6f) return true;
+            }
+        }
+
+        return false;
+    }
+
+    // ---- Where stairs go down through the ground ----
+
+    private readonly HashSet<Vector2Int> holes = new HashSet<Vector2Int>();
+
+    // After the heights: a square of the ground between four of its spots is there or not.
+    private void OpenAndShut(DigOp[] ops)
+    {
+        bool any = false;
+
+        foreach (DigOp op in ops)
+        {
+            if (op.radiusScale > DugOut || !TryGetArea(op, out RectInt area))
+            {
+                continue;
+            }
+
+            Vector3 origin = terrain.transform.position;
+            float tall = terrainData.size.y, spacing = terrainData.size.x / (terrainData.heightmapResolution - 1), sill = op.point.y - origin.y;
+            float cos = Mathf.Cos(op.scoopMultiplier * Mathf.Deg2Rad), sin = Mathf.Sin(op.scoopMultiplier * Mathf.Deg2Rad);
+
+            for (int k = area.yMin; k < area.yMax - 1; k++)
+            {
+                for (int i = area.xMin; i < area.xMax - 1; i++)
+                {
+                    bool open = false;
+
+                    for (int part = 0; part < 36 && !open; part++)
+                    {
+                        float u = part % 6 / 5f, v = part / 6 / 5f, dx = origin.x + (i + u) * spacing - op.point.x, dz = origin.z + (k + v) * spacing - op.point.z;
+                        float height = Mathf.Lerp(Mathf.Lerp(dugHeights[k, i], dugHeights[k, i + 1], u), Mathf.Lerp(dugHeights[k + 1, i], dugHeights[k + 1, i + 1], u), v) * tall;
+                        open = DugoutRules.IsHole(dx * cos - dz * sin, dx * sin + dz * cos, height - sill);
+                    }
+
+                    if (open && op.radiusScale == DugOut)
+                    {
+                        any |= holes.Add(new Vector2Int(i, k));
+                    }
+                    else if (op.radiusScale == FallenIn)
+                    {
+                        // Every one near it that is its own.
+                        float dx = origin.x + (i + 0.5f) * spacing - op.point.x, dz = origin.z + (k + 0.5f) * spacing - op.point.z;
+                        if (DugoutRules.FromHeld(dx * cos - dz * sin, dx * sin + dz * cos) < 0.6f && holes.Remove(new Vector2Int(i, k))) any = Shut(i, k);
+                    }
+                }
+            }
+        }
+
+        if (any)
+        {
+            foreach (Vector2Int hole in holes) terrainData.SetHoles(hole.x, hole.y, gone);
+        }
+    }
+
+    private static readonly bool[,] gone = { { false } }, whole = { { true } };
+
+    private bool Shut(int column, int row)
+    {
+        terrainData.SetHoles(column, row, whole);
+        return true;
+    }
+
+    // For everyone, and for whoever joins later.
+    private void ServerDo(DigOp op)
+    {
+        serverOps.Add(op);
+
+        if (op.walls == null)
+        {
+            ObserversApplyDig(op.point, op.fill, op.radiusScale, op.scoopMultiplier);
+        }
+        else
+        {
+            ObserversApplyByWalls(op.point, op.fill, op.radiusScale, op.scoopMultiplier, op.walls);
+        }
+
+        // Observers RPCs only run on clients. A host's client applies it for the
+        // server too (same scene), but a dedicated server has no client, so
+        // without this its terrain never changed: bullets and line-of-sight
+        // checks hit ground that every player had already dug away.
+        if (!IsClientInitialized)
+        {
+            oneOp[0] = op;
+            ApplyOps(oneOp);
+        }
+    }
+
+    // Server-only: a trench wall is finished, and the gap behind it is filled up to
+    // a slope against its boards, round its ends too.
+    public void ServerThrowUpEarth(Vector3 foot, float yaw)
+    {
+        if (!IsServerStarted || terrain == null || !FortificationManager.TryTurnToEarth(foot, yaw, out Vector3 wall))
+        {
+            return;
+        }
+
+        var walls = new List<Vector3> { wall };
+
+        foreach (Vector3 other in FortificationManager.WallsWithEarth(foot, ThrownUpReach + 1f, MostWalls) ?? new Vector3[0])
+        {
+            if ((new Vector2(other.x, other.y) - new Vector2(wall.x, wall.y)).sqrMagnitude > 0.01f)
+            {
+                walls.Add(other);
+            }
+        }
+
+        var op = new DigOp { point = foot, radiusScale = ThrownUp, scoopMultiplier = 1f, walls = walls.ToArray() };
+
+        if (Moves(op))
+        {
+            ServerDo(op);
+        }
     }
 
     // Server-only: explosion crater — one big wide scoop. Only craters when
@@ -271,9 +643,12 @@ public class TerrainDigManager : NetworkBehaviour
             return;
         }
 
-        serverOps.Add(new DigOp { point = point, fill = false, radiusScale = radiusScale, scoopMultiplier = scoopMultiplier });
-        ObserversApplyDig(point, false, radiusScale, scoopMultiplier);
-        ServerApplyWithoutLocalClient(point, false, radiusScale, scoopMultiplier);
+        // The walls go along with it: whoever joins later digs the same crater, even
+        // if they are gone by then.
+        var op = new DigOp { point = point, radiusScale = radiusScale, scoopMultiplier = scoopMultiplier };
+        op.walls = FortificationManager.Instance != null
+            ? FortificationManager.Instance.ServerTrenchWallsNear(point, RadiusOf(op) + DigRules.BankReach + 2f, MostWalls) : null;
+        ServerDo(op);
     }
 
     public override void OnSpawnServer(NetworkConnection connection)
@@ -295,47 +670,50 @@ public class TerrainDigManager : NetworkBehaviour
             bool[] fills = new bool[count];
             float[] radiusScales = new float[count];
             float[] scoopMultipliers = new float[count];
+            byte[] wallCounts = new byte[count];
+            var walls = new List<Vector3>();
 
             for (int i = 0; i < count; i++)
             {
+                if (serverOps[start + i].walls != null)
+                {
+                    wallCounts[i] = (byte)serverOps[start + i].walls.Length;
+                    walls.AddRange(serverOps[start + i].walls);
+                }
+
                 points[i] = serverOps[start + i].point;
                 fills[i] = serverOps[start + i].fill;
                 radiusScales[i] = serverOps[start + i].radiusScale;
                 scoopMultipliers[i] = serverOps[start + i].scoopMultiplier;
             }
 
-            TargetSyncDigOps(connection, points, fills, radiusScales, scoopMultipliers);
+            TargetSyncDigOps(connection, points, fills, radiusScales, scoopMultipliers, wallCounts, walls.ToArray());
         }
     }
 
-    // A new round: the ground goes back to how the map started, and late
-    // joiners stop replaying the previous round's digging.
-    public void ServerResetForNewMatch()
+    // A new match: the ground goes back to how the map started, and late
+    // joiners stop replaying the old digging. keepWorks: the next round of the
+    // same match is fought over the ground as the last one left it.
+    public void ServerResetForNewMatch(bool keepWorks = false)
     {
         if (!IsServerInitialized)
         {
             return;
         }
 
-        serverOps.Clear();
         serverNextScoopTime.Clear();
+
+        if (keepWorks)
+        {
+            return;
+        }
+
+        serverOps.Clear();
         ObserversResetTerrain();
 
         if (!IsClientInitialized)
         {
             ResetTerrainLocal();
-        }
-    }
-
-    // Observers RPCs only run on clients. A host's client applies the dig
-    // for the server too (same scene), but a dedicated server has no client,
-    // so without this its terrain never changed: bullets and line-of-sight
-    // checks hit ground that every player had already dug away.
-    private void ServerApplyWithoutLocalClient(Vector3 point, bool fill, float radiusScale, float scoopMultiplier)
-    {
-        if (!IsClientInitialized)
-        {
-            ApplyDigLocal(point, fill, radiusScale, scoopMultiplier);
         }
     }
 
@@ -363,32 +741,73 @@ public class TerrainDigManager : NetworkBehaviour
                 {
                     for (int x = 0; x < dugSamples.width; x++)
                     {
-                        patch[z, x] = originalHeights[dugSamples.y + z, dugSamples.x + x];
+                        patch[z, x] = dugHeights[dugSamples.y + z, dugSamples.x + x] = originalHeights[dugSamples.y + z, dugSamples.x + x];
                     }
                 }
 
                 terrainData.SetHeights(dugSamples.x, dugSamples.y, patch);
                 anyDug = false;
+
+                foreach (Vector2Int hole in holes) Shut(hole.x, hole.y);
+                holes.Clear();
             }
 
             GroundReset?.Invoke();
         }
     }
 
+    // By hand (1), not a shell's crater, a wall's earth or a dugout.
+    private static void ShowEarth(Vector3 point, bool fill, float radiusScale, float scoopMultiplier)
+    {
+        if (radiusScale == 1f && scoopMultiplier > 0f)
+        {
+            EarthSpray.ShowTheirs(point, fill);
+        }
+    }
+
     [ObserversRpc]
     private void ObserversApplyDig(Vector3 point, bool fill, float radiusScale, float scoopMultiplier)
     {
-        ApplyDigLocal(point, fill, radiusScale, scoopMultiplier);
+        ShowEarth(point, fill, radiusScale, scoopMultiplier);
+        oneOp[0] = new DigOp { point = point, fill = fill, radiusScale = radiusScale, scoopMultiplier = scoopMultiplier };
+        ApplyOps(oneOp);
+    }
+
+    [ObserversRpc]
+    private void ObserversApplyByWalls(Vector3 point, bool fill, float radiusScale, float scoopMultiplier, Vector3[] walls)
+    {
+        ShowEarth(point, fill, radiusScale, scoopMultiplier);
+        oneOp[0] = new DigOp { point = point, fill = fill, radiusScale = radiusScale, scoopMultiplier = scoopMultiplier, walls = walls };
+        ApplyOps(oneOp);
     }
 
     [TargetRpc]
     private void TargetSyncDigOps(NetworkConnection connection, Vector3[] points, bool[] fills,
-        float[] radiusScales, float[] scoopMultipliers)
+        float[] radiusScales, float[] scoopMultipliers, byte[] wallCounts, Vector3[] walls)
     {
+        var ops = new DigOp[points.Length];
+        int taken = 0;
+
         for (int i = 0; i < points.Length; i++)
         {
-            ApplyDigLocal(points[i], fills[i], radiusScales[i], scoopMultipliers[i]);
+            ops[i] = new DigOp { point = points[i], fill = fills[i], radiusScale = radiusScales[i], scoopMultiplier = scoopMultipliers[i] };
+
+            if (wallCounts[i] > 0)
+            {
+                ops[i].walls = new Vector3[wallCounts[i]];
+                System.Array.Copy(walls, taken, ops[i].walls, 0, wallCounts[i]);
+                taken += wallCounts[i];
+            }
         }
+
+        ApplyOps(ops);
+    }
+
+    // How far below the surface the map gives it this spot may be dug, metres.
+    public float AllowedAt(float x, float z)
+    {
+        // A map that has none worked out: the open depth, but not from under boards.
+        return limits != null ? limits.At(x, z) : TrenchBoards.StandAt(x, z, 0.6f) ? 0f : maxDigDepth;
     }
 
     // The lowest anyone can ever dig the ground under a footprint (a line
@@ -425,16 +844,24 @@ public class TerrainDigManager : NetworkBehaviour
                 : data.GetHeight(sampleX, sampleZ);
         }
 
-        float footprintLowest = float.MaxValue;
+        // As far down as this sample may be dug.
+        float LowestAt(int sampleX, int sampleZ, out float allowed)
+        {
+            allowed = AllowedAt(origin.x + sampleX * spacingX, origin.z + sampleZ * spacingZ);
+            return OriginalAt(sampleX, sampleZ) - allowed;
+        }
+
+        float footprintLowest = float.MaxValue, most = 0f;
 
         for (float t = -halfLength; t <= halfLength + 0.001f; t += 0.5f)
         {
             Vector3 local = center + along * t - origin;
-            footprintLowest = Mathf.Min(footprintLowest,
-                OriginalAt(Mathf.RoundToInt(local.x / spacingX), Mathf.RoundToInt(local.z / spacingZ)));
+            int sampleX = Mathf.RoundToInt(local.x / spacingX), sampleZ = Mathf.RoundToInt(local.z / spacingZ);
+            footprintLowest = Mathf.Min(footprintLowest, LowestAt(sampleX, sampleZ, out float allowed));
+            most = Mathf.Max(most, allowed);
         }
 
-        float reach = digRadius * 2f;
+        float reach = digRadius * DigRules.HandWider * 2f;
         Vector3 a = center - along * halfLength - origin;
         Vector3 b = center + along * halfLength - origin;
         int minX = Mathf.FloorToInt((Mathf.Min(a.x, b.x) - reach) / spacingX);
@@ -453,128 +880,536 @@ public class TerrainDigManager : NetworkBehaviour
 
                 if (Vector2.Distance(p, segA + seg * t) <= reach)
                 {
-                    nearbyLowest = Mathf.Min(nearbyLowest, OriginalAt(sx, sz));
+                    nearbyLowest = Mathf.Min(nearbyLowest, LowestAt(sx, sz, out _));
                 }
             }
         }
 
-        return origin.y + DigRules.TrenchWallBase(footprintLowest, nearbyLowest, maxDigDepth, Mathf.Max(0f, levelFloorSlopeAllowance));
+        return origin.y + DigRules.TrenchWallBase(footprintLowest, nearbyLowest, levelFloorSlopeAllowance * DigRules.AllowanceShare(most));
     }
 
-    // Lower (or raise) a circular patch of terrain around the point. Never
-    // above the original surface; how deep it may go is DigRules.LowestHeight.
-    private void ApplyDigLocal(Vector3 point, bool fill, float radiusScale, float scoopMultiplier)
+    // How much lower the ground is here than the map made it, metres.
+    public float DroppedAt(float x, float z)
     {
+        if (originalHeights == null || !anyDug)
+        {
+            return 0f;
+        }
+
+        int last = terrainData.heightmapResolution - 1;
+        Vector3 origin = terrain.transform.position, size = terrainData.size;
+        float u = Mathf.Clamp((x - origin.x) / size.x, 0f, 1f) * last, v = Mathf.Clamp((z - origin.z) / size.z, 0f, 1f) * last;
+        int i = Mathf.Min((int)u, last - 1), k = Mathf.Min((int)v, last - 1);
+        float before = Mathf.Lerp(Mathf.Lerp(originalHeights[k, i], originalHeights[k, i + 1], u - i),
+            Mathf.Lerp(originalHeights[k + 1, i], originalHeights[k + 1, i + 1], u - i), v - k);
+        return Mathf.Max(0f, before * size.y - terrainData.GetInterpolatedHeight(u / last, v / last));
+    }
+
+    private readonly DigOp[] oneOp = new DigOp[1];
+
+    // Lower (or raise) circular patches of terrain. Never above the original
+    // surface; how deep it may go is DigRules.LowestHeight. Any number at once: a man who joins late gets a match's worth of digging,
+    // and the terrain is written to only once for each batch of it.
+    private void ApplyOps(DigOp[] ops)
+    {
+        using FrameCosts.Taken cost = FrameCosts.Of("digging");
         if (originalHeights == null)
         {
-            // Terrain not initialized yet — hold the op and replay it later.
-            pendingOps.Add((point, fill, radiusScale, scoopMultiplier));
+            // Terrain not initialized yet — hold the ops and replay them later.
+            pendingOps.AddRange(ops);
             return;
         }
 
-        // Defensive: a bad op must never throw, because ops are replayed in
-        // batches and one exception would skip the rest of the batch.
-        if (terrain == null || !ServerValidation.IsFinite(point)
-            || !ServerValidation.IsFinite(radiusScale) || !ServerValidation.IsFinite(scoopMultiplier))
+        RectInt area = default;
+        bool any = false;
+
+        foreach (DigOp op in ops)
+        {
+            if (TryGetArea(op, out RectInt touched))
+            {
+                area = any ? Around(area, touched) : touched;
+                any = true;
+            }
+        }
+
+        if (!any)
         {
             return;
         }
 
-        float effectiveRadius = digRadius * Mathf.Max(0.1f, radiusScale);
+        // Heights are (row, column) = (z, x).
+        float[,] patch = Copy(dugHeights, area);
 
-        int resolution = terrainData.heightmapResolution;
-        Vector3 terrainPosition = terrain.transform.position;
-        Vector3 size = terrainData.size;
-
-        float normalizedX = (point.x - terrainPosition.x) / size.x;
-        float normalizedZ = (point.z - terrainPosition.z) / size.z;
-
-        if (normalizedX < 0f || normalizedX > 1f || normalizedZ < 0f || normalizedZ > 1f)
+        foreach (DigOp op in ops)
         {
-            return;
+            if (TryGetArea(op, out RectInt touched))
+            {
+                Scoop(op, touched, patch, area.position, true);
+            }
         }
 
-        int centerX = Mathf.RoundToInt(normalizedX * (resolution - 1));
-        int centerZ = Mathf.RoundToInt(normalizedZ * (resolution - 1));
+        for (int k = 0; k < area.height; k++)
+        {
+            for (int i = 0; i < area.width; i++) dugHeights[area.y + k, area.x + i] = patch[k, i];
+        }
 
-        int radiusSamples = Mathf.Max(1, Mathf.CeilToInt(effectiveRadius / (size.x / (resolution - 1))));
+        area = Grown(area, DigRules.SoftReach);
+        terrainData.SetHeights(area.x, area.y, Soften(ops, area));
+        OpenAndShut(ops);
+        dugSamples = anyDug ? Around(dugSamples, area) : area;
+        anyDug = true;
 
-        int minX = Mathf.Clamp(centerX - radiusSamples, 0, resolution - 1);
-        int maxX = Mathf.Clamp(centerX + radiusSamples, 0, resolution - 1);
-        int minZ = Mathf.Clamp(centerZ - radiusSamples, 0, resolution - 1);
-        int maxZ = Mathf.Clamp(centerZ + radiusSamples, 0, resolution - 1);
+        foreach (DigOp op in ops)
+        {
+            if (TryGetArea(op, out _))
+            {
+                Dug?.Invoke(op.point, RadiusOf(op) + 1f);
+            }
+        }
+    }
 
-        int width = maxX - minX + 1;
-        int height = maxZ - minZ + 1;
+    private float[,] Copy(float[,] from, RectInt area)
+    {
+        var patch = new float[area.height, area.width];
 
-        // GetHeights/SetHeights are (row, column) = (z, x).
-        float[,] patch = terrainData.GetHeights(minX, minZ, width, height);
+        for (int k = 0; k < area.height; k++)
+        {
+            for (int i = 0; i < area.width; i++) patch[k, i] = from[area.y + k, area.x + i];
+        }
 
-        float normalizedScoop = depthPerScoop * Mathf.Max(0.1f, scoopMultiplier) / size.y;
-        float normalizedDepth = maxDigDepth / size.y;
-        float normalizedAllowance = levelFloorSlopeAllowance / size.y;
-        float sampleSpacing = size.x / (resolution - 1);
+        return patch;
+    }
+
+    private RectInt Grown(RectInt area, int by)
+    {
+        int last = terrainData.heightmapResolution - 1;
+        int left = Mathf.Max(0, area.xMin - by), bottom = Mathf.Max(0, area.yMin - by);
+        return new RectInt(left, bottom, Mathf.Min(last + 1, area.xMax + by) - left, Mathf.Min(last + 1, area.yMax + by) - bottom);
+    }
+
+    // The ground as it is shown, for all those digs. Each spot by the walls that stood
+    // there at the last dig near it: whoever joins late, and gets them all at once, sees
+    // what the others do.
+    private float[,] Soften(DigOp[] ops, RectInt area)
+    {
+        float[,] shown = terrainData.GetHeights(area.x, area.y, area.width, area.height);
+        var done = new bool[area.height, area.width];
+        float tall = terrainData.size.y, spacing = terrainData.size.x / (terrainData.heightmapResolution - 1);
+        Vector3 origin = terrain.transform.position;
+
+        for (int n = ops.Length - 1; n >= 0; n--)
+        {
+            if (!TryGetArea(ops[n], out RectInt dug))
+            {
+                continue;
+            }
+
+            RectInt show = Grown(dug, DigRules.SoftReach), all = Grown(show, DigRules.SoftReach);
+            bool news = false;
+
+            for (int k = show.yMin; k < show.yMax && !news; k++)
+            {
+                for (int i = show.xMin; i < show.xMax && !news; i++) news = !done[k - area.y, i - area.x];
+            }
+
+            if (!news)
+            {
+                continue;
+            }
+
+            float[,] hard = Copy(dugHeights, all), original = Copy(originalHeights, all);
+            var allowed = new float[all.height, all.width];
+            var soft = new float[all.height, all.width];
+
+            for (int k = 0; k < all.height; k++)
+            {
+                for (int i = 0; i < all.width; i++)
+                {
+                    hard[k, i] *= tall;
+                    original[k, i] *= tall;
+                    allowed[k, i] = AllowedAt(origin.x + (all.x + i) * spacing, origin.z + (all.y + k) * spacing);
+                }
+            }
+
+            // The same everywhere: by the spot itself.
+            float Rough(int k, int i) => Mathf.PerlinNoise((all.x + i) * 0.31f + 17.3f, (all.y + k) * 0.31f + 5.9f) * 2f - 1f;
+            DigRules.Soften(hard, original, allowed, spacing, HeldBy(ops[n].walls, all), Rough, soft);
+
+            for (int k = show.yMin; k < show.yMax; k++)
+            {
+                for (int i = show.xMin; i < show.xMax; i++)
+                {
+                    if (done[k - area.y, i - area.x])
+                    {
+                        continue;
+                    }
+
+                    done[k - area.y, i - area.x] = true;
+                    int row = k - all.y, column = i - all.x;
+                    shown[k - area.y, i - area.x] = soft[row, column] == hard[row, column] || IsExact(ops[n].walls, origin.x + i * spacing, origin.z + k * spacing)
+                        ? dugHeights[k, i] : soft[row, column] / tall;
+                }
+            }
+        }
+
+        return shown;
+    }
+
+    // Which neighbours (row, column, steps to the other) have a trench wall between
+    // them: worked out once for the area. Null without walls.
+    private System.Func<int, int, int, int, bool> HeldBy(Vector3[] walls, RectInt area)
+    {
+        if (walls == null || walls.Length == 0)
+        {
+            return null;
+        }
+
+        float spacing = terrainData.size.x / (terrainData.heightmapResolution - 1);
+        Vector3 origin = terrain.transform.position;
+        ushort[,] apart = FortificationManager.TrenchWallsBetween(walls, origin.x + area.x * spacing, origin.z + area.y * spacing, spacing, area.height, area.width);
+        return (k, i, dk, di) => (apart[k, i] & (1 << ((dk + 1) * 3 + di + 1))) != 0;
+    }
+
+    private static RectInt Around(RectInt a, RectInt b)
+    {
+        int left = Mathf.Min(a.xMin, b.xMin), bottom = Mathf.Min(a.yMin, b.yMin);
+        return new RectInt(left, bottom, Mathf.Max(a.xMax, b.xMax) - left, Mathf.Max(a.yMax, b.yMax) - bottom);
+    }
+
+    private float RadiusOf(DigOp op) => op.radiusScale <= DugOut ? DugoutReach : op.radiusScale < 0f ? ThrownUpReach
+        : IsByHand(op) ? digRadius * DigRules.HandWider : digRadius * Mathf.Max(0.1f, op.radiusScale);
+
+    // Scoops with a shovel or a pickaxe are the ones exactly 1x wide.
+    private static bool IsByHand(DigOp op) => Mathf.Approximately(op.radiusScale, 1f);
+
+    // The samples it reaches. Defensive: a bad op must never throw, because ops
+    // are replayed in batches and one exception would lose the rest of the batch.
+    private bool TryGetArea(DigOp op, out RectInt area)
+    {
+        area = default;
+
+        if (terrain == null || !ServerValidation.IsFinite(op.point)
+            || !ServerValidation.IsFinite(op.radiusScale) || !ServerValidation.IsFinite(op.scoopMultiplier)
+            || !TryGetCentre(op.point, out int centerX, out int centerZ))
+        {
+            return false;
+        }
+
+        int last = terrainData.heightmapResolution - 1;
+        int reach = Mathf.Max(1, Mathf.CeilToInt(RadiusOf(op) / (terrainData.size.x / last)));
+        int minX = Mathf.Clamp(centerX - reach, 0, last), maxX = Mathf.Clamp(centerX + reach, 0, last);
+        int minZ = Mathf.Clamp(centerZ - reach, 0, last), maxZ = Mathf.Clamp(centerZ + reach, 0, last);
+        area = new RectInt(minX, minZ, maxX - minX + 1, maxZ - minZ + 1);
+        return true;
+    }
+
+    private bool TryGetCentre(Vector3 point, out int centerX, out int centerZ)
+    {
+        Vector3 local = point - terrain.transform.position;
+        float x = local.x / terrainData.size.x, z = local.z / terrainData.size.z;
+        int last = terrainData.heightmapResolution - 1;
+        centerX = Mathf.RoundToInt(x * last);
+        centerZ = Mathf.RoundToInt(z * last);
+        return x >= 0f && x <= 1f && z >= 0f && z <= 1f;
+    }
+
+    // One scoop or crater taken out of (or put back into) the patch, whose first
+    // sample is at corner. Returns the most it moved anywhere, metres.
+    private float Scoop(DigOp op, RectInt area, float[,] patch, Vector2Int corner, bool write)
+    {
+        float[,] before = Copy(patch, new RectInt(area.position - corner, area.size));
+        var after = (float[,])before.Clone();
+
+        bool dugout = op.radiusScale <= DugOut;
+
+        if (dugout)
+        {
+            DigDugout(op, area, after);
+        }
+        else if (op.radiusScale < 0f)
+        {
+            ThrowUp(op, area, after);
+        }
+        else
+        {
+            TakeOut(op, area, after);
+        }
+
+        float tall = terrainData.size.y, spacing = terrainData.size.x / (terrainData.heightmapResolution - 1), moved = 0f;
+
+        if (!dugout)
+        {
+            DigRules.Slide(before, after, spacing, DigRules.WalkSlope / tall, HeldBy(op.walls, area));
+            if (op.walls != null) HoldDugouts(op.walls, area, before, after, patch, corner);
+        }
+
+        for (int k = 0; k < area.height; k++)
+        {
+            for (int i = 0; i < area.width; i++)
+            {
+                moved = Mathf.Max(moved, Mathf.Abs(after[k, i] - before[k, i]) * tall);
+                if (write) patch[area.yMin - corner.y + k, area.xMin - corner.x + i] = after[k, i];
+            }
+        }
+
+        return moved;
+    }
+
+    // patch: the samples of the area, from its first.
+    private void TakeOut(DigOp op, RectInt area, float[,] patch)
+    {
+        Vector2Int corner = area.position;
+
+        TryGetCentre(op.point, out int centerX, out int centerZ);
+        float radius = RadiusOf(op);
+        Vector3 origin = terrain.transform.position;
+        float tall = terrainData.size.y;
+        float spacing = terrainData.size.x / (terrainData.heightmapResolution - 1);
+        float scoop = depthPerScoop * Mathf.Max(0.1f, op.scoopMultiplier) / tall;
 
         // Scoops by hand (the 1x wide ops from RequestDig, whatever the tool)
         // have a flat bottom and dig to one level floor; explosion craters
         // (wider) keep their bowl and dig a fixed depth below each spot
         // (DigRules).
-        bool shovel = Mathf.Approximately(radiusScale, 1f);
-        float scoopLowestOriginal = float.MaxValue;
+        bool shovel = IsByHand(op);
+        float scoopLowest = float.MaxValue, slope = DigRules.WalkSlope / tall;
 
-        for (int z = 0; z < height; z++)
+        for (int pass = shovel ? 0 : 1; pass < 2; pass++)
         {
-            for (int x = 0; x < width; x++)
+            for (int sampleZ = area.yMin; sampleZ < area.yMax; sampleZ++)
             {
-                int sampleX = minX + x;
-                int sampleZ = minZ + z;
-                float worldDistance = new Vector2((sampleX - centerX) * sampleSpacing,
-                    (sampleZ - centerZ) * sampleSpacing).magnitude;
-
-                if (worldDistance <= effectiveRadius)
+                for (int sampleX = area.xMin; sampleX < area.xMax; sampleX++)
                 {
-                    scoopLowestOriginal = Mathf.Min(scoopLowestOriginal, originalHeights[sampleZ, sampleX]);
+                    float distance = new Vector2((sampleX - centerX) * spacing, (sampleZ - centerZ) * spacing).magnitude;
+
+                    if (distance > radius)
+                    {
+                        continue;
+                    }
+
+                    float original = originalHeights[sampleZ, sampleX];
+                    float x = origin.x + sampleX * spacing, z = origin.z + sampleZ * spacing;
+                    float allowed = op.fill ? 0f : AllowedAt(x, z);
+                    float bank = shovel && !op.fill ? DigRules.BankAt(BehindWalls(op.walls, x, z)) : float.MaxValue;
+                    float own = original - (shovel ? Mathf.Min(allowed, bank) : DigRules.CraterAllowed(allowed, FromWalls(op.walls, x, z))) / tall;
+
+                    float before = patch[sampleZ - corner.y, sampleX - corner.x];
+
+                    if (pass == 0)
+                    {
+                        scoopLowest = Mathf.Min(scoopLowest, op.fill ? before : own);
+                        continue;
+                    }
+
+                    // The slope behind a wall is kept to the letter, or scoop after
+                    // scoop it would be gone.
+                    float level = bank < allowed ? 0f : levelFloorSlopeAllowance * DigRules.AllowanceShare(allowed) / tall;
+                    float lowest = DigRules.LowestHeight(own, scoopLowest, level, shovel && !op.fill);
+                    float highest = original;
+
+                    if (op.fill)
+                    {
+                        highest = Mathf.Min(original, DigRules.HeapHighest(scoopLowest, radius - distance, slope));
+                    }
+                    else if (!shovel || !HeldByWall(op, x, z))
+                    {
+                        lowest = Mathf.Max(lowest, DigRules.SideLowest(RimHeight(centerX, centerZ, sampleX, sampleZ, radius / spacing), radius - distance, slope));
+                    }
+
+                    patch[sampleZ - corner.y, sampleX - corner.x] =
+                        DigRules.AfterScoop(before, highest, lowest, scoop * DigRules.Falloff(distance / radius, shovel), op.fill);
+                }
+            }
+        }
+    }
+
+    // The map's own height where the way from the middle over this sample leaves the
+    // scoop.
+    private float RimHeight(int centerX, int centerZ, int sampleX, int sampleZ, float radius)
+    {
+        float dx = sampleX - centerX, dz = sampleZ - centerZ, away = Mathf.Sqrt(dx * dx + dz * dz);
+
+        if (away < 0.5f)
+        {
+            // Its very middle: the lowest of the four ways out.
+            return Mathf.Min(Mathf.Min(OriginalAt(centerX + radius, centerZ), OriginalAt(centerX - radius, centerZ)),
+                Mathf.Min(OriginalAt(centerX, centerZ + radius), OriginalAt(centerX, centerZ - radius)));
+        }
+
+        return OriginalAt(centerX + dx / away * radius, centerZ + dz / away * radius);
+    }
+
+    private float OriginalAt(float sampleX, float sampleZ)
+    {
+        int last = originalHeights.GetLength(0) - 1;
+        sampleX = Mathf.Clamp(sampleX, 0f, last);
+        sampleZ = Mathf.Clamp(sampleZ, 0f, last);
+        int i = Mathf.Min((int)sampleX, last - 1), k = Mathf.Min((int)sampleZ, last - 1);
+        return Mathf.Lerp(Mathf.Lerp(originalHeights[k, i], originalHeights[k, i + 1], sampleX - i),
+            Mathf.Lerp(originalHeights[k + 1, i], originalHeights[k + 1, i + 1], sampleX - i), sampleZ - k);
+    }
+
+    // Right before a trench wall, dug from its trench: no side is needed there, the
+    // floor goes up to the boards.
+    private static bool HeldByWall(DigOp op, float x, float z)
+    {
+        for (int i = 0; op.walls != null && i < op.walls.Length; i++)
+        {
+            if (FortificationManager.IsBeforeTrenchWall(op.walls[i], x, z, 1.5f) && FortificationManager.IsBeforeTrenchWall(op.walls[i], op.point.x, op.point.z))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Earth up to its slope against the back of the first wall, where it is lower
+    // than that. Never on the floor before any of them, and past its ends only where
+    // there is a bank to lean on: a trench may go on there. And what was left of the
+    // side of the trench before the boards comes out, down to its floor.
+    private void ThrowUp(DigOp op, RectInt area, float[,] patch)
+    {
+        if (op.walls == null || op.walls.Length == 0)
+        {
+            return;
+        }
+
+        Vector2Int corner = area.position;
+
+        Vector3 origin = terrain.transform.position, wall = op.walls[0];
+        float tall = terrainData.size.y, spacing = terrainData.size.x / (terrainData.heightmapResolution - 1);
+        Vector3 back = Quaternion.Euler(0f, wall.z, 0f) * Vector3.forward;
+        var raised = new List<(int z, int x, float height)>();
+        float trench = float.MaxValue;
+
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int sampleZ = area.yMin; sampleZ < area.yMax; sampleZ++)
+            {
+                for (int sampleX = area.xMin; sampleX < area.xMax; sampleX++)
+                {
+                    float x = origin.x + sampleX * spacing, z = origin.z + sampleZ * spacing;
+                    float height = patch[sampleZ - corner.y, sampleX - corner.x];
+
+                    if (pass == 0)
+                    {
+                        if (FortificationManager.IsBeforeTrenchWall(wall, x, z)) trench = Mathf.Min(trench, height);
+                        continue;
+                    }
+
+                    // Past the ends it goes up again, no steeper than it can be walked.
+                    if (!FortificationManager.IsBeforeTrenchWall(wall, x, z, 2.2f, 1.6f, out float past))
+                    {
+                        continue;
+                    }
+
+                    float lowest = Mathf.Max(originalHeights[sampleZ, sampleX] - AllowedAt(x, z) / tall, trench + DigRules.WalkSlope * past / tall);
+                    bool held = false;
+
+                    for (int i = 1; i < op.walls.Length && !held; i++)
+                    {
+                        held = FortificationManager.BehindTrenchWall(op.walls[i], x, z, out _) < ThrownUpDeep;
+                    }
+
+                    if (!held && lowest < height)
+                    {
+                        raised.Add((sampleZ - corner.y, sampleX - corner.x, lowest));
+                    }
                 }
             }
         }
 
-        for (int z = 0; z < height; z++)
+        for (int sampleZ = area.yMin; sampleZ < area.yMax; sampleZ++)
         {
-            for (int x = 0; x < width; x++)
+            for (int sampleX = area.xMin; sampleX < area.xMax; sampleX++)
             {
-                int sampleX = minX + x;
-                int sampleZ = minZ + z;
+                float x = origin.x + sampleX * spacing, z = origin.z + sampleZ * spacing;
+                float behind = FortificationManager.BehindTrenchWall(wall, x, z, out bool past);
+                float before = patch[sampleZ - corner.y, sampleX - corner.x], original = originalHeights[sampleZ, sampleX];
+                float slope = original - DigRules.BankAt(behind) / tall;
 
-                float worldDistance = new Vector2((sampleX - centerX) * sampleSpacing,
-                    (sampleZ - centerZ) * sampleSpacing).magnitude;
-
-                if (worldDistance > effectiveRadius)
+                if (behind > ThrownUpDeep || slope <= before)
                 {
                     continue;
                 }
 
-                float falloff = DigRules.Falloff(worldDistance / effectiveRadius, shovel);
-                float original = originalHeights[sampleZ, sampleX];
-                float lowest = DigRules.LowestHeight(original, scoopLowestOriginal, normalizedDepth, normalizedAllowance, shovel && !fill);
+                bool floor = false;
 
-                patch[z, x] = DigRules.AfterScoop(patch[z, x], original, lowest, normalizedScoop * falloff, fill);
+                for (int i = 1; i < op.walls.Length && !floor; i++)
+                {
+                    floor = FortificationManager.IsBeforeTrenchWall(op.walls[i], x, z);
+                }
+
+                if (past && !floor)
+                {
+                    int farX = Mathf.Clamp(Mathf.RoundToInt(sampleX + back.x * 1.5f / spacing), area.xMin, area.xMax - 1);
+                    int farZ = Mathf.Clamp(Mathf.RoundToInt(sampleZ + back.z * 1.5f / spacing), area.yMin, area.yMax - 1);
+                    floor = originalHeights[farZ, farX] - patch[farZ - corner.y, farX - corner.x] > 0.6f / tall;
+                }
+
+                if (!floor)
+                {
+                    raised.Add((sampleZ - corner.y, sampleX - corner.x, slope));
+                }
             }
         }
 
-        terrainData.SetHeights(minX, minZ, patch);
-        RectInt touched = new RectInt(minX, minZ, width, height);
+        foreach ((int z, int x, float height) in raised)
+        {
+            patch[z, x] = height;
+        }
+    }
 
-        if (anyDug)
+    // Metres behind the nearest of those whose earth it is part of.
+    private static float BehindWalls(Vector3[] walls, float x, float z)
+    {
+        float nearest = float.MaxValue;
+
+        for (int i = 0; walls != null && i < walls.Length; i++)
         {
-            int left = Mathf.Min(dugSamples.xMin, touched.xMin);
-            int bottom = Mathf.Min(dugSamples.yMin, touched.yMin);
-            dugSamples = new RectInt(left, bottom, Mathf.Max(dugSamples.xMax, touched.xMax) - left, Mathf.Max(dugSamples.yMax, touched.yMax) - bottom);
+            // What lies before another is its trench.
+            if (FortificationManager.IsBeforeTrenchWall(walls[i], x, z))
+            {
+                return float.MaxValue;
+            }
+
+            nearest = Mathf.Min(nearest, FortificationManager.BehindTrenchWall(walls[i], x, z, out _));
         }
-        else
+
+        return nearest;
+    }
+
+    // Metres to the boards of the nearest of them.
+    private static float FromWalls(Vector3[] walls, float x, float z)
+    {
+        float nearest = float.MaxValue;
+
+        if (walls != null)
         {
-            dugSamples = touched;
-            anyDug = true;
+            foreach (Vector3 wall in walls)
+            {
+                nearest = Mathf.Min(nearest, FortificationManager.FromTrenchWall(wall, x, z));
+            }
         }
-        Dug?.Invoke(point, effectiveRadius);
+
+        return nearest;
+    }
+
+    // Whether a scoop there would still change anything worth seeing: false once
+    // it is as deep as it goes.
+    public bool MovesEarth(Vector3 point, bool fill)
+    {
+        return Moves(ByHand(point, fill, 1f));
+    }
+
+    private bool Moves(DigOp op)
+    {
+        if (originalHeights == null || !TryGetArea(op, out RectInt area))
+        {
+            return false;
+        }
+
+        return Scoop(op, area, Copy(dugHeights, area), area.position, false) > 0.01f;
     }
 }

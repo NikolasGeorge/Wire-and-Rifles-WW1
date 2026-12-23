@@ -19,6 +19,67 @@ MonoBehaviour:
     hat: {fileID: 1664637031419704495, guid: ec379dd358cc7dd4698dd961d32885c5, type: 3}
     gasMask: {fileID: 2154059933182896760, guid: aa69cf7d07c6f0e45b1fbe7ba52f7281, type: 3}
     gasMaskInHands: {fileID: 4300000, guid: e0555b8c29893c4408c296e38883568a, type: 2}
+    faces:
+    - {fileID: 7826883511167058813, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 966776200894860136, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -113781126929893357, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 4205978194529535902, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 2728317864631376420, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -3296367948946260137, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -6777157584730552197, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 9194893863947961168, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -5945130897686547279, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -7529832410223516559, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -2842525354665557439, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -7315872657964609497, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -222794271498903438, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -7598562090041179676, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -3075602110678790083, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -7612022786577886717, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 2052449286207644857, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -4965900331933436761, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -131369680385307854, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -6788494109095036333, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    lids: {fileID: -6091551657179045076, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    eyes:
+    - {fileID: 487905921573434376, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 4377900360169515565, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    eyesWide:
+    - {fileID: -6599393650190897833, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -1453941078117035591, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    eyeAt:
+    - position: {x: 0.0268, y: 0.052003354, z: 0.08359964}
+      rotation: {x: -0.004146827, y: 0.04848427, z: 0.00020129728, w: 0.9988153}
+    - position: {x: -0.0268, y: 0.0520034, z: 0.083597586}
+      rotation: {x: -0.0041468297, y: -0.04848427, z: -0.00020129743, w: 0.9988153}
+    pupil: {fileID: 570780418671064789, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    brows:
+    - {fileID: -2278013502617432412, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 9142726356197113174, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 8031279590660206289, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 5840382709500963300, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 5961917809762567706, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 5748116748812080826, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 7659410227129113642, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 723234522164976487, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    browAt:
+    - position: {x: 0.028305814, y: 0.06748508, z: 0.08569549}
+      rotation: {x: -0.004146827, y: 0.04848427, z: 0.00020129728, w: 0.9988153}
+    - position: {x: -0.028305814, y: 0.06748508, z: 0.0856937}
+      rotation: {x: -0.0041468297, y: -0.04848427, z: -0.00020129743, w: 0.9988153}
+    browsUp: {x: 0, y: 1.0000002, z: 0.000000081956394}
+    eyeWhite: 0.0079
+    eyePupil: 0.0053
+    eyeTop: 1
+    eyeCorner: 0.55
+    facePaint: {fileID: 2100000, guid: 465823d08de23564ea9d310652803282, type: 2}
+    dressings:
+    - bone: 13
+      mesh: {fileID: 403590659803132410, guid: 34cdb0f72147ddb47b6a2ab32e2c7f34, type: 2}
+    - bone: 14
+      mesh: {fileID: 8514197017148774862, guid: 34cdb0f72147ddb47b6a2ab32e2c7f34, type: 2}
+    - bone: 1
+      mesh: {fileID: 2218728764819556461, guid: 34cdb0f72147ddb47b6a2ab32e2c7f34, type: 2}
     pack: {fileID: 2479484966219729382, guid: f8863e2832789874ab1f5e6ddec3eb2a, type: 3}
     packPosition: {x: 0.00000036499037, y: 0.03709491, z: -0.041335896}
     packEuler: {x: 5.5754285, y: 0, z: 0}
@@ -280,6 +341,67 @@ MonoBehaviour:
     hat: {fileID: 8723465244868484788, guid: 5f3bb249dd742af4eb7341e90b2afb8f, type: 3}
     gasMask: {fileID: 4092153881896224569, guid: bf5df2cd4b8ad4a47b43ee72bf3fca62, type: 3}
     gasMaskInHands: {fileID: 4300000, guid: efb7a0a3bfc355f46a9f8d384828457f, type: 2}
+    faces:
+    - {fileID: 8229808080380017886, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -7764057186278832550, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -5227171315726696881, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 2351404951828607595, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 6669796122948529297, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -6768049451340085128, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 2855832621338202483, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 3182363963355327511, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -549634910822664444, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -2904440610607513464, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -4452802746138043449, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 6610556048374440520, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 1498446789310477588, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 5751123823956974178, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -946396126327441679, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -3146178935016990806, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 3868041737050848708, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 2769823742248315060, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 6622778308380193980, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -1177569422418272969, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    lids: {fileID: 451674677430952129, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    eyes:
+    - {fileID: 6036462346946501119, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -8738152588931967891, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    eyesWide:
+    - {fileID: -7842887638825418618, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -2897409135964592539, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    eyeAt:
+    - position: {x: 0.0268, y: 0.052003354, z: 0.08359964}
+      rotation: {x: -0.004146827, y: 0.04848427, z: 0.00020129728, w: 0.9988153}
+    - position: {x: -0.0268, y: 0.0520034, z: 0.083597586}
+      rotation: {x: -0.0041468297, y: -0.04848427, z: -0.00020129743, w: 0.9988153}
+    pupil: {fileID: -1106761566158759836, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    brows:
+    - {fileID: 5695965002252399944, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 7957374416318818603, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 4137041823618211543, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -2692191402838384055, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 722926029912920398, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 4386501617293009846, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -5716104211368193112, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 10303544390741637, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    browAt:
+    - position: {x: 0.028305814, y: 0.06748508, z: 0.08569549}
+      rotation: {x: -0.004146827, y: 0.04848427, z: 0.00020129728, w: 0.9988153}
+    - position: {x: -0.028305814, y: 0.06748508, z: 0.0856937}
+      rotation: {x: -0.0041468297, y: -0.04848427, z: -0.00020129743, w: 0.9988153}
+    browsUp: {x: 0, y: 1.0000002, z: 0.000000081956394}
+    eyeWhite: 0.0079
+    eyePupil: 0.0053
+    eyeTop: 1
+    eyeCorner: 0.55
+    facePaint: {fileID: 2100000, guid: 465823d08de23564ea9d310652803282, type: 2}
+    dressings:
+    - bone: 13
+      mesh: {fileID: -2248788274063375442, guid: e9492a35ab158ec4d8eb78ebe49ef5b8, type: 2}
+    - bone: 14
+      mesh: {fileID: 8930849567336471737, guid: e9492a35ab158ec4d8eb78ebe49ef5b8, type: 2}
+    - bone: 1
+      mesh: {fileID: 4324924838040508177, guid: e9492a35ab158ec4d8eb78ebe49ef5b8, type: 2}
     pack: {fileID: 7370232490730244644, guid: d431ae9cd81bfd14599f31a000f33419, type: 3}
     packPosition: {x: -0.000006847172, y: -0.018688757, z: -0.054675147}
     packEuler: {x: 5.5754285, y: 0, z: 0}
@@ -535,4 +657,6 @@ MonoBehaviour:
       position: {x: 0.28143117, y: -0.14611474, z: -0.2372786}
       euler: {x: -0, y: 90, z: 5.575429}
       scale: 0.62
+  linen: {fileID: 2100000, guid: 9a2c1ce2bc5c5b743b57686beca68edf, type: 2}
+  stain: {fileID: 2100000, guid: 5ef74efa3b367e04ba27375ceee09cac, type: 2}
   mud: {r: 0.87, g: 0.81, b: 0.73, a: 1}

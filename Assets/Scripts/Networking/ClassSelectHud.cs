@@ -218,6 +218,7 @@ public class ClassSelectHud : MonoBehaviour
             LastKnownTeam = Team.Neutral;
             pickedTeam = Team.Neutral;
             selectedTeam = Team.Neutral;
+            pickedDugout = -1;
             teamConfirmed = false;
         }
 
@@ -575,6 +576,114 @@ public class ClassSelectHud : MonoBehaviour
 
     // Objectives and the team base as clickable markers projected onto the
     // map view.
+    // ---- Dugouts ----
+
+    // Picked by hand only, never what the map offers by itself. The structure's id.
+    private int pickedDugout = -1;
+    private const int NowhereElse = -9;
+    private static string dugoutShut = "";
+    private static float dugoutShutAt = -99f;
+
+    // The server would not let him in: somebody else was quicker, or an enemy came.
+    public static void DugoutShut(int id, DugoutState state)
+    {
+        dugoutShut = "THE DUGOUT IS SHUT: " + DugoutRules.Words(state);
+        dugoutShutAt = Time.unscaledTime;
+    }
+
+    // Full lasts a moment only: he keeps his pick. Shut for anything else it goes back
+    // to what the map offers.
+    private int DugoutChoice()
+    {
+        if (pickedDugout < 0)
+        {
+            return -1;
+        }
+
+        DugoutState state = FortificationManager.DugoutStateOf(pickedDugout);
+
+        if (state != DugoutState.Open && state != DugoutState.Full || !HisDugouts().Exists(d => d.id == pickedDugout))
+        {
+            pickedDugout = -1;
+        }
+
+        return pickedDugout;
+    }
+
+    private List<FortificationStructure> HisDugouts()
+    {
+        return FortificationStructure.All.FindAll(s => s.type == FortificationType.Dugout && s.team == selectedTeam && s.complete);
+    }
+
+    private void DrawDugouts(List<ObjectiveCaptureZone> zones, int picked)
+    {
+        const float away = 46f;
+
+        foreach (FortificationStructure dugout in HisDugouts())
+        {
+            DugoutState state = FortificationManager.DugoutStateOf(dugout.id);
+            Vector3 screen = fallbackCamera.WorldToScreenPoint(dugout.transform.position);
+
+            if (screen.z <= 0f)
+            {
+                continue;
+            }
+
+            var at = new Vector2(screen.x, Screen.height - screen.y) / GuiScale.Factor;
+
+            // Beside the objective's own marker, not on it.
+            foreach (ObjectiveCaptureZone zone in zones)
+            {
+                Vector3 its = fallbackCamera.WorldToScreenPoint(zone.transform.position);
+                Vector2 off = at - new Vector2(its.x, Screen.height - its.y) / GuiScale.Factor;
+
+                if (off.magnitude < away)
+                {
+                    at += (off.magnitude > 2f ? off.normalized : Vector2.down) * (away - off.magnitude);
+                }
+            }
+
+            if (DrawDugout(at, state, dugout.id == picked))
+            {
+                pickedDugout = dugout.id;
+            }
+        }
+
+        if (Time.unscaledTime - dugoutShutAt < 3f)
+        {
+            GUIStyle style = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            style.normal.textColor = new Color(1f, 0.6f, 0.45f);
+            GUI.Label(new Rect(0f, GuiScale.Height * 0.62f, GuiScale.Width, 24f), dugoutShut, style);
+        }
+    }
+
+    // A smaller disc with a doorway in it, and in words what it is or why it is shut.
+    private bool DrawDugout(Vector2 at, DugoutState state, bool picked)
+    {
+        const float wide = 34f;
+        bool open = state == DugoutState.Open, usable = open || state == DugoutState.Full;
+        var rect = new Rect(at.x - wide * 0.5f, at.y - wide * 0.5f, wide, wide);
+
+        if (picked)
+        {
+            GUI.color = Color.white;
+            GUI.DrawTexture(new Rect(rect.x - 4f, rect.y - 4f, wide + 8f, wide + 8f), DiscTexture());
+        }
+
+        GUI.color = open ? new Color(0.25f, 0.5f, 0.95f) : usable ? new Color(0.25f, 0.4f, 0.65f) : new Color(0.4f, 0.4f, 0.42f);
+        GUI.DrawTexture(rect, DiscTexture());
+        GUI.color = open ? Color.white : new Color(1f, 1f, 1f, 0.7f);
+        GUI.DrawTexture(new Rect(at.x - 9f, at.y - 8f, 18f, 4f), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(at.x - 7f, at.y - 4f, 4f, 12f), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(at.x + 3f, at.y - 4f, 4f, 12f), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        GUIStyle style = new GUIStyle(GUI.skin.label) { fontSize = 11, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+        style.normal.textColor = usable ? Color.white : new Color(1f, 0.75f, 0.6f);
+        GUI.Label(new Rect(at.x - 70f, rect.yMax + 2f, 140f, 16f), picked && open ? "DEPLOY HERE" : DugoutRules.Words(state), style);
+        Event current = Event.current;
+        return usable && openDropdown == 0 && current.type == EventType.MouseDown && current.button == 0 && rect.Contains(current.mousePosition) && ClickConsumed(current);
+    }
+
     private void DrawMapSpawnMarkers()
     {
         if (fallbackCamera == null || !fallbackCamera.isActiveAndEnabled)
@@ -584,7 +693,7 @@ public class ClassSelectHud : MonoBehaviour
 
         List<ObjectiveCaptureZone> zones = ClassSpawnManager.GetZonesSortedByLetter();
         bool hasBase = TeamSpawnArea.TryGetCentre(selectedTeam, out Vector3 baseCentre);
-        int spawnAt = SpawnChoice(zones);
+        int dugout = DugoutChoice(), spawnAt = dugout >= 0 ? NowhereElse : SpawnChoice(zones);
 
         for (int i = 0; i < zones.Count; i++)
         {
@@ -619,6 +728,7 @@ public class ClassSelectHud : MonoBehaviour
                 spawnAt == i, spawnable))
             {
                 selectedSpawnIndex = i;
+                pickedDugout = -1;
             }
         }
 
@@ -628,8 +738,11 @@ public class ClassSelectHud : MonoBehaviour
                 spawnAt == DeployMapRules.Headquarters, true))
             {
                 selectedSpawnIndex = DeployMapRules.Headquarters;
+                pickedDugout = -1;
             }
         }
+
+        DrawDugouts(zones, dugout);
     }
 
     // Where DEPLOY puts him right now: an index into zones, or
@@ -1056,7 +1169,7 @@ public class ClassSelectHud : MonoBehaviour
 
         ClassSpawnManager.Instance.RequestSpawn(selectedTeam, selectedClass, loadout.weaponIndex,
             loadout.grenade, loadout.equipment1, loadout.equipment2, loadout.digTool,
-            SpawnChoice(ClassSpawnManager.GetZonesSortedByLetter()));
+            SpawnChoice(ClassSpawnManager.GetZonesSortedByLetter()), DugoutChoice());
     }
 
     // Fires the readied deploy once the countdown ends. Leaving PreRound any
@@ -1083,6 +1196,7 @@ public class ClassSelectHud : MonoBehaviour
         if (GUI.Button(new Rect(30f, GuiScale.Height - 204f, 130f, 30f), "CHANGE TEAM", style))
         {
             teamConfirmed = false;
+            pickedDugout = -1;
             selectedTeam = Team.Neutral;
             selectedSpawnIndex = ClosestSpawn;
             deployWhenRoundStarts = false;

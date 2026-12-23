@@ -206,9 +206,46 @@ public class GrenadeVisual : MonoBehaviour
     private bool isBox;
     private FlightTrack track; // for the film of the last kill
 
+    // The thrower's own, in a joined game: he sees it leave his hand at once, not a ping later.
+    // When the server's word of the same grenade comes (Confirm), it takes on that fuse, so
+    // that it lies there until the blast is seen; without its word it goes a little after.
+    private const float Unconfirmed = 1f;
+    private static readonly List<GrenadeVisual> waiting = new List<GrenadeVisual>();
+    private Vector3 from;
+
+    public static void SpawnOwn(Vector3 origin, Vector3 velocity, GrenadeType grenadeType, float fuseSeconds)
+    {
+        using FrameCosts.Taken told = FrameCosts.Of("own grenade");
+        GrenadeVisual own = Spawn(origin, velocity, false, grenadeType, Mathf.Max(0f, fuseSeconds) + Unconfirmed);
+        own.from = origin;
+        waiting.Add(own);
+    }
+
+    // True: the player at this screen threw it and has it in the air already.
+    public static bool Confirm(Vector3 origin, float fuseSeconds)
+    {
+        for (int i = 0; i < waiting.Count; i++)
+        {
+            if (waiting[i] != null && (waiting[i].from - origin).sqrMagnitude < 0.0001f)
+            {
+                using FrameCosts.Taken told = FrameCosts.Of("own grenade confirmed");
+                waiting[i].lifeRemaining = fuseSeconds;
+                waiting.RemoveAt(i);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void OnDestroy()
+    {
+        waiting.Remove(this);
+    }
+
     // fuseSeconds below zero means "a full fuse" — cooked grenades pass the
     // shortened time the server worked out.
-    public static void Spawn(Vector3 origin, Vector3 velocity, bool box = false,
+    public static GrenadeVisual Spawn(Vector3 origin, Vector3 velocity, bool box = false,
         GrenadeType grenadeType = GrenadeType.Frag, float fuseSeconds = -1f,
         FortificationType crateType = FortificationType.AmmoCrate)
     {
@@ -282,6 +319,8 @@ public class GrenadeVisual : MonoBehaviour
         {
             grenade.lifeRemaining = fuseSeconds;
         }
+
+        return grenade;
     }
 
     private void Update()

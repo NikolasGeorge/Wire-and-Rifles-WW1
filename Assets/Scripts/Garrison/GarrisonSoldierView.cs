@@ -61,6 +61,7 @@ public class GarrisonSoldierView : MonoBehaviour
 
     private void Build()
     {
+        using FrameCosts.Taken cost = FrameCosts.Of("garrison soldier");
         HealthComponent source = FindDummySource(Post.team);
 
         if (source == null)
@@ -343,7 +344,8 @@ public class GarrisonSoldierView : MonoBehaviour
             return;
         }
 
-        WeaponId weapon = Post.role == GarrisonRole.Lmg ? WeaponId.Lmg : WeaponId.BoltAction;
+        // The Central gunners have the MG 08/15; it shoots like the Lewis gun.
+        WeaponId weapon = Post.role != GarrisonRole.Lmg ? WeaponId.BoltAction : Post.team == Team.CentralPowers ? WeaponId.Mg08 : WeaponId.Lmg;
         WeaponVisuals.WorldWeapon world = visuals.GetWorld(weapon, Post.team);
         GameObject model = driver.SetPrimary(world);
 
@@ -806,8 +808,16 @@ public class GarrisonSoldierView : MonoBehaviour
     }
 
     // The same one on every computer: Unity lists them in no particular order.
+    // Looked for once: it goes through everything in the scene.
+    private static readonly System.Collections.Generic.Dictionary<Team, HealthComponent> dummies = new System.Collections.Generic.Dictionary<Team, HealthComponent>();
+
     public static HealthComponent FindDummySource(Team team)
     {
+        if (dummies.TryGetValue(team, out HealthComponent known) && known != null)
+        {
+            return known;
+        }
+
         HealthComponent found = null;
 
         foreach (HealthComponent dummy in FindObjectsByType<HealthComponent>(FindObjectsInactive.Include))
@@ -838,6 +848,7 @@ public class GarrisonSoldierView : MonoBehaviour
             }
         }
 
+        dummies[team] = found;
         return found;
     }
 }

@@ -23,11 +23,15 @@ public static class SurfaceRules
         ("sandbag", ImpactSurface.Sandbag),
 
         // Built pieces are named Fortification_<type>_<n>.
-        ("trenchwall", ImpactSurface.Sandbag),
+        ("trenchwall", ImpactSurface.Wood),
+        ("trench_timber", ImpactSurface.Wood),
+        ("firestep", ImpactSurface.Wood),
+        ("trench_step", ImpactSurface.Wood),
         ("ammocrate", ImpactSurface.Metal),
         ("medcrate", ImpactSurface.Metal),
 
         ("env_trench", ImpactSurface.Dirt),
+        ("trench_earth", ImpactSurface.Dirt),
         ("prop_trench", ImpactSurface.Wood),
         ("wood", ImpactSurface.Wood),
         ("plank", ImpactSurface.Wood),
@@ -54,6 +58,7 @@ public static class SurfaceRules
         ("veh_", ImpactSurface.Metal),
         ("wep_", ImpactSurface.Metal),
         ("prop_shell", ImpactSurface.Metal),
+        ("rail_", ImpactSurface.Metal),
         ("prop_tin", ImpactSurface.Metal),
         ("prop_milk", ImpactSurface.Metal),
         ("prop_bucket", ImpactSurface.Metal),

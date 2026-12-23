@@ -410,6 +410,7 @@ public class PlayerItemSlots : MonoBehaviour
 
     private bool cooking;
     private float cookStartTime;
+    private int cookSlot;
 
     private float CookedSeconds => cooking ? Time.time - cookStartTime : 0f;
     private float Charge01 => Mathf.Clamp01(CookedSeconds / Mathf.Max(0.05f, grenadeChargeTime));
@@ -425,6 +426,7 @@ public class PlayerItemSlots : MonoBehaviour
         {
             cooking = true;
             cookStartTime = Time.time;
+            cookSlot = activeSlot;
             setup.RequestBeginCook(activeSlot);
 
             // The pin is the player's only cue the fuse has started.
@@ -470,6 +472,13 @@ public class PlayerItemSlots : MonoBehaviour
             + Vector3.up * Mathf.Lerp(minThrowLift, maxThrowLift, charge01);
 
         setup.RequestThrowGrenade(origin, velocity);
+
+        // In the air at once on his own screen (the host has the server's right away).
+        if (!setup.IsServerInitialized && setup.GrenadesIn(cookSlot) > 0)
+        {
+            GrenadeVisual.SpawnOwn(origin, Vector3.ClampMagnitude(velocity, PlayerNetworkSetup.FastestThrow),
+                setup.GrenadeIn(cookSlot) ?? setup.AssignedGrenade, GrenadeArc.FuseSeconds - CookedSeconds);
+        }
     }
 
     private float nextCrateThrow;
@@ -981,13 +990,34 @@ public class PlayerItemSlots : MonoBehaviour
         DrawGrenadeChargeBar();
         DrawKitPrompt();
 
-        var labels = new List<string>
+        // Read anew ten times a second and on every switch, not every frame: it was most of
+        // the garbage of a whole match.
+        if (Time.time >= nextLabels || labelledSlot != activeSlot)
         {
-            rifle != null && rifle.weaponData != null ? rifle.weaponData.weaponName.ToUpper() : "RIFLE",
-            GrenadeLabel(SoldierPoseRules.GrenadeSlot),
-            LoadoutData.GetDigToolName(setup.AssignedDigTool).ToUpper()
-        };
-        var slots = new List<int> { 1, 2, 3 };
+            nextLabels = Time.time + 0.1f;
+            labelledSlot = activeSlot;
+            ReadLabels();
+        }
+
+        DrawSlots();
+    }
+
+    private readonly List<string> labels = new List<string>(), keyNames = new List<string>();
+    private readonly List<int> slots = new List<int>();
+    private float nextLabels;
+    private int labelledSlot = -1;
+    private static GUIStyle slotLabelStyle, slotKeyStyle;
+
+    private void ReadLabels()
+    {
+        labels.Clear();
+        labels.Add(rifle != null && rifle.weaponData != null ? rifle.weaponData.weaponName.ToUpper() : "RIFLE");
+        labels.Add(GrenadeLabel(SoldierPoseRules.GrenadeSlot));
+        labels.Add(LoadoutData.GetDigToolName(setup.AssignedDigTool).ToUpper());
+        slots.Clear();
+        slots.Add(1);
+        slots.Add(2);
+        slots.Add(3);
 
         // A grenade carried in another slot counts there and has no row here.
         for (int slot = 4; slot <= 5; slot++)
@@ -999,6 +1029,12 @@ public class PlayerItemSlots : MonoBehaviour
             }
         }
 
+        keyNames.Clear();
+        foreach (int slot in slots) keyNames.Add(GameSettings.ShortName(SlotKeys[slot - 1]));
+    }
+
+    private void DrawSlots()
+    {
         Matrix4x4 previousMatrix = GUI.matrix;
         GuiScale.Begin();
 
@@ -1010,8 +1046,8 @@ public class PlayerItemSlots : MonoBehaviour
         float top = bottom - labels.Count * rowHeight;
         float left = right - panelWidth;
 
-        GUIStyle labelStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleRight, fontSize = 14 };
-        GUIStyle keyStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 12, fontStyle = FontStyle.Bold };
+        GUIStyle labelStyle = slotLabelStyle ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleRight, fontSize = 14 };
+        GUIStyle keyStyle = slotKeyStyle ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 12, fontStyle = FontStyle.Bold };
 
         for (int i = 0; i < labels.Count; i++)
         {
@@ -1023,7 +1059,7 @@ public class PlayerItemSlots : MonoBehaviour
                 GuiScale.RoundedBox(new Rect(row.x, row.y + 1f, row.width, row.height - 2f), new Color(1f, 1f, 1f, 0.12f), 5f);
             }
 
-            string keyName = GameSettings.ShortName(SlotKeys[slots[i] - 1]);
+            string keyName = keyNames[i];
             float keyWidth = keySize + Mathf.Max(0, keyName.Length - 2) * 8f;
             Rect key = new Rect(row.xMax - 12f - keyWidth, row.y + (rowHeight - keySize) * 0.5f, keyWidth, keySize);
             GuiScale.RoundedBox(key, isActive ? new Color(1f, 0.78f, 0.3f, 0.95f) : new Color(1f, 1f, 1f, 0.18f), 4f);

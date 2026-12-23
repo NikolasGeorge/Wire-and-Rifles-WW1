@@ -56,6 +56,7 @@ public sealed class SoldierRagdoll : MonoBehaviour
     // him. Null = this rig cannot.
     public static SoldierRagdoll Go(Animator animator, Vector3 walking, Vector3 push, bool head, int seed, bool staged = false)
     {
+        using FrameCosts.Taken cost = FrameCosts.Of("ragdoll");
         if (animator == null || !animator.isHuman || !animator.gameObject.activeInHierarchy
             || animator.GetBoneTransform(HumanBodyBones.Hips) == null)
         {
@@ -99,6 +100,8 @@ public sealed class SoldierRagdoll : MonoBehaviour
     // to its own.
     public static void Blast(Vector3 at, float radius)
     {
+        SoldierEyes.Blast(at, radius);
+
         foreach (SoldierRagdoll body in all)
         {
             // One who has just been killed by it has had his share.
@@ -129,6 +132,7 @@ public sealed class SoldierRagdoll : MonoBehaviour
     // for him. Every client does it to its own.
     public static void Shot(Vector3 from, Vector3 to, float strength = 1f)
     {
+        SoldierEyes.Shot(from, to);
         Vector3 way = to - from;
         float length = way.magnitude;
 
@@ -974,7 +978,7 @@ public sealed class SoldierRagdoll : MonoBehaviour
     {
         Terrain terrain = Terrain.activeTerrain;
 
-        if (terrain == null)
+        if (terrain == null || FortificationManager.InADugout(Hips.position, out _))
         {
             return;
         }

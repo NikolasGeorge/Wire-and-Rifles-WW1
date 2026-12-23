@@ -11,7 +11,8 @@ using UnityEngine;
 // with lanterns that glow. Spawn trenches only: the front line stays bare
 // dirt to be dug. It never gets in the way of play: dugout furniture keeps
 // off the firing windows and the door lane, trench scenes keep to the back
-// wall, and nothing medical (it would read as a pickup).
+// wall, and nothing medical (it would read as a pickup). The one exception is
+// fire steps along the front wall.
 //
 // Everything goes in "Map (generated)/Trench Life", which has GroundSettle on
 // it so the pieces follow the ground down when someone digs or blows a hole
@@ -26,14 +27,18 @@ public static partial class MapBuilder
     private static readonly Dictionary<string, float> prefabBottoms = new Dictionary<string, float>();
     private static readonly List<Vector2> bunkerSpots = new List<Vector2>();   // every bunker's middle, painted bare earth
 
-    // Along the back wall of each spawn trench, west to east. The middle
-    // (x 30-60, where the spawn points are) gets small scenes only. Nothing
+    // Along the back wall of each spawn trench, west to east, on its straights and
+    // in its traverses; the steps on the front wall are where a communication trench
+    // is defended from (MapBuilder.SpawnLine). The middle (x 27-63, where the spawn
+    // points are) gets small scenes only. Nothing
     // medical (dressings, red crosses): it would read as a pickup.
     private static readonly (float x, string scene)[] TrenchScenes =
     {
-        (-2f, "shelter"), (6f, "brew"), (12f, "ladder"), (22f, "stores"), (27f, "letters"), (33f, "cards"),
-        (40.5f, "chess"), (49.5f, "ladder"), (57f, "kit"), (64f, "brew"), (72f, "wash"), (78f, "ladder"),
-        (84f, "letters"), (92f, "stores")
+        (-0.4f, "shelter"), (6f, "brew"), (12f, "ladder"), (22f, "table"), (28.4f, "letters"), (31.2f, "cards"),
+        (40.5f, "chess"), (49.5f, "ladder"), (59.2f, "kit"), (61.8f, "brew"), (70f, "table"), (78f, "ladder"),
+        (84f, "letters"), (90f, "stores"), (98f, "wash"), (16f, "crates"), (102f, "crates"),
+        (6.9f, "step"), (13.3f, "step"), (23.7f, "step"), (66.4f, "step"), (72.8f, "step"), (83.2f, "step"), (-5.3f, "step"), (95.3f, "step"),
+        (-22.1f, "step"), (-15.7f, "step"), (105.7f, "step"), (112.1f, "step")
     };
 
     private struct Frame
@@ -41,8 +46,10 @@ public static partial class MapBuilder
         public Vector2 origin;
         public Vector2 along;
         public Vector2 rear;
+        public float wall;      // the face of its back wall from the middle
 
-        public Vector2 At(float a, float b) => origin + along * a + rear * b;
+        // The scenes were set for a wall at 1.4.
+        public Vector2 At(float a, float b) => origin + along * a + rear * (b + wall - 1.4f);
         public float Yaw(float local) => FacingYaw(along) + local;
     }
 
@@ -70,7 +77,7 @@ public static partial class MapBuilder
 
         foreach (KeyValuePair<int, Trench> pair in spawnTrenchBySide)
         {
-            Duckboards(group, pair.Value);
+            Boards(group, pair.Value);
 
             foreach ((float x, string scene) in TrenchScenes)
             {
@@ -89,12 +96,41 @@ public static partial class MapBuilder
             lights += Dugout(group, door, side, index % 4);
         }
 
+        // Duckboards up the communication trenches; last, so that nothing before
+        // them comes out differently.
+        int boards = group.childCount;
+
+        foreach (Trench trench in trenches)
+        {
+            if (trench.lined && trench.depthEnd >= 0f)
+            {
+                Boards(group, trench);
+            }
+        }
+
+        boards = group.childCount - boards;
         group.gameObject.AddComponent<GroundSettle>();
         report.AppendLine("Trench life: " + trenchPieces + " pieces in the spawn trenches, " +
-            (group.childCount - trenchPieces) + " in " + spawnBunkers.Count + " dugouts, " + lights + " lanterns lit");
+            (group.childCount - trenchPieces - boards) + " in " + spawnBunkers.Count + " dugouts, " + lights + " lanterns lit, " + boards + " duckboards in the communication trenches");
     }
 
     // ---- The trench floor ----
+
+    // The dice of the scenes go on as if it still ran as it did.
+    private static void Boards(Transform group, Trench trench)
+    {
+        if (trench.former == null)
+        {
+            Duckboards(group, trench);
+            return;
+        }
+
+        Duckboards(null, trench.former);
+        System.Random dice = lifeRng;
+        lifeRng = new System.Random(1922 + Mathf.RoundToInt(trench.points[0].x + trench.points[0].y));
+        Duckboards(group, trench);
+        lifeRng = dice;
+    }
 
     // Duckboards end to end down the middle of every straight, stopping
     // short of the corners and the shallow ends; now and then one is missing.
@@ -120,6 +156,7 @@ public static partial class MapBuilder
                 Vector2 p = a + along * s + side * LifeRand(-0.06f, 0.06f);
                 Vector3 normal = Vector3.Slerp(Vector3.up, GroundNormal(p.x, p.y), 0.7f);
                 Quaternion rotation = Quaternion.FromToRotation(Vector3.up, normal) * Quaternion.Euler(0f, FacingYaw(along) + LifeRand(-2f, 2f), 0f);
+                if (group == null) continue;
                 GameObject board = Put(group, "Prop_Trench_Planks_02", new Vector3(p.x, GroundAt(p.x, p.y) - 0.03f, p.y), 0f);
 
                 if (board != null)
@@ -152,7 +189,7 @@ public static partial class MapBuilder
             rear = -rear;
         }
 
-        return new Frame { origin = Vector2.Lerp(a, b, Mathf.InverseLerp(a.x, b.x, x)), along = along, rear = rear };
+        return new Frame { origin = Vector2.Lerp(a, b, Mathf.InverseLerp(a.x, b.x, x)), along = along, rear = rear, wall = trench.linedFloor - TimberHalfThick };
     }
 
     // One scene against the back wall: a = metres along the trench, b =
@@ -186,9 +223,34 @@ public static partial class MapBuilder
             }
             case "ladder":
             {
-                // Leaning on the back wall, top over the parapet.
-                Vector2 foot = f.At(LifeRand(-0.3f, 0.3f), 1.25f);
-                Put(g, "Prop_Ladder_01", new Vector3(foot.x, GroundAt(foot.x, foot.y) - 0.02f, foot.y), FacingYaw(f.rear), 27f);
+                // Leaning on the back wall, top over the parapet: a way out.
+                Vector2 foot = f.At(LifeRand(-0.3f, 0.3f), 0.72f);
+                Put(g, "Prop_Ladder_01", new Vector3(foot.x, GroundAt(foot.x, foot.y) - 0.02f, foot.y), FacingYaw(f.rear), FortificationManager.LadderLean);
+                break;
+            }
+            case "table":
+            {
+                GameObject table = Floor(g, "Prop_Table_01", f.At(0f, 0.9f), f.Yaw(LifeRand(-2f, 2f)));
+                On(g, table, "Prop_Gramophone_01", f.At(-0.5f, 1.0f), FacingYaw(-f.rear) + 25f);
+                On(g, table, "Prop_Lantern_02", f.At(0.05f, 1.15f), f.Yaw(20f));
+                On(g, table, "Prop_Bottle_02", f.At(0.4f, 1.1f), 0f);
+                On(g, table, "Prop_Cup_01", f.At(0.55f, 0.8f), f.Yaw(LifeRand(0f, 360f)));
+                Floor(g, "Prop_Crate_01_01", f.At(1.5f, 1.05f), f.Yaw(LifeRand(-5f, 5f)));
+                break;
+            }
+            case "crates":
+            {
+                GameObject under = Floor(g, "Prop_Crate_03_01", f.At(-0.4f, 1.02f), f.Yaw(LifeRand(-4f, 4f)));
+                On(g, under, "Prop_Crate_02_01", f.At(-0.4f, 1.05f), f.Yaw(LifeRand(-12f, 12f)));
+                GameObject beside = Floor(g, "Prop_Crate_01_01", f.At(0.45f, 1.05f), f.Yaw(LifeRand(-6f, 6f)));
+                On(g, beside, "Prop_Lantern_01", f.At(0.45f, 1.05f), f.Yaw(30f));
+                break;
+            }
+            case "step":
+            {
+                // Against the front wall, its tread to the middle.
+                Vector2 at = f.origin - f.rear * (f.wall - 0.57f);
+                Put(g, TrenchKitSetup.Step, new Vector3(at.x, GroundAt(at.x, at.y) - 0.02f, at.y), FacingYaw(f.rear));
                 break;
             }
             case "stores":

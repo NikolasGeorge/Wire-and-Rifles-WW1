@@ -105,6 +105,7 @@ namespace WireAndRifles.Tests
         [TestCase(HeldAction.Bandage)]
         [TestCase(HeldAction.BandageMate)]
         [TestCase(HeldAction.Revive)]
+        [TestCase(HeldAction.Build)]
         public void HandsAreThereUntilItIsDone(HeldAction action)
         {
             float Busy(HeldPose pose) => pose.leftToFace + pose.wrap + pose.reach;
@@ -114,10 +115,11 @@ namespace WireAndRifles.Tests
             Assert.That(HeldActionRules.Evaluate(action, 1f).IsRest, Is.True);
             Assert.That(Busy(HeldActionRules.Evaluate(action, off ? 0.3f : HeldActionRules.HandsDone)), Is.EqualTo(1f).Within(1e-4f), "still at it as it takes");
             HeldPose last = default;
+            int steps = System.Math.Max(2000, (int)(HeldActionRules.HandsSeconds(action) * 400f));
 
-            for (int i = 0; i <= 2000; i++)
+            for (int i = 0; i <= steps; i++)
             {
-                HeldPose pose = HeldActionRules.Evaluate(action, i / 2000f);
+                HeldPose pose = HeldActionRules.Evaluate(action, i / (float)steps);
                 Assert.That(System.Math.Abs(Busy(pose) - Busy(last)), Is.LessThan(0.02f), "jumps at " + i);
                 last = pose;
             }

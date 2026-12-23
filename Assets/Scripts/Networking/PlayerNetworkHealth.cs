@@ -74,9 +74,15 @@ public class PlayerNetworkHealth : NetworkBehaviour
     [Tooltip("Most the body tilts to follow a slope, in degrees.")]
     public float downedMaxTiltDegrees = 25f;
 
-    private readonly SyncVar<float> syncHealth = new SyncVar<float>();
-    private readonly SyncVar<PlayerLifeState> syncState = new SyncVar<PlayerLifeState>();
-    private readonly SyncVar<float> syncBleedOut = new SyncVar<float>();
+    // Sent the tick they change, not ten times a second like the rest: a hit was felt up to
+    // a tenth of a second late. All three alike, they belong together.
+    private readonly SyncVar<float> syncHealth = new SyncVar<float>(new SyncTypeSettings(AtOnce));
+    private readonly SyncVar<PlayerLifeState> syncState = new SyncVar<PlayerLifeState>(new SyncTypeSettings(AtOnce));
+    private readonly SyncVar<float> syncBleedOut = new SyncVar<float>(new SyncTypeSettings(AtOnce));
+
+    // Not 0: Fish-Net takes that for "not set" and uses its own 0.1.
+    public const float AtOnce = 0.01f;
+    private const float BleedOutStep = 0.2f;
 
     // Name of the medic currently holding E on this downed player, or empty.
     // Only the downed player's own screen shows it.
@@ -186,19 +192,20 @@ public class PlayerNetworkHealth : NetworkBehaviour
     public override void OnStartClient()
     {
         base.OnStartClient();
+        hereSince = Time.time;
 
         if (IsOwner)
         {
             ownerSpawnTime = Time.time;
-        }
 
-        // Bodies that went down before this player existed only ignored the
-        // controllers present at that moment; extend that to this one.
-        foreach (PlayerNetworkHealth other in FindObjectsByType<PlayerNetworkHealth>())
-        {
-            if (other != this && other.State != PlayerLifeState.Alive)
+            // Bodies that went down before this player existed only ignored the
+            // controllers present at that moment; extend that to this one.
+            foreach (PlayerNetworkHealth other in FindObjectsByType<PlayerNetworkHealth>())
             {
-                other.SetBodyCollisionIgnored(true);
+                if (other != this && other.State != PlayerLifeState.Alive)
+                {
+                    other.SetBodyCollisionIgnored(true);
+                }
             }
         }
     }
@@ -459,6 +466,11 @@ public class PlayerNetworkHealth : NetworkBehaviour
         && syncState.Value != PlayerLifeState.Dead
         && Time.time >= serverSpawnProtectedUntil;
 
+    // The same as far as any client can tell (that he shot, and so gave his protection up, it
+    // does not know: then the server's own mark is the first).
+    private float hereSince;
+    public bool LooksHittable => State != PlayerLifeState.Dead && Time.time >= hereSince + spawnProtectionDuration;
+
     // Called by the rifle when the owner fires: shooting ends protection.
     public void ServerCancelSpawnProtection()
     {
@@ -523,6 +535,21 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
 
         Debug.Log("[Bounds] " + gameObject.name + ": " + reason + " at " + transform.position.ToString("0.0"));
+        ServerTakeDamage(maxHealth + downedHealth + 100f);
+    }
+
+    // The dugout he was in has been blown up: through spawn protection too, there is no
+    // way out of it. Whoever did it gets the kill, unless it was a mate of his.
+    public void ServerBury(PlayerNetworkSetup attacker)
+    {
+        if (!IsServerInitialized || syncState.Value == PlayerLifeState.Dead)
+        {
+            return;
+        }
+
+        PlayerNetworkSetup own = GetComponent<PlayerNetworkSetup>();
+        serverSpawnProtectedUntil = 0f;
+        ServerNoteDamage(!ReferenceEquals(attacker, null) && own != null && attacker.ServerSide == own.AssignedTeam ? null : attacker, "Dugout");
         ServerTakeDamage(maxHealth + downedHealth + 100f);
     }
 
@@ -751,7 +778,11 @@ public class PlayerNetworkHealth : NetworkBehaviour
         if (syncState.Value == PlayerLifeState.Downed)
         {
             serverBleedOutRemaining -= Time.deltaTime;
-            syncBleedOut.Value = Mathf.Max(0f, serverBleedOutRemaining);
+
+            if (syncBleedOut.Value - serverBleedOutRemaining >= BleedOutStep || serverBleedOutRemaining <= 0f)
+            {
+                syncBleedOut.Value = Mathf.Max(0f, serverBleedOutRemaining);
+            }
 
             if (serverBleedOutRemaining <= 0f)
             {
@@ -1213,6 +1244,10 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
     }
 
+    private static GUIStyle barTitleStyle, barNumberStyle;
+    private (int, int) barNumbers;
+    private string barText;
+
     private void OnGUI()
     {
         if (!IsOwner)
@@ -1376,23 +1411,26 @@ public class PlayerNetworkHealth : NetworkBehaviour
         float left = badge.xMax + 14f;
         float barWidth = x + width - 16f - left;
 
-        GUIStyle titleStyle = new GUIStyle(GUI.skin.label)
+        // Made once: a style a frame was garbage all match long.
+        if (barTitleStyle == null)
         {
-            fontSize = 13,
-            fontStyle = FontStyle.Bold,
-            alignment = TextAnchor.MiddleLeft
-        };
-        titleStyle.normal.textColor = new Color(1f, 1f, 1f, 0.7f);
-        GUI.Label(new Rect(left, y + 8f, barWidth, 22f), IsDowned ? "DOWNED  -  BLEEDING OUT" : "HEALTH", titleStyle);
+            barTitleStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
+            barTitleStyle.normal.textColor = new Color(1f, 1f, 1f, 0.7f);
+            barNumberStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleRight, richText = true };
+            barNumberStyle.normal.textColor = Color.white;
+        }
 
-        GUIStyle numberStyle = new GUIStyle(GUI.skin.label)
+        GUI.Label(new Rect(left, y + 8f, barWidth, 22f), IsDowned ? "DOWNED  -  BLEEDING OUT" : "HEALTH", barTitleStyle);
+
+        (int, int) numbers = (Mathf.CeilToInt(CurrentHealth), Mathf.CeilToInt(maxPool));
+
+        if (barNumbers != numbers || barText == null)
         {
-            alignment = TextAnchor.MiddleRight,
-            richText = true
-        };
-        numberStyle.normal.textColor = Color.white;
-        GUI.Label(new Rect(left, y + 2f, barWidth, 34f),
-            "<size=28><b>" + Mathf.CeilToInt(CurrentHealth) + "</b></size><size=14>  / " + Mathf.CeilToInt(maxPool) + "</size>", numberStyle);
+            barNumbers = numbers;
+            barText = "<size=28><b>" + numbers.Item1 + "</b></size><size=14>  / " + numbers.Item2 + "</size>";
+        }
+
+        GUI.Label(new Rect(left, y + 2f, barWidth, 34f), barText, barNumberStyle);
 
         // Segmented bar: dark track, pale trail of the last hit, the fill
         // with a highlight along its top, and quarter marks.
@@ -1422,6 +1460,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
     private void OnStateChanged(PlayerLifeState previous, PlayerLifeState next, bool asServer)
     {
+        using FrameCosts.Taken cost = FrameCosts.Of("down, dead or up");
         if (asServer)
         {
             // The host applies visuals through its client callback; a dedicated
@@ -1472,6 +1511,12 @@ public class PlayerNetworkHealth : NetworkBehaviour
         if (next == PlayerLifeState.Alive && setup != null)
         {
             setup.RestoreHelmet();
+        }
+
+        // Whoever got him up has bound his wound: it shows for the rest of this life.
+        if (previous == PlayerLifeState.Downed && next == PlayerLifeState.Alive && setup != null && FindSoldierModel())
+        {
+            SoldierKit.Bandage(soldierModel.gameObject, soldierModel.GetComponentInChildren<Animator>(true), setup.AssignedTeam, setup.SoldierSeed);
         }
     }
 
@@ -1619,6 +1664,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
     // between feet and head, smoothly unless instant.
     private void FitFall(bool instant)
     {
+        using FrameCosts.Taken cost = FrameCosts.Of("fall fitted");
         downedPlacedAt = transform.position;
 
         // The player's own feet: the rig's pivot moves to keep the soles down.
@@ -1769,6 +1815,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
     // The player goes back to the deploy map; his body stays (FallenBodies).
     private void LeaveBody()
     {
+        using FrameCosts.Taken cost = FrameCosts.Of("body left lying");
         clientSeesDead = false;
 
         if (DeathView.Of(setup))
@@ -1837,8 +1884,13 @@ public class PlayerNetworkHealth : NetworkBehaviour
     // A man on the ground is in nobody's way, and nobody shoves him: not with
     // what he walks with (his controller), nor with his body as others see it
     // (his hitboxes, which pushed the downed man's own controller about).
+    // Every computer moves nobody but its own player, so only pairs with him count: every
+    // body with everybody was a stutter for all with 64 players.
+    private const float LyingNear = 15f;
+
     private void SetBodyCollisionIgnored(bool ignored)
     {
+        using FrameCosts.Taken cost = FrameCosts.Of("lying body");
         Collider[] ownColliders = GetComponentsInChildren<Collider>(true);
         nextCollisionCheck = Time.time + 1f;
 
@@ -1849,7 +1901,13 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
         foreach (PlayerNetworkHealth other in FindObjectsByType<PlayerNetworkHealth>())
         {
-            if (other == this || (!ignored && other.State != PlayerLifeState.Alive))
+            if (other == this || (!ignored && other.State != PlayerLifeState.Alive) || (!IsOwner && !other.IsOwner))
+            {
+                continue;
+            }
+
+            // His own is looked at again every second: whoever comes near is in time.
+            if (ignored && IsOwner && (other.transform.position - transform.position).sqrMagnitude > LyingNear * LyingNear)
             {
                 continue;
             }

@@ -28,7 +28,7 @@ using HeldStance = WeaponVisuals.HeldStance;
 // Soldier Animations. ExecuteAlways only so the editor previews get the
 // crouch IK; the runtime logic is play-mode only.
 [ExecuteAlways]
-public class SoldierAnimationDriver : MonoBehaviour
+public partial class SoldierAnimationDriver : MonoBehaviour
 {
     public Animator animator;
     public Transform movementRoot;
@@ -320,6 +320,9 @@ public class SoldierAnimationDriver : MonoBehaviour
         }
     }
 
+    // When he was last seen to flinch.
+    public float HitAt { get; private set; } = -99f;
+
     // A flinch of the back and head; the hands stay on what they hold.
     public void PlayHit()
     {
@@ -328,6 +331,7 @@ public class SoldierAnimationDriver : MonoBehaviour
             return;
         }
 
+        HitAt = Time.time;
         nextHit = Time.time + HitInterval;
         animator.CrossFadeInFixedTime(HitIds[Random.Range(0, HitIds.Length)], 0.04f, hitLayer, 0f);
     }
@@ -532,13 +536,20 @@ public class SoldierAnimationDriver : MonoBehaviour
             local = Vector3.zero;
         }
 
-        animator.SetFloat(MoveXId, local.x, moveDamp, dt);
-        animator.SetFloat(MoveZId, local.z, moveDamp, dt);
-
         ushort pose = poseSource != null ? poseSource() : setup != null ? setup.PoseBits : (ushort)0;
         HeldSlot = SoldierPoseRules.HeldSlot(pose);
         Sprinting = SoldierPoseRules.IsSprinting(pose);
         Aiming = SoldierPoseRules.IsAiming(pose);
+
+        UpdateClimb(position, dt);
+        UpdateLanding();
+        UpdateTurn(local == Vector3.zero && climbWeight <= 0f && airWeight <= 0f, dt);
+
+        // Nobody runs in the air.
+        local *= climbWeight > 0f ? 0f : 1f - airWeight * 0.8f;
+
+        animator.SetFloat(MoveXId, local.x, moveDamp, dt);
+        animator.SetFloat(MoveZId, local.z, moveDamp, dt);
 
         float blend = 1f - Mathf.Exp(-crouchBlendSpeed * dt);
         CrouchWeight = Mathf.Lerp(CrouchWeight, SoldierPoseRules.IsCrouching(pose) ? 1f : 0f, blend);
@@ -592,6 +603,7 @@ public class SoldierAnimationDriver : MonoBehaviour
         CrouchWeight = SoldierPoseRules.IsCrouching(pose) ? 1f : 0f;
         PitchDegrees = Sprinting ? 0f : SoldierPoseRules.Pitch(pose);
         action = HeldAction.None;
+        turnWeight = 0f;
         animator.enabled = true;
 
         // Twice: the arms and the aim blend into each other.
@@ -618,8 +630,8 @@ public class SoldierAnimationDriver : MonoBehaviour
         animator.SetBool(AimId, Aiming && canAim && !Sprinting);
 
         float k = dt > 0f ? 1f - Mathf.Exp(-layerBlendSpeed * dt) : 1f;
-        holdWeight = Mathf.Lerp(holdWeight, stance == HeldStance.Rifle ? 1f : 0f, k);
-        rightGripWeight = Mathf.Lerp(rightGripWeight, stance == HeldStance.Rifle ? 0f : 1f, k);
+        holdWeight = Mathf.Lerp(holdWeight, stance == HeldStance.Rifle && !handsOnRungs ? 1f : 0f, k);
+        rightGripWeight = Mathf.Lerp(rightGripWeight, stance == HeldStance.Rifle && !handsOnRungs ? 0f : 1f, k);
 
         if (holdLayer >= 0)
         {
@@ -635,7 +647,7 @@ public class SoldierAnimationDriver : MonoBehaviour
         bool busy = upperLayer >= 0 && (InUpperState(ThrowId) || Swinging);
         bool looking = held != null && held.toEyes && Aiming && !Sprinting && !busy;
         eyeWeight = Mathf.Lerp(eyeWeight, looking ? 1f : 0f, dt > 0f ? 1f - Mathf.Exp(-10f * dt) : 1f);
-        bool wantLeft = held != null && held.leftHand && !busy && (!held.leftHandOnlyAiming || animator.GetBool(AimId) || looking);
+        bool wantLeft = held != null && held.leftHand && !busy && !handsOnRungs && !atEdge && (!held.leftHandOnlyAiming || animator.GetBool(AimId) || looking);
         leftHandWeight = Mathf.Lerp(leftHandWeight, wantLeft ? 1f : 0f, dt > 0f ? 1f - Mathf.Exp(-12f * dt) : 1f);
 
         // Left fingers close round the fore-end whenever the hand is on it, and
@@ -643,7 +655,7 @@ public class SoldierAnimationDriver : MonoBehaviour
         if (leftGripLayer >= 0)
         {
             HeldPose pose = CurrentPose();
-            animator.SetLayerWeight(leftGripLayer, Swinging ? 1f : Mathf.Max(leftHandWeight, Mathf.Max(pose.leftToLoad, pose.leftToPouch)));
+            animator.SetLayerWeight(leftGripLayer, Swinging || handsOnRungs ? 1f : Mathf.Max(leftHandWeight, Mathf.Max(pose.leftToLoad, pose.leftToPouch)));
         }
     }
 
@@ -684,9 +696,13 @@ public class SoldierAnimationDriver : MonoBehaviour
         }
 
         GroundFeet();
+        TurnFeet();
+        ClimbBody();
         ApplyPitch();
         ApplyLook();
-        HeldPose pose = CurrentPose();
+        // Nothing is done with a gun on his back: moved there, it would not be put
+        // right again (SettleHeld).
+        HeldPose pose = handsOnRungs ? default : CurrentPose();
         HideThrownGrenade();
 
         if (Swinging)
@@ -700,6 +716,7 @@ public class SoldierAnimationDriver : MonoBehaviour
         PlaceLeftHand(pose);
         ApplyHands(pose);
         MoveMask();
+        ClimbLimbs();
     }
 
     // Back to its place in the hand every frame. ApplyAction moves the gun
@@ -746,7 +763,7 @@ public class SoldierAnimationDriver : MonoBehaviour
     // up from the crouch lean, so a crouched soldier still aims level.
     private void ApplyPitch()
     {
-        float bend = PitchDegrees * pitchShare - crouchLean * CrouchWeight;
+        float bend = PitchDegrees * pitchShare - crouchLean * Low;
 
         if (spineBones == null || spineBones.Length == 0 || Mathf.Abs(bend) < 0.1f)
         {
@@ -1104,12 +1121,12 @@ public class SoldierAnimationDriver : MonoBehaviour
     // base layer, aiming or not.
     private void OnAnimatorIK(int layerIndex)
     {
-        if (layerIndex != 0 || animator == null || CrouchWeight < 0.001f)
+        if (layerIndex != 0 || animator == null || Low < 0.001f)
         {
             return;
         }
 
-        float w = CrouchWeight;
+        float w = Low;
         Transform root = movementRoot != null ? movementRoot : transform;
         Vector3 forward = Vector3.ProjectOnPlane(root.forward, Vector3.up).normalized;
 
@@ -1140,6 +1157,8 @@ public class SoldierAnimationDriver : MonoBehaviour
     // A bolt action works its bolt after the shot, as the shooter sees it.
     public void PlayFire(bool boltAction = false, float cycleTime = 1f)
     {
+        climbShotAt = Time.time;
+        HandsOnRungs(false);
         PlayUpper(Stance == HeldStance.Pistol ? "PistolShoot" : "Shoot", 0.05f);
         Prop fired = heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot ? props[heldSlot] : null;
 
@@ -1553,7 +1572,7 @@ public class SoldierAnimationDriver : MonoBehaviour
             GunParts.Settle(prop.instance);
             Transform t = prop.instance.transform;
 
-            if (slot == heldSlot)
+            if (slot == heldSlot && !handsOnRungs)
             {
                 t.SetParent(rightHand, false);
                 t.SetLocalPositionAndRotation(prop.gripPosition, prop.gripRotation);

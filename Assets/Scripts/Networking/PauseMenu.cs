@@ -300,6 +300,13 @@ public class PauseMenu : MonoBehaviour
             GameSettings.VSync = vsync;
             GameSettings.Save();
         }
+
+        bool grass = ToggleRow("Grass", GameSettings.Grass);
+        if (grass != GameSettings.Grass)
+        {
+            GameSettings.Grass = grass;
+            GameSettings.Save();
+        }
     }
 
     private void DrawAudio()

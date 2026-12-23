@@ -5,6 +5,7 @@ using UnityEngine;
 public class WornMask : MonoBehaviour
 {
     public GameObject mask;
+    public GameObject face;     // his nose would come through it
     public Object wearer;
     public System.Func<bool> worn;
 
@@ -40,6 +41,16 @@ public class WornMask : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (face != null && mask != null)
+        {
+            bool bare = !mask.activeSelf || (mask.transform.localPosition - homePosition).sqrMagnitude > 0.0004f;
+
+            if (face.activeSelf != bare)
+            {
+                face.SetActive(bare);
+            }
+        }
+
         if (mask == null || wearer == null || worn == null || Time.frameCount <= heldUntil)
         {
             return;

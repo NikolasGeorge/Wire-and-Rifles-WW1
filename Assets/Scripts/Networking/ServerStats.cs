@@ -21,6 +21,9 @@ public class ServerStats : MonoBehaviour
     private bool trafficTried;
     private float windowStart;
     private int ticks;
+    private int slowTold;
+    private const float SlowSeconds = 0.1f;
+    private const int SlowMost = 60;            // lines in a log
     private bool subscribed;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -49,6 +52,7 @@ public class ServerStats : MonoBehaviour
         GameObject host = new GameObject("ServerStats");
         DontDestroyOnLoad(host);
         instance = host.AddComponent<ServerStats>();
+        FrameCosts.On = true;
     }
 
     private void Update()
@@ -58,7 +62,10 @@ public class ServerStats : MonoBehaviour
             manager = InstanceFinder.NetworkManager;
         }
 
-        if (manager == null || !manager.IsServerStarted)
+        // With -stats a client tells its own frame times.
+        bool server = manager != null && manager.IsServerStarted;
+
+        if (manager == null || !server && !manager.IsClientStarted)
         {
             Unsubscribe();
             frames.Reset();
@@ -66,7 +73,7 @@ public class ServerStats : MonoBehaviour
             return;
         }
 
-        if (!trafficTried)
+        if (server && !trafficTried)
         {
             trafficTried = true;
             traffic = TrafficCounter.Install(manager);
@@ -89,6 +96,14 @@ public class ServerStats : MonoBehaviour
 
         frames.Add(Time.unscaledDeltaTime * 1000f);
 
+        // Which moment it was: a number for half a minute does not say.
+        if (Time.unscaledDeltaTime > SlowSeconds && slowTold < SlowMost)
+        {
+            slowTold++;
+            TeamTicketManager round = TeamTicketManager.Instance;
+            Debug.Log($"[Stats] Slow frame: {Time.unscaledDeltaTime * 1000f:0} ms, {(round != null && round.NetworkObject != null ? round.CurrentPhase.ToString() : "no round")}, {Time.realtimeSinceStartup:0.0} s after the start");
+        }
+
         float elapsed = Time.realtimeSinceStartup - windowStart;
 
         if (elapsed < IntervalSeconds)
@@ -96,15 +111,17 @@ public class ServerStats : MonoBehaviour
             return;
         }
 
-        int players = manager.ServerManager.Clients.Count;
+        int players = server ? manager.ServerManager.Clients.Count : manager.ClientManager.Clients.Count;
         string line = frames.Describe(players, elapsed, ticks, manager.TimeManager.TickRate, Profiler.GetTotalAllocatedMemoryLong());
 
-        if (traffic != null)
+        if (server && traffic != null)
         {
             line += " | " + FrameStats.DescribeTraffic(traffic.TakeServerBytesOut(), traffic.TakeServerBytesIn(), elapsed, players);
         }
 
         Debug.Log("[Stats] " + line);
+        string costs = FrameCosts.Take();
+        if (costs.Length > 0) Debug.Log("[Stats] Took: " + costs);
 
         frames.Reset();
         ticks = 0;

@@ -32,6 +32,14 @@ public class SoldierKit : ScriptableObject
     }
 
     [System.Serializable]
+    public class Dressing
+    {
+        public HumanBodyBones bone;
+        [Tooltip("In the bone's own axes.")]
+        public Mesh mesh;
+    }
+
+    [System.Serializable]
     public class Side
     {
         public Team team;
@@ -51,6 +59,24 @@ public class SoldierKit : ScriptableObject
         [Tooltip("The same in his own two hands: without the strap round the back of the head, which would be in his eyes. Made by Set Up Soldier Kit.")]
         public Mesh gasMaskInHands;
 
+        [Tooltip("Eyes, brows, nose, moustache: one of these on each man's head, in the head bone's own axes. Made by SoldierAnimationSetup.FacesFromCommandLine; none = the blank face of the pack.")]
+        public Mesh[] faces = new Mesh[0];
+        [Tooltip("Over his eyes when he blinks, and when he is dead. Made with the faces.")]
+        public Mesh lids;
+        [Tooltip("Cartoon eyes that show what happens to him (SoldierEyes): right and left eye, one pupil, a right and a left brow for each colour of hair. None = the painted eyes and the lids. Made with the faces.")]
+        public Mesh[] eyes = new Mesh[0];
+        [Tooltip("The same two wide open: round.")]
+        public Mesh[] eyesWide = new Mesh[0];
+        public Pose[] eyeAt = new Pose[0];
+        public Mesh pupil;
+        public Mesh[] brows = new Mesh[0];
+        public Pose[] browAt = new Pose[0];
+        public Vector3 browsUp;
+        public float eyeWhite, eyePupil, eyeTop = 1f, eyeCorner;
+        public Material facePaint;
+        [Tooltip("Round an arm or a thigh of one who was revived. Made by SoldierAnimationSetup.DressingsFromCommandLine; none = no dressings.")]
+        public Dressing[] dressings = new Dressing[0];
+
         public GameObject pack;
 
         [Tooltip("The pack relative to the chest bone.")]
@@ -64,6 +90,7 @@ public class SoldierKit : ScriptableObject
     }
 
     public Side[] sides = new Side[0];
+    public Material linen, stain;
 
     [Tooltip("What a uniform is multiplied by when it is caked in mud.")]
     public Color mud = new Color(0.87f, 0.81f, 0.73f);
@@ -150,10 +177,128 @@ public class SoldierKit : ScriptableObject
 
         if (animator != null && animator.isHuman)
         {
+            AddFace(animator.GetBoneTransform(HumanBodyBones.Head), side, looks, driver);
             HangItems(animator, side, looks, driver);
         }
 
         Muddy(soldier, Color.Lerp(Color.white, kit.mud, looks.Mud));
+    }
+
+    private const string FaceName = "Face";
+
+    // To look at only, and only from near by: a dozen metres off nobody sees it.
+    private static void AddFace(Transform head, Side side, SoldierLooks looks, SoldierAnimationDriver driver)
+    {
+        if (head == null || side.faces == null || side.faces.Length == 0 || side.facePaint == null)
+        {
+            return;
+        }
+
+        var face = new GameObject(FaceName) { layer = head.gameObject.layer };
+        face.transform.SetParent(head, false);
+        face.AddComponent<MeshFilter>().sharedMesh = side.faces[looks.Face % side.faces.Length];
+        MeshRenderer skin = face.AddComponent<MeshRenderer>();
+        skin.sharedMaterial = side.facePaint;
+        skin.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        LODGroup near = face.AddComponent<LODGroup>();
+
+        if (side.eyes.Length == 2 && side.eyeAt.Length == 2 && side.pupil != null)
+        {
+            near.SetLODs(new[] { new LOD(0.012f, AddEyes(face, skin, side, looks, driver)) });
+            near.RecalculateBounds();
+            return;
+        }
+
+        MeshRenderer lids = side.lids != null ? new GameObject("Lids") { layer = face.layer }.AddComponent<MeshRenderer>() : null;
+
+        if (lids != null)
+        {
+            lids.transform.SetParent(face.transform, false);
+            lids.gameObject.AddComponent<MeshFilter>().sharedMesh = side.lids;
+            lids.sharedMaterial = side.facePaint;
+            lids.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lids.enabled = false;
+            Eyelids eyes = face.AddComponent<Eyelids>();
+            eyes.lids = lids;
+            eyes.animator = head.GetComponentInParent<Animator>(true);
+        }
+
+        near.SetLODs(new[] { new LOD(0.012f, lids != null ? new Renderer[] { skin, lids } : new Renderer[] { skin }) });
+        near.RecalculateBounds();
+    }
+
+    private static Renderer[] AddEyes(GameObject face, MeshRenderer skin, Side side, SoldierLooks looks, SoldierAnimationDriver driver)
+    {
+        var shown = new System.Collections.Generic.List<Renderer> { skin };
+
+        Transform Add(string name, Mesh mesh, Pose at)
+        {
+            var part = new GameObject(name) { layer = face.layer };
+            part.transform.SetParent(face.transform, false);
+            part.transform.localPosition = at.position;
+            part.transform.localRotation = at.rotation;
+            part.AddComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer drawn = part.AddComponent<MeshRenderer>();
+            drawn.sharedMaterial = side.facePaint;
+            drawn.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            shown.Add(drawn);
+            return part.transform;
+        }
+
+        SoldierEyes eyes = face.AddComponent<SoldierEyes>();
+        eyes.eyes = new[] { Add("Eye R", side.eyes[0], side.eyeAt[0]), Add("Eye L", side.eyes[1], side.eyeAt[1]) };
+        eyes.pupils = new[] { Add("Pupil R", side.pupil, side.eyeAt[0]), Add("Pupil L", side.pupil, side.eyeAt[1]) };
+
+        if (side.brows.Length > 1 && side.browAt.Length == 2)
+        {
+            int hair = looks.Face % side.faces.Length % (side.brows.Length / 2) * 2;
+            eyes.brows = new[] { Add("Brow R", side.brows[hair], side.browAt[0]), Add("Brow L", side.brows[hair + 1], side.browAt[1]) };
+            eyes.browAt = side.browAt;
+        }
+
+        eyes.shapes = System.Array.ConvertAll(eyes.eyes, e => e.GetComponent<MeshFilter>());
+        eyes.usual = side.eyes;
+        eyes.wide = side.eyesWide;
+        eyes.top = side.eyeTop;
+        eyes.corner = side.eyeCorner;
+        eyes.browsUp = side.browsUp;
+        eyes.white = side.eyeWhite;
+        eyes.pupil = side.eyePupil;
+        eyes.seen = skin;
+        eyes.animator = face.GetComponentInParent<Animator>(true);
+        eyes.driver = driver;
+        return shown.ToArray();
+    }
+
+    private const string DressingName = "Dressing";
+
+    // Somebody has seen to his wound: linen round an arm or a thigh for the rest of this
+    // life, once. Which one goes by who he is, so it is the same for everyone.
+    public static void Bandage(GameObject soldier, Animator animator, Team team, int seed)
+    {
+        SoldierKit kit = Load();
+        Side side = kit != null ? kit.Get(team) : null;
+
+        if (soldier == null || animator == null || !animator.isHuman || side == null || side.dressings == null || side.dressings.Length == 0 || kit.linen == null)
+        {
+            return;
+        }
+
+        Dressing dressing = side.dressings[(int)((uint)seed % (uint)side.dressings.Length)];
+        Transform bone = animator.GetBoneTransform(dressing.bone);
+
+        if (bone == null || dressing.mesh == null || bone.Find(DressingName) != null)
+        {
+            return;
+        }
+
+        var wound = new GameObject(DressingName) { layer = soldier.layer };
+        wound.transform.SetParent(bone, false);
+        wound.AddComponent<MeshFilter>().sharedMesh = dressing.mesh;
+        wound.AddComponent<MeshRenderer>().sharedMaterials = new[] { kit.linen, kit.stain };
+        LODGroup near = wound.AddComponent<LODGroup>();
+        near.SetLODs(new[] { new LOD(0.006f, wound.GetComponents<Renderer>()) });
+        near.RecalculateBounds();
     }
 
     // On his face, but out of sight until `worn` says so. It stays on when the
@@ -175,6 +320,7 @@ public class SoldierKit : ScriptableObject
 
         WornMask on = soldier.AddComponent<WornMask>();
         on.mask = mask.gameObject;
+        on.face = System.Array.Find(helmet.parent.GetComponentsInParent<Transform>(true), t => t.Find(FaceName) != null)?.Find(FaceName).gameObject;
         on.wearer = wearer;
         on.worn = worn;
         on.Fitted();

@@ -296,6 +296,7 @@ public class GarrisonManager : NetworkBehaviour
 
         if (IsClientInitialized)
         {
+            BuildViews();
             ClientTick();
         }
     }
@@ -1039,7 +1040,7 @@ public class GarrisonManager : NetworkBehaviour
     // (damage, killed) per soldier hit, for the thrower's hit marker.
     // damageAt: what it does to a man standing there.
     public void ServerBlast(Vector3 position, float radius, Team throwerTeam,
-        System.Func<Vector3, float> damageAt, System.Func<Vector3, Vector3> pushAt, System.Action<float, bool> report)
+        System.Func<Vector3, BodyStance, float> damageAt, System.Func<Vector3, Vector3> pushAt, System.Action<float, bool> report)
     {
         if (!IsServerInitialized || posts == null)
         {
@@ -1064,7 +1065,7 @@ public class GarrisonManager : NetworkBehaviour
                 server[i].suppression = GarrisonRules.AddBlastSuppression(server[i].suppression, 1f - distance / reach);
             }
 
-            float damage = damageAt(feet);
+            float damage = damageAt(feet, posts[i].crouch ? BodyStance.Crouched : BodyStance.Standing);
 
             if (damage > 0f && ServerDamagePost(i, damage, throwerTeam, out bool killed, pushAt(feet)))
             {
@@ -1164,10 +1165,21 @@ public class GarrisonManager : NetworkBehaviour
         viewRoot = new GameObject("Garrison Soldiers (runtime)").transform;
         views = new GarrisonSoldierView[posts.Length];
 
-        for (int i = 0; i < posts.Length; i++)
+        viewsBuilt = 0;
+    }
+
+    // A few a frame: all of them at once stopped the picture for a fifth of a second.
+    // Whatever comes in for a man who is not there yet is in his state when he is.
+    // Not a coroutine: a round reset on a host stops those.
+    private const int ViewsAFrame = 2;
+    private int viewsBuilt;
+
+    private void BuildViews()
+    {
+        for (int n = 0; n < ViewsAFrame && views != null && viewsBuilt < views.Length; n++, viewsBuilt++)
         {
-            views[i] = GarrisonSoldierView.Create(this, posts[i], i, viewRoot);
-            views[i].SetState(StateOf(i), true);
+            views[viewsBuilt] = GarrisonSoldierView.Create(this, posts[viewsBuilt], viewsBuilt, viewRoot);
+            views[viewsBuilt].SetState(StateOf(viewsBuilt), true);
         }
     }
 
@@ -1247,6 +1259,7 @@ public class GarrisonManager : NetworkBehaviour
         MuzzleFlash.Show(muzzleFlashPrefab, gun, muzzle, end - muzzle);
 
         float travel = Vector3.Distance(muzzle, end) / Mathf.Max(50f, GarrisonRules.MuzzleVelocity(role));
+        Tracer.Show(muzzle, end, travel);
         StartCoroutine(ImpactAfter(muzzle, end, hitWorld, normal, travel));
     }
 

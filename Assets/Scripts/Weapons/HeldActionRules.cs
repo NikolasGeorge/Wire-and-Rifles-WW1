@@ -24,7 +24,8 @@ public enum HeldAction : byte
     Bandage,     // his own arm, a teammate
     BandageMate,
     Revive,
-    Pump         // a pump shotgun, after every shot
+    Pump,        // a pump shotgun, after every shot
+    Build        // at work on something that is being built, for as long as it takes
 }
 
 public struct HeldPose
@@ -167,7 +168,8 @@ public static class HeldActionRules
             case HeldAction.Unmask:
             case HeldAction.Bandage:
             case HeldAction.BandageMate:
-            case HeldAction.Revive: return Hands(action, Clamp01(t));
+            case HeldAction.Revive:
+            case HeldAction.Build: return Hands(action, Clamp01(t));
             default: return default;
         }
     }
@@ -272,7 +274,7 @@ public static class HeldActionRules
         return HeldPose.Lerp(Lowered, default, EaseOut(t));
     }
 
-    public static bool IsHands(HeldAction action) => action >= HeldAction.Mask && action <= HeldAction.Revive;
+    public static bool IsHands(HeldAction action) => action >= HeldAction.Mask && action <= HeldAction.Revive || action == HeldAction.Build;
 
     // What his hands are busy with for a while: it is done at HandsDone of the
     // time, then they ease back.
@@ -282,7 +284,7 @@ public static class HeldActionRules
     {
         float done = action == HeldAction.Bandage ? FieldKitRules.BandageSeconds(false)
             : action == HeldAction.BandageMate ? FieldKitRules.BandageSeconds(true)
-            : action == HeldAction.Revive ? ReviveSeconds : GasRules.MaskSeconds;
+            : action == HeldAction.Revive ? ReviveSeconds : action == HeldAction.Build ? LongestWorkSeconds : GasRules.MaskSeconds;
         return done / HandsDone;
     }
 
@@ -295,6 +297,8 @@ public static class HeldActionRules
     }
 
     private const float HandsUpSeconds = 0.3f;
+    private const float LongestWorkSeconds = 240f;
+    public const float WorkBeatSeconds = 0.55f; // a blow and the sound it makes (FortificationBuilder)
     public const float ReviveSeconds = 3f; // how long the key is held (ReviveInteractor)
 
     private static HeldPose Hands(HeldAction action, float t)
@@ -314,6 +318,7 @@ public static class HeldActionRules
             // Round and round the arm, a turn in 0.8 s.
             case HeldAction.Bandage: return new HeldPose { wrap = busy, circle = seconds / 0.8f * 360f };
             case HeldAction.BandageMate: return new HeldPose { reach = busy, bothReach = true, circle = seconds / 0.6f * 360f };
+            case HeldAction.Build: return new HeldPose { reach = busy, circle = seconds / WorkBeatSeconds * 360f };
             default: return new HeldPose { reach = busy, circle = seconds / 1.1f * 360f };
         }
     }

@@ -44,6 +44,10 @@ public static class GarrisonRules
     // Aim error as a radius in metres at the target ("ok accuracy"): small
     // up close, growing with range and with how fast the target moves. The
     // first round at a new target is the worst, settling over the next two.
+    // Wider: the user wanted a quarter fewer of their shots to hit; 1.18 times as wide does
+    // that on average, for a man standing or running from 20 to 110 m.
+    public const float Wider = 1.18f;
+
     // accuracyScale (Inspector) scales it all: 1 = as tuned, 2 = twice as
     // wide (worse).
     public static float AimSpreadMetres(GarrisonRole role, float distance, float targetSpeed, int shotsAtTarget,
@@ -54,7 +58,7 @@ public static class GarrisonRules
         spread += Math.Min(Math.Max(0f, targetSpeed), 7f) * 0.09f;
 
         float settle = shotsAtTarget <= 0 ? 1.4f : shotsAtTarget == 1 ? 1.15f : 1f;
-        return spread * settle * Math.Max(0.05f, accuracyScale);
+        return spread * Wider * settle * Math.Max(0.05f, accuracyScale);
     }
 
     // Seconds to the next round. Riflemen work the bolt and re-aim: 2 to

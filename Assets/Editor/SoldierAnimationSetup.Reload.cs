@@ -65,7 +65,26 @@ public static partial class SoldierAnimationSetup
                 g.cantTurn = new Vector3(16f, 0f, 38f);
                 break;
 
+            case WeaponId.Lmg when model == null || model.GetComponentsInChildren<Transform>(true).Any(t => t.name.StartsWith(LewisMagazine)):
+                // The hand flat on top of the pan, which lifts off its post: the
+                // gun leans over to him.
+                fingers = new Vector3(0.45f, 0f, 0.89f);
+                palm = push = Vector3.down;
+                g.cantMove = new Vector3(-0.05f, 0.07f, 0.03f);
+                g.cantTurn = new Vector3(-6f, 0f, -20f);
+                break;
+
+            case WeaponId.Mg08:
+                // Its drum hangs on the right side: over the gun, flat on top of it,
+                // and the gun leans well over to him.
+                fingers = new Vector3(0.62f, 0f, 0.78f);
+                palm = push = Vector3.down;
+                g.cantMove = new Vector3(0.02f, 0.05f, 0.05f);
+                g.cantTurn = new Vector3(-6f, 0f, -28f);
+                break;
+
             case WeaponId.Lmg:
+            case WeaponId.Mg42:
                 // The belt into the feed, from the left.
                 fingers = new Vector3(0.5f, 0.1f, 0.86f);
                 palm = new Vector3(0.6f, 0.8f, 0f);
@@ -86,6 +105,16 @@ public static partial class SoldierAnimationSetup
                 g.roundEuler = new Vector3(-24f, 0f, 0f);
                 g.cantMove = new Vector3(-0.05f, 0.1f, 0.02f);
                 g.cantTurn = new Vector3(16f, 0f, 42f);
+                break;
+
+            case WeaponId.C96:
+                // Its magazine stays in: a clip into the open breech from the top.
+                fingers = new Vector3(0.72f, -0.2f, 0.66f);
+                palm = push = Vector3.down;
+                g.round = RifleClip();
+                g.roundOffset = new Vector3(0f, -0.035f, 0f);
+                g.cantMove = new Vector3(-0.06f, 0.06f, 0f);
+                g.cantTurn = new Vector3(8f, -6f, -14f);
                 break;
 
             default:
@@ -133,19 +162,41 @@ public static partial class SoldierAnimationSetup
             g.magPart = box.name;
             at = new Vector3(0f, all.Min(p => p.y) + 0.035f, (all.Max(p => p.z) + all.Min(p => p.z)) * 0.5f) - push * 0.03f;
         }
-        else if (weapon == WeaponId.Pistol && Part("_Mag") is MeshFilter grip)
+        else if (weapon == WeaponId.C96 && Part("_C96_01_LOD0") is MeshFilter frame)
+        {
+            // Just before the hammer, behind the magazine.
+            Vector3[] all = Points(frame);
+            float front = all.Where(p => p.y < Mathf.Lerp(all.Min(q => q.y), all.Max(q => q.y), 0.45f)).Max(p => p.z);
+            at = new Vector3(0f, all.Max(p => p.y) + 0.05f, front - 0.03f);
+        }
+        else if (WeaponProfiles.IsPistol(weapon) && Part("_Mag", "_Magazine_01_LOD0") is MeshFilter grip)
         {
             Vector3[] all = Points(grip);
             float low = all.Min(p => p.y);
             Vector3[] foot = all.Where(p => p.y < low + 0.02f).ToArray();
-            g.magPart = grip.name;
+            g.magPart = grip.name.Replace("_LOD0", "");
             at = new Vector3(0f, low - 0.005f, foot.Average(p => p.z)) - push * 0.03f;
+        }
+        else if (Part(LewisMagazine + "_LOD0") is MeshFilter pan)
+        {
+            Vector3[] all = Points(pan);
+            var middle = new Vector3((all.Min(p => p.x) + all.Max(p => p.x)) * 0.5f, all.Max(p => p.y), (all.Min(p => p.z) + all.Max(p => p.z)) * 0.5f);
+            g.magPart = LewisMagazine;
+            g.magTurn = 360f / 47f;
+            g.magAxis = toModel * middle * m;
+            at = middle + new Vector3(-0.045f, 0.012f, 0f) - push * 0.03f;
+        }
+        else if (weapon == WeaponId.Mg08 && Part("_Magazine_01_LOD0") is MeshFilter drum)
+        {
+            Vector3[] all = Points(drum);
+            g.magPart = drum.name.Replace("_LOD0", "");
+            at = new Vector3(Mathf.Lerp(all.Min(p => p.x), all.Max(p => p.x), 0.6f), all.Max(p => p.y) + 0.012f, (all.Min(p => p.z) + all.Max(p => p.z)) * 0.5f) - push * 0.03f;
         }
         else if (Part("_Receiver") is MeshFilter receiver)
         {
             Vector3[] all = Points(receiver);
             float front = all.Max(p => p.z);
-            at = weapon == WeaponId.Lmg
+            at = WeaponProfiles.IsLmg(weapon)
                 ? new Vector3(all.Min(p => p.x) - 0.05f, all.Max(p => p.y) - 0.03f, front - 0.17f)
                 : new Vector3(-0.02f, all.Min(p => p.y) - 0.062f, front - 0.165f);
         }
@@ -238,7 +289,21 @@ public static partial class SoldierAnimationSetup
                 moving.Add(new WeaponVisuals.MovingPart { name = Whole(part), move = move, degrees = 68f, pivot = At(a.min.z + 0.01f), knee = At((a.max.z + b.min.z) * 0.5f), block = At((b.max.z + c.min.z) * 0.5f) });
             }
         }
-        else if (weapon == WeaponId.Lmg)
+        else if (weapon == WeaponId.M1911 && Part("_Slider_01_LOD0") is MeshFilter slider)
+        {
+            moving.Add(new WeaponVisuals.MovingPart { name = Whole(slider), move = WeaponVisuals.PartMove.Slide, back = 0.042f });
+        }
+        else if (weapon == WeaponId.C96)
+        {
+            foreach (string name in new[] { "_Slider_01_LOD0" })     // 02 is its hammer
+            {
+                if (!(Part(name) is MeshFilter piece)) continue;
+                Bounds box = Box(piece);
+                log.AppendFormat("    {0}: {1} long, at {2}\n", piece.name, (box.size * scale).ToString("F3"), (box.center * scale).ToString("F3"));
+                moving.Add(new WeaponVisuals.MovingPart { name = Whole(piece), move = WeaponVisuals.PartMove.Slide, back = 0.03f });
+            }
+        }
+        else if (WeaponProfiles.IsLmg(weapon))
         {
             if (Part("_Bolt") is MeshFilter handle) moving.Add(new WeaponVisuals.MovingPart { name = Whole(handle), move = WeaponVisuals.PartMove.Slide, back = 0.05f });
 
@@ -247,6 +312,8 @@ public static partial class SoldierAnimationSetup
                 Bounds box = Box(cover);
                 moving.Add(new WeaponVisuals.MovingPart { name = Whole(cover), move = WeaponVisuals.PartMove.Cover, degrees = 40f, pivot = toModel * new Vector3(0f, box.max.y - 0.03f, box.max.z - 0.01f) });
             }
+
+            LewisParts(g, model, moving);
 
             foreach (string side in new[] { "_Bipod_Left", "_Bipod_Right" })
             {
@@ -277,7 +344,7 @@ public static partial class SoldierAnimationSetup
 
         switch (entry.weapon)
         {
-            case WeaponId.Pistol: at.y = -0.03f; break;
+            case WeaponId.Pistol: at.y = -0.03f; break;     // the other two: HoldLikeThePistol
             case WeaponId.Shotgun: at.z = -0.335f; break;
             case WeaponId.SemiAutoRifle: at.z = -0.22f; break;
             default: return;
@@ -403,6 +470,19 @@ public static partial class SoldierAnimationSetup
         Debug.Log(log.ToString());
     }
 
+    // How he carries each gun while he runs and climbs (FirstPersonView.Carry): carry-fp.png.
+    public static void CarryFromCommandLine()
+    {
+        var log = new StringBuilder("[Carry]\n");
+        showCarry = true;
+        ReloadPreviews(AssetDatabase.LoadAssetAtPath<WeaponVisuals>(VisualsPath), AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefab).GetComponent<BoltActionRifle>(), log, false,
+            WeaponId.BoltAction, WeaponId.ScopedBoltAction, WeaponId.SemiAutoRifle, WeaponId.Shotgun, WeaponId.Lmg, WeaponId.Mg08, WeaponId.Mg42, WeaponId.Pistol);
+        showCarry = false;
+        Debug.Log(log.ToString());
+    }
+
+    private static bool showCarry;
+
     public static void SetUpReloadsFromCommandLine()
     {
         var log = new StringBuilder("[Reload]\n");
@@ -419,28 +499,24 @@ public static partial class SoldierAnimationSetup
     // After the grips: where each gun is loaded, and what moves on it.
     private static void FitReloads(WeaponVisuals visuals, BoltActionRifle rifle, StringBuilder log)
     {
-        // The LMG was lined up by its butt, with its grip half a metre away and
-        // the hands on the stock: back to where the other guns are held, with the
-        // hands others see. The aim stays exactly as tuned.
-        WeaponVisuals.WeaponModel lmg = visuals.Get(WeaponId.Lmg);
-        WeaponVisuals.WorldWeapon seen = visuals.GetWorld(WeaponId.Lmg, Team.AlliedPowers);
-
-        if (lmg != null && seen != null && lmg.model == seen.model)
+        // The LMGs in the hands others see.
+        foreach (WeaponId gun in new[] { WeaponId.Lmg, WeaponId.Mg08, WeaponId.Mg42 })
         {
+            WeaponVisuals.WeaponModel lmg = visuals.Get(gun);
+            WeaponVisuals.WorldWeapon seen = visuals.GetWorld(gun, Team.AlliedPowers);
+
+            if (lmg == null || seen == null || lmg.model != seen.model)
+            {
+                continue;
+            }
+
             lmg.grips.rightGrip = seen.grips.rightGrip;
             lmg.grips.rightOffset = seen.grips.rightOffset;
             lmg.grips.rightEuler = seen.grips.rightEuler;
             lmg.grips.leftHand = seen.grips.leftHand;
-            lmg.grips.leftGrip = new Vector3(seen.grips.leftGrip.x, seen.grips.leftGrip.y, 0.21f / lmg.modelScale);
+            lmg.grips.leftGrip = seen.grips.leftGrip;
             lmg.grips.leftOffset = seen.grips.leftOffset;
             lmg.grips.leftEuler = seen.grips.leftEuler;
-
-            if (lmg.modelOffset.z > -0.1f)
-            {
-                Vector3 back = new Vector3(0f, 0f, -0.26f);
-                lmg.modelOffset += back;
-                lmg.aimPosition -= Quaternion.Euler(lmg.aimEuler) * back;
-            }
         }
 
         foreach (WeaponVisuals.WeaponModel entry in visuals.models)
@@ -477,8 +553,9 @@ public static partial class SoldierAnimationSetup
         }
     }
 
-    // hold: only what others see of the guns SetUpHold is about, and the pump.
-    private static void ReloadPreviews(WeaponVisuals visuals, BoltActionRifle rifle, StringBuilder log, bool hold = false)
+    // hold: only what others see of the guns SetUpHold is about, and the pump. only:
+    // just these guns.
+    private static void ReloadPreviews(WeaponVisuals visuals, BoltActionRifle rifle, StringBuilder log, bool hold = false, params WeaponId[] only)
     {
         EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
         foreach (Camera other in Object.FindObjectsByType<Camera>()) Object.DestroyImmediate(other.gameObject);
@@ -487,9 +564,10 @@ public static partial class SoldierAnimationSetup
         ground.transform.localScale = Vector3.one * 100f;
         ground.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.45f, 0.42f, 0.36f) };
 
-        float[] times = { 0.16f, 0.32f, 0.46f, 0.56f, 0.63f, 0.86f };
+        float[] times = showCarry ? new[] { 0f, 0.5f, 1f, 1.5f, 2f } : new[] { 0.16f, 0.32f, 0.46f, 0.56f, 0.63f, 0.86f };
         WeaponId[] weapons = { WeaponId.BoltAction, WeaponId.ScopedBoltAction, WeaponId.SemiAutoRifle, WeaponId.Shotgun, WeaponId.Lmg, WeaponId.Pistol };
         if (hold) weapons = new[] { WeaponId.SemiAutoRifle, WeaponId.Shotgun, WeaponId.Pistol };
+        if (only.Length > 0) weapons = only;
 
         // What others see.
         PlayerNetworkSetup setup = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefab).GetComponent<PlayerNetworkSetup>();
@@ -531,7 +609,7 @@ public static partial class SoldierAnimationSetup
             }
         }
 
-        foreach ((WeaponId weapon, bool aim, HeldAction act, float t) in new[] { (WeaponId.SemiAutoRifle, false, HeldAction.None, 0f), (WeaponId.SemiAutoRifle, true, HeldAction.None, 0f),
+        foreach ((WeaponId weapon, bool aim, HeldAction act, float t) in only.Length > 0 ? only.SelectMany(o => new[] { (o, false, HeldAction.None, 0f), (o, true, HeldAction.None, 0f) }).ToArray() : new[] { (WeaponId.SemiAutoRifle, false, HeldAction.None, 0f), (WeaponId.SemiAutoRifle, true, HeldAction.None, 0f),
             (WeaponId.Shotgun, true, HeldAction.None, 0f), (WeaponId.Shotgun, true, HeldAction.Pump, 0.45f), (WeaponId.Pistol, true, HeldAction.None, 0f), (WeaponId.Pistol, false, HeldAction.None, 0f) })
         {
             shots.Add((() =>
@@ -539,11 +617,24 @@ public static partial class SoldierAnimationSetup
                 WeaponVisuals.WorldWeapon world = visuals.GetWorld(weapon, Team.AlliedPowers);
                 Carry(visuals, soldier, new Loadout { primary = world });
                 soldier.Pose(Vector2.zero, aim, 0f, 0f, null, 0f, world.stance, 1, act, t);
-            }, () => (new Vector3(-1.5f, 1.55f, 1.1f), new Vector3(0f, 1.25f, 0.3f))));
+            }, () => only.Length > 0 ? (new Vector3(-2.6f, 1.6f, 1.6f), new Vector3(0f, 1.15f, 0.4f)) : (new Vector3(-1.5f, 1.55f, 1.1f), new Vector3(0f, 1.25f, 0.3f))));
+        }
+
+        // On his back.
+        foreach (WeaponId weapon in only)
+        {
+            foreach (float side in new[] { -0.5f, 1.4f })
+            {
+                shots.Add((() =>
+                {
+                    Carry(visuals, soldier, new Loadout { primary = visuals.GetWorld(weapon, Team.AlliedPowers) });
+                    soldier.Pose(Vector2.zero, false, 0f, 0f, null, 0f, HeldStance.Kit, 4);
+                }, () => (new Vector3(side, 1.7f, -2.4f), new Vector3(0f, 1.1f, 0f))));
+            }
         }
 
         Directory.CreateDirectory("Builds/soldier-shots");
-        Sheet("Builds/soldier-shots", hold ? "hold-world" : "reload-world", times.Length, shots.ToArray());
+        if (!showCarry) Sheet("Builds/soldier-shots", hold ? "hold-world" : "reload-world", times.Length, shots.ToArray());
         Object.DestroyImmediate(soldier.root);
         if (hold) return;
 
@@ -587,7 +678,7 @@ public static partial class SoldierAnimationSetup
             {
                 model = model, weapon = true,
                 grips = entry != null && entry.model != null ? entry.grips : visuals.defaultGrips,
-                stance = weapons[w] == WeaponId.Pistol ? HeldStance.Pistol : HeldStance.Rifle
+                stance = WeaponProfiles.IsPistol(weapons[w]) ? HeldStance.Pistol : HeldStance.Rifle
             };
 
             foreach (SkinnedMeshRenderer skin in armsRoot.GetComponentsInChildren<SkinnedMeshRenderer>()) skin.forceMatrixRecalculationPerRender = true;
@@ -602,7 +693,16 @@ public static partial class SoldierAnimationSetup
                 HeldPose pose = HeldActionRules.Evaluate(HeldAction.Reload, t, HeldActionRules.ReloadStrokes(3, profile.shellByShellReload),
                     profile.fireMode == WeaponFireMode.BoltAction, held.grips.HasMagazine);
                 pose = held.grips.Canted(pose);
-                FirstPersonView.PlaceMotionRoot(motion, held, pose, Vector3.zero, Vector3.zero);
+                Vector3 shift = Vector3.zero, turned = Vector3.zero;
+
+                if (showCarry)
+                {
+                    pose = default;
+                    FirstPersonView.Carry(held.stance, Mathf.Clamp01(t), Mathf.Clamp01(t - 1f), out shift, out turned);
+                    if (t > 1f) FirstPersonView.Carry(held.stance, 0f, t - 1f, out shift, out turned);
+                }
+
+                FirstPersonView.PlaceMotionRoot(motion, held, pose, shift, turned);
                 SettleArms(arms, held.stance, held.grips.leftHand || Mathf.Max(pose.leftToLoad, pose.leftToPouch) > 0.5f);
                 FirstPersonView.PoseArms(arms, held, pose, cam.transform, 0.085f, 0.03f);
             }
@@ -623,13 +723,13 @@ public static partial class SoldierAnimationSetup
                 PoseAt(0f);
                 log.AppendFormat("    {0}:{1}{2}\n", aim ? "aimed" : "at rest", Reach(arms, held), Miss(arms, held, default));
 
-                if (weapons[w] == WeaponId.Lmg)
+                if ((WeaponProfiles.IsLmg(weapons[w]) || only.Length > 0) && !showCarry)
                 {
                     cam.Render();
                     RenderTexture.active = rt;
                     var one = new Texture2D(width, height, TextureFormat.RGB24, false);
                     one.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-                    File.WriteAllBytes("Builds/soldier-shots/lmg-" + (aim ? "aim" : "hip") + ".png", one.EncodeToPNG());
+                    File.WriteAllBytes("Builds/soldier-shots/" + weapons[w].ToString().ToLowerInvariant() + "-" + (aim ? "aim" : "hip") + ".png", one.EncodeToPNG());
                     Object.DestroyImmediate(one);
                 }
             }
@@ -652,7 +752,7 @@ public static partial class SoldierAnimationSetup
         }
 
         sheet.Apply();
-        File.WriteAllBytes("Builds/soldier-shots/reload-fp.png", sheet.EncodeToPNG());
+        File.WriteAllBytes("Builds/soldier-shots/" + (showCarry ? "carry" : "reload") + "-fp.png", sheet.EncodeToPNG());
         RenderTexture.active = null;
         cam.targetTexture = null;
     }

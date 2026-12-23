@@ -41,6 +41,8 @@ public class ObjectiveUI : MonoBehaviour
         EnsureTextRendersOnTop();
     }
 
+    private Eased eased;
+
     private void Update()
     {
         if (objective == null)
@@ -48,7 +50,7 @@ public class ObjectiveUI : MonoBehaviour
             return;
         }
 
-        float controlPercent = objective.ControlPercent;
+        float controlPercent = eased.Step(objective.ControlPercent, Time.unscaledTime);
         float absoluteProgress = Mathf.Abs(controlPercent) / 100f;
         float opacity = objective.IsLocked ? lockedOpacity : 1f;
 

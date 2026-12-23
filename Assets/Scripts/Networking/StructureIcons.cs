@@ -15,27 +15,27 @@ public static class StructureIcons
     private const int IconSize = 128;
     private static readonly Vector3 StagingPoint = new Vector3(0f, -5000f, 0f);
 
-    private static readonly Dictionary<FortificationType, Texture> cache =
-        new Dictionary<FortificationType, Texture>();
+    private static readonly Dictionary<(FortificationType, float), Texture> cache =
+        new Dictionary<(FortificationType, float), Texture>();
 
     public static readonly Color Background = new Color(0.13f, 0.12f, 0.10f, 1f);
 
-    public static Texture Get(FortificationType type)
+    public static Texture Get(FortificationType type, Vector2 span = default)
     {
-        if (cache.TryGetValue(type, out Texture cached) && cached != null)
+        if (cache.TryGetValue((type, span.x), out Texture cached) && cached != null)
         {
             return cached;
         }
 
-        Texture rendered = Render(type);
-        cache[type] = rendered;
+        Texture rendered = Render(type, span);
+        cache[(type, span.x)] = rendered;
         return rendered;
     }
 
-    private static Texture Render(FortificationType type)
+    private static Texture Render(FortificationType type, Vector2 span)
     {
         GameObject preview = FortificationManager.BuildVisual(
-            type, StagingPoint, Quaternion.Euler(0f, 35f, 0f));
+            type, StagingPoint, Quaternion.Euler(0f, type == FortificationType.Dugout ? -10f : 35f, 0f), span);
 
         if (preview == null)
         {
@@ -62,6 +62,12 @@ public static class StructureIcons
             {
                 bounds.Encapsulate(renderer.bounds);
             }
+        }
+
+        // Its door, not the room under the ground.
+        if (type == FortificationType.Dugout)
+        {
+            bounds = new Bounds(preview.transform.TransformPoint(new Vector3(0f, 1.15f, 0.4f)), new Vector3(2.7f, 2.1f, 1.6f));
         }
 
         RenderTexture target = new RenderTexture(IconSize, IconSize, 16)

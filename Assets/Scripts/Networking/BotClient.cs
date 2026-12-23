@@ -57,6 +57,9 @@ public class BotClient : MonoBehaviour
     private Vector3 destination;
     private float nextObjectivePick;
     private float nextWanderPick;
+    private float nextReport;
+    private Vector3 cameInAt;
+    private float furthest;
 
     private PlayerNetworkSetup enemy;
     private float nextEnemyScan;
@@ -112,7 +115,10 @@ public class BotClient : MonoBehaviour
 
         // Many bots share one PC: keep each one cheap and silent.
         Application.runInBackground = true;
-        Application.targetFrameRate = BotFrameRate;
+        // -fast: as many as this machine draws, to measure with.
+        bool fast = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-fast") >= 0;
+        ushort frameRate = fast ? (ushort)500 : BotFrameRate;
+        Application.targetFrameRate = frameRate;
         QualitySettings.vSyncCount = 0;
         AudioListener.volume = 0f;
 
@@ -146,7 +152,7 @@ public class BotClient : MonoBehaviour
 
         // Fish-Net raises the frame cap to 500 when the client connects;
         // keep bots at 30 so a dozen of them fit on one PC.
-        manager.ClientManager.SetFrameRate(BotFrameRate);
+        manager.ClientManager.SetFrameRate(frameRate);
         ApplyBadConnection();
 
         ProcessPidFile.Write("bot-" + SafeFileName(GameSettings.PlayerName) + ".pid");
@@ -314,6 +320,8 @@ public class BotClient : MonoBehaviour
                 nextObjectivePick = 0f;
                 lastStuckCheckPosition = setup.transform.position;
                 nextStuckCheck = Time.time + 1f;
+                cameInAt = setup.transform.position;
+                furthest = 0f;
                 return;
             }
         }
@@ -337,8 +345,8 @@ public class BotClient : MonoBehaviour
         PlayerClass[] classes = (PlayerClass[])Enum.GetValues(typeof(PlayerClass));
         PlayerClass playerClass = classes[random.Next(classes.Length)];
 
-        ClassSpawnManager.Instance.RequestSpawn(Team.Neutral, playerClass, 0,
-            GrenadeType.Frag, EquipmentType.AmmoPouch, EquipmentType.Bandages, DigTool.Shovel, -1);
+        ClassSpawnManager.Instance.RequestSpawn(Team.Neutral, playerClass, random.Next(PlayerClasses.Get(playerClass).weaponOptions.Length),
+            GrenadeType.Frag, EquipmentType.AmmoPouch, EquipmentType.Bandages, DigTool.Shovel, -1, -1);
     }
 
     private void GiveUpWhenAllowed()
@@ -371,10 +379,43 @@ public class BotClient : MonoBehaviour
         if (enemy != null)
         {
             Fight(lookSpeed, ref look, ref fire);
+        }
+        else
+        {
+            Travel(lookSpeed, ref look);
+        }
+
+        ThrowGrenade(ref fire);
+    }
+
+    // Now and then a grenade, wherever he looks: slot 2, hold, let go, weapon back in hand.
+    private float grenadeAt = -1f;
+
+    private void ThrowGrenade(ref bool fire)
+    {
+        float on = Time.time - grenadeAt;
+
+        if (grenadeAt < 0f || on > 3.6f)
+        {
+            grenadeAt = Time.time + 8f + (float)random.NextDouble() * 15f;
             return;
         }
 
-        Travel(lookSpeed, ref look);
+        if (on < 0f)
+        {
+            return;
+        }
+
+        fire = on > 1.2f && on < 1.9f;
+
+        if (on < 0.15f)
+        {
+            keys.Add(GameSettings.GetKey(GameAction.Slot2));
+        }
+        else if (on > 2.6f && on < 2.75f)
+        {
+            keys.Add(GameSettings.GetKey(GameAction.Slot1));
+        }
     }
 
     private void Fight(float lookSpeed, ref Vector2 look, ref bool fire)
@@ -419,6 +460,15 @@ public class BotClient : MonoBehaviour
         PickDestination();
 
         Vector3 position = me.transform.position;
+        furthest = Mathf.Max(furthest, Vector3.Distance(position, cameInAt));
+
+        // So that a test shows whether they get anywhere.
+        if (Time.time >= nextReport)
+        {
+            nextReport = Time.time + 20f;
+            Debug.Log("[Bot] At " + position.ToString("0") + ", going to " + (objective != null ? objective.name : "nowhere") + ", furthest "
+                + furthest.ToString("0") + " m from where he came in");
+        }
         Vector3 toDestination = destination - position;
         toDestination.y = 0f;
 
@@ -436,7 +486,9 @@ public class BotClient : MonoBehaviour
         // Level the view while walking.
         look.y = -BotSteering.MouseDeltaForTurn(BotSteering.DeltaAngle(SignedPitch(), 5f), lookSpeed, 3f);
 
-        if (toDestination.magnitude > 1.5f && Mathf.Abs(yawError) < 60f)
+        bool forward = toDestination.magnitude > 1.5f && Mathf.Abs(yawError) < 60f;
+
+        if (forward)
         {
             keys.Add(GameSettings.GetKey(GameAction.MoveForward));
 
@@ -454,7 +506,15 @@ public class BotClient : MonoBehaviour
             }
         }
 
-        CheckStuck(position, toDestination.magnitude > 1.5f);
+        // Only what he does while walking counts: still turning back from the last
+        // try, he would take himself for stuck again and spin on the spot for good.
+        if (!forward || Time.time < unstickUntil)
+        {
+            nextStuckCheck = Time.time + 1f;
+            lastStuckCheckPosition = position;
+        }
+
+        CheckStuck(position, forward);
 
         if (Time.time >= nextReloadTime)
         {
@@ -487,6 +547,15 @@ public class BotClient : MonoBehaviour
 
         Vector3 center = objective.transform.position;
         float distance = Vector3.Distance(me.transform.position, center);
+
+        // Out of the spawn trench by the ramp in its middle: it is planked up.
+        if (TeamSpawnArea.TryGetCentre(me.AssignedTeam, out Vector3 home) && Mathf.Abs(me.transform.position.z - home.z) < 9f
+            && Mathf.Abs(me.transform.position.x - home.x) < 25f && distance > 30f)
+        {
+            bool atRamp = Mathf.Abs(me.transform.position.x - home.x) < 1.6f;
+            destination = atRamp ? home + Vector3.forward * (Mathf.Sign(center.z - home.z) * 14f) : new Vector3(home.x, home.y, me.transform.position.z);
+            return;
+        }
 
         if (distance > 8f)
         {

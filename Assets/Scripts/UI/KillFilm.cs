@@ -488,6 +488,7 @@ public class KillFilm : MonoBehaviour
 
     private void Shoot(Vector3 eye, Vector3 direction, float fieldOfView, bool scoped, bool inHisEyes, float thinFog, float thinned)
     {
+        using FrameCosts.Taken cost = FrameCosts.Of("kill film frame");
         lens.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(direction));
         lens.fieldOfView = fieldOfView;
         lens.nearClipPlane = clip.CloseUp ? 0.1f : clip.Flight != null ? (inHisEyes ? 0.05f : 0.15f) : KillPhotoRules.NearClip(killer != null && !scoped, fieldOfView);

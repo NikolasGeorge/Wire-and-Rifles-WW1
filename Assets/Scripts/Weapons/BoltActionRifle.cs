@@ -76,12 +76,6 @@ public class BoltActionRifle : NetworkBehaviour
     [Header("Headshot")]
     public float headshotDamageMultiplier = 2f;
 
-    [Header("Debug Visuals")]
-    public bool showShotLineInGame = true;
-    public float shotLineDuration = 0.08f;
-    public float shotLineWidth = 0.015f;
-    public Color shotLineColor = Color.red;
-
     private int currentAmmo;
     private int reserveAmmo;
     private bool isCyclingBolt;
@@ -1046,10 +1040,7 @@ public class BoltActionRifle : NetworkBehaviour
         float travelDistance = didHit ? Vector3.Distance(shotStartPoint, shotEndPoint) : weaponData.range;
         float travelTime = GetBulletTravelTime(travelDistance);
 
-        if (showShotLineInGame && muzzlePoint != null)
-        {
-            StartCoroutine(ShowTravelLine(shotStartPoint, shotEndPoint, travelTime));
-        }
+        Tracer.Show(shotStartPoint, shotEndPoint, travelTime, true);
 
         if (travelTime > 0f)
         {
@@ -1077,15 +1068,18 @@ public class BoltActionRifle : NetworkBehaviour
         {
             // Networked target: the server applies damage and sends the hit
             // marker back via TargetRpc.
+            ExpectHit(targetObject, null);
             yield break;
         }
 
         // Player-built structures: damage was reported with the shot itself
         // and is computed and applied by the server. Garrison soldiers too
         // (ServerReportGarrisonHit).
-        if (hit.collider.GetComponentInParent<FortificationStructure>() != null
-            || hit.collider.GetComponentInParent<GarrisonBody>() != null)
+        GarrisonBody garrisonMan = hit.collider.GetComponentInParent<GarrisonBody>();
+
+        if (hit.collider.GetComponentInParent<FortificationStructure>() != null || garrisonMan != null)
         {
+            ExpectHit(null, garrisonMan);
             yield break;
         }
 
@@ -1175,6 +1169,34 @@ public class BoltActionRifle : NetworkBehaviour
         return damageLong >= 0f ? damageLong : damageMid;
     }
 
+    // The small mark at once, for a joined player: the server's answer is a ping away. Look
+    // only. Not for whom a hit does nothing as far as this computer knows.
+    private void ExpectHit(NetworkObject target, GarrisonBody garrisonMan)
+    {
+        if (hitMarkerUI == null || IsServerInitialized)
+        {
+            return;
+        }
+
+        bool counts = false;
+
+        if (target != null)
+        {
+            counts = target.TryGetComponent(out PlayerNetworkHealth man) && man.LooksHittable
+                && !IsFriendlyFireBlocked(target.GetComponent<PlayerTeam>());
+        }
+        else if (garrisonMan != null && garrisonMan.PostIndex >= 0 && GarrisonManager.Instance != null)
+        {
+            counts = GarrisonManager.Instance.StateOf(garrisonMan.PostIndex) == GarrisonManager.PostState.Manned
+                && (shooterTeam == null || GarrisonManager.Instance.TeamOf(garrisonMan.PostIndex) != shooterTeam.team);
+        }
+
+        if (counts)
+        {
+            hitMarkerUI.ShowExpectedHit();
+        }
+    }
+
     public bool IsFriendlyFireBlocked(PlayerTeam targetTeam)
     {
         if (allowFriendlyFire)
@@ -1210,65 +1232,6 @@ public class BoltActionRifle : NetworkBehaviour
         float travelTime = distance / weaponData.muzzleVelocity;
 
         return Mathf.Max(weaponData.minimumBulletTravelTime, travelTime);
-    }
-
-    // One for every tracer: a new one each shot was never freed.
-    private static Material tracerMaterial;
-
-    private IEnumerator ShowTravelLine(Vector3 startPoint, Vector3 endPoint, float travelTime)
-    {
-        GameObject lineObject = new GameObject("BulletTravelLine") { layer = KillPhotos.NotInPhotos };
-        LineRenderer lineRenderer = lineObject.AddComponent<LineRenderer>();
-
-        // Scheduled with the engine so the line can never outlive its timer,
-        // even if this coroutine is interrupted before reaching Destroy below.
-        Destroy(lineObject, Mathf.Max(0f, travelTime) + shotLineDuration + 0.1f);
-
-        lineRenderer.positionCount = 2;
-        lineRenderer.startWidth = shotLineWidth;
-        lineRenderer.endWidth = shotLineWidth;
-        lineRenderer.startColor = shotLineColor;
-        lineRenderer.endColor = shotLineColor;
-        lineRenderer.sharedMaterial = tracerMaterial != null ? tracerMaterial : tracerMaterial = new Material(Shader.Find("Sprites/Default"));
-
-        if (travelTime <= 0f)
-        {
-            lineRenderer.SetPosition(0, startPoint);
-            lineRenderer.SetPosition(1, endPoint);
-
-            yield return new WaitForSeconds(shotLineDuration);
-
-            Destroy(lineObject);
-            yield break;
-        }
-
-        float timer = 0f;
-
-        while (timer < travelTime)
-        {
-            timer += Time.deltaTime;
-
-            float progress = Mathf.Clamp01(timer / travelTime);
-            Vector3 currentEndPoint = Vector3.Lerp(startPoint, endPoint, progress);
-
-            lineRenderer.SetPosition(0, startPoint);
-            lineRenderer.SetPosition(1, currentEndPoint);
-
-            yield return null;
-
-            // After a long hitch its own timer has taken it away already.
-            if (lineRenderer == null)
-            {
-                yield break;
-            }
-        }
-
-        lineRenderer.SetPosition(0, startPoint);
-        lineRenderer.SetPosition(1, endPoint);
-
-        yield return new WaitForSeconds(shotLineDuration);
-
-        Destroy(lineObject);
     }
 
     private bool IsHeadshot(Collider hitCollider)
@@ -1970,10 +1933,7 @@ public class BoltActionRifle : NetworkBehaviour
 
         float travelTime = GetBulletTravelTime(Vector3.Distance(shotStartPoint, shotEndPoint));
 
-        if (showShotLineInGame)
-        {
-            StartCoroutine(ShowTravelLine(shotStartPoint, shotEndPoint, travelTime));
-        }
+        Tracer.Show(shotStartPoint, shotEndPoint, travelTime);
 
         StartCoroutine(RemoteImpactAfterTravel(shotStartPoint, shotEndPoint, didHit, hitNormal, travelTime));
     }

@@ -138,6 +138,16 @@ public static partial class MapBuilder
         report.AppendLine("Garrison: " + (alliedPosts + centralPosts) + " posts in " + bunkers.Count + " bunkers (Allied "
             + alliedPosts + ", Central " + centralPosts + "), scene ids made: " + ids);
         report.AppendLine("  bunkers (windows found / men): " + string.Join("; ", notes));
+        var spawnPosts = new List<Transform>();
+        var frontPosts = new List<Transform>();
+
+        foreach (Transform post in root.transform)
+        {
+            float back = Mathf.Abs(post.position.z);
+            if (back > SpawnZ - 20f) spawnPosts.Add(post); else if (back > FrontZ) frontPosts.Add(post);
+        }
+
+        report.AppendLine("  what they see up to 90 m out: front line " + SeenFrom(frontPosts) + ", spawn line " + SeenFrom(spawnPosts));
         report.AppendLine("  floors: up to " + garrisonFloorOffset.ToString("0.00") + " m off the planned ground (feet put on the real floor)");
         report.AppendLine("  stance as a player: " + standing + " standing, " + crouched + " crouched; openings above the feet (m): "
             + string.Join(" ", openings));

@@ -16,6 +16,9 @@ public class ObjectiveCaptureZone : NetworkBehaviour
     [Header("Ownership")]
     public Team controllingTeam = Team.Neutral;
 
+    [Tooltip("Metres round the area where the side that holds it may build a dugout too. For one with no ground of its own (the bridge over the canal); 0 = only inside.")]
+    public float dugoutMargin = 0f;
+
     [Range(-100f, 100f)]
     public float controlPercent;
 
@@ -292,6 +295,18 @@ public class ObjectiveCaptureZone : NetworkBehaviour
         {
             Debug.Log(playerTeam.team + " left " + objectiveName);
         }
+    }
+
+    // Where a dugout of this objective may be.
+    public bool TakesDugout(Vector3 point)
+    {
+        if (!TryGetComponent(out Collider zone))
+        {
+            return false;
+        }
+
+        Vector3 off = zone.ClosestPoint(point) - point;
+        return Mathf.Abs(off.y) < 0.01f + dugoutMargin * 0.25f && new Vector2(off.x, off.z).magnitude < 0.01f + dugoutMargin;
     }
 
     private bool IsInside(Vector3 point)

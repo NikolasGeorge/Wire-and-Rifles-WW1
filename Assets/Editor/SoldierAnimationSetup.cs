@@ -73,8 +73,12 @@ public static partial class SoldierAnimationSetup
             case WeaponId.ScopedBoltAction: return 1.1f;
             case WeaponId.SemiAutoRifle: return 0.9f;
             case WeaponId.Shotgun: return 1.0f;
-            case WeaponId.Lmg: return 1.2f;
+            case WeaponId.Lmg: return 1.28f;
+            case WeaponId.Mg08: return 1.32f;
+            case WeaponId.Mg42: return 1.2f;
             case WeaponId.Pistol: return 0.24f;
+            case WeaponId.M1911: return 0.23f;
+            case WeaponId.C96: return 0.3f;
             default: return 1.1f;
         }
     }
@@ -89,7 +93,9 @@ public static partial class SoldierAnimationSetup
         {
             case WeaponId.SemiAutoRifle: return 0.29f;
             case WeaponId.Shotgun: return 0.36f;
-            case WeaponId.Lmg: return 0.36f;
+            case WeaponId.Lmg:
+            case WeaponId.Mg08:
+            case WeaponId.Mg42: return 0.36f;
             default: return 0.34f;
         }
     }
@@ -842,6 +848,9 @@ public static partial class SoldierAnimationSetup
         float lengthZ = hMax.z - hMin.z;
         var tip = held.Where(p => p.z > hMax.z - lengthZ * 0.08f).ToList();
 
+        // Its middle, unless something as large as a drum hangs on one side of it.
+        float tipX = (tip.Min(p => p.x) + tip.Max(p => p.x)) * 0.5f;
+
         var shape = new Shape
         {
             toHolder = toHolder,
@@ -849,7 +858,7 @@ public static partial class SoldierAnimationSetup
             length = lengthZ,
             buttZ = hMin.z,
             boreY = tip.Average(p => p.y),
-            centreX = (hMin.x + hMax.x) * 0.5f
+            centreX = Mathf.Abs((hMin.x + hMax.x) * 0.5f - tipX) > 0.04f * lengthZ ? tipX : (hMin.x + hMax.x) * 0.5f
         };
 
         log.AppendFormat("  {0}: {1:0.000} long at scale 1, frame {2}\n", label, shape.length, toHolder.eulerAngles);
@@ -865,10 +874,10 @@ public static partial class SoldierAnimationSetup
     }
 
     // A long gun's pistol grip: the rearmost thing hanging well below the
-    // bore in the back half (the magazine is further forward).
+    // bore in the back half, but for the butt (the magazine is further forward).
     private static bool PistolGrip(Shape shape, float scale, out Vector3 centre)
     {
-        var low = shape.held.Where(p => p.y < shape.boreY - 0.1f / scale && p.z < shape.buttZ + shape.length * 0.55f).ToList();
+        var low = shape.held.Where(p => p.y < shape.boreY - 0.075f / scale && p.z > shape.buttZ + 0.22f / scale && p.z < shape.buttZ + shape.length * 0.55f).ToList();
         centre = default;
 
         if (low.Count == 0)
@@ -1095,7 +1104,7 @@ public static partial class SoldierAnimationSetup
             existing.stow = true;
             Vector3 holderCentre = new Vector3(shape.centreX, (shape.held.Min(p => p.y) + shape.held.Max(p => p.y)) * 0.5f, shape.buttZ + shape.length * 0.5f);
 
-            if (want.weapon == WeaponId.Pistol)
+            if (WeaponProfiles.IsPistol(want.weapon))
             {
                 existing.stance = HeldStance.Pistol;
                 Vector3 handle = PistolHandle(shape);
@@ -1121,7 +1130,7 @@ public static partial class SoldierAnimationSetup
 
             existing.stance = HeldStance.Rifle;
             float halfBand = 0.02f / scale;
-            Vector3 wrist = want.weapon == WeaponId.Lmg && PistolGrip(shape, scale, out Vector3 pistolGripCentre)
+            Vector3 wrist = WeaponProfiles.IsLmg(want.weapon) && PistolGrip(shape, scale, out Vector3 pistolGripCentre)
                 ? pistolGripCentre
                 : Section(shape, shape.buttZ + WristFromButt(want.weapon) / scale, halfBand);
             Vector3 foreEnd = Section(shape, wrist.z + ForeEndFromWrist(want.weapon) / scale, halfBand);
@@ -1144,7 +1153,8 @@ public static partial class SoldierAnimationSetup
             // Slung across the back: stock up by the right shoulder, barrel
             // pointing down to the left hip.
             Vector3 barrel = Quaternion.AngleAxis(-35f, forwardFlat) * Vector3.down;
-            Quaternion sling = Quaternion.LookRotation(barrel, Vector3.Cross(barrel, forwardFlat)); // sights on the upper side
+            // Sights on the upper side; the MG 08/15 the other way up, or its drum is in his back.
+            Quaternion sling = Quaternion.LookRotation(barrel, Vector3.Cross(barrel, forwardFlat) * (want.weapon == WeaponId.Mg08 ? -1f : 1f));
             Vector3 slingCentre = chest.position + forwardFlat * (backDepth - 0.07f) + Vector3.down * 0.12f;
             existing.stowBone = chest == soldier.Bone(HumanBodyBones.Chest) ? HumanBodyBones.Chest : HumanBodyBones.Spine;
             Relative(chest, slingCentre - sling * (holderCentre * scale), sling * shape.toHolder, scale,

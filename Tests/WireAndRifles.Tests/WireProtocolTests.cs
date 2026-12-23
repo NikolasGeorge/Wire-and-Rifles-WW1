@@ -41,6 +41,10 @@ namespace WireAndRifles.Tests
                 Assert.That((byte)WeaponId.Shotgun, Is.EqualTo(3));
                 Assert.That((byte)WeaponId.Lmg, Is.EqualTo(4));
                 Assert.That((byte)WeaponId.Pistol, Is.EqualTo(5));
+                Assert.That((byte)WeaponId.Mg08, Is.EqualTo(6));
+                Assert.That((byte)WeaponId.Mg42, Is.EqualTo(7));
+                Assert.That((byte)WeaponId.M1911, Is.EqualTo(8));
+                Assert.That((byte)WeaponId.C96, Is.EqualTo(9));
             });
         }
 

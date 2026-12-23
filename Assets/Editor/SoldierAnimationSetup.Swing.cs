@@ -168,7 +168,7 @@ public static partial class SoldierAnimationSetup
         foreach ((HeldAction task, int from, string item, float down) in new[]
         {
             (HeldAction.Mask, 1, "", 0f), (HeldAction.Bandage, 5, "Bandages", 0f),
-            (HeldAction.BandageMate, 5, "Bandages", 10f), (HeldAction.Revive, 1, "", 45f)
+            (HeldAction.BandageMate, 5, "Bandages", 10f), (HeldAction.Revive, 1, "", 45f), (HeldAction.Build, 1, "", 25f), (HeldAction.Build, 3, "Shovel", 25f)
         })
         {
             foreach (float t in new[] { 0.12f, 0.26f, 0.42f, 0.55f, 0.7f, 0.95f })

@@ -322,6 +322,14 @@ public partial class PlayerController : NetworkBehaviour
             return;
         }
 
+        // Over the edge of a trench (PlayerController.Clamber.cs).
+        if (Clamber(grounded, out Vector3 overMovement))
+        {
+            MoveBody(overMovement * Time.deltaTime, grounded);
+            lastHorizontalSpeed = new Vector3(overMovement.x, 0f, overMovement.z).magnitude;
+            return;
+        }
+
         if (grounded && !isCrouching && GameSettings.Pressed(GameAction.Jump))
         {
             verticalVelocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);

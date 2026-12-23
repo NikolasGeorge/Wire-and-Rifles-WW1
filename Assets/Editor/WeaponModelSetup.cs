@@ -40,15 +40,19 @@ public static class WeaponModelSetup
         public string[] hide = new string[0];
         public string optic;            // aim through this part (scope) rather than iron sights
         public bool scopeOverlay;       // fully aimed: hide the model, draw a scope view
-        public bool atHolderOrigin;     // keep the model's own pivot at the hip (pistol)
+        public bool atHolderOrigin;     // keep the model's own pivot at the hip (pistol), or this far from it
+        public Vector3 presetOffset;
         public bool hasPresetAim;       // an aim pose already tuned by hand
         public Vector3 presetAim;
+        public Vector3 presetAimTurn;
         public string[] woodParts = new string[0];  // get the Weapon Wood material
     }
 
     // Springfield M1903 with its scope for the scout, M1 carbine for the
     // semi-auto, a pump gun (rail off, wooden stock and pump) as the trench
-    // shotgun, the older pack's LMG for support (its hand-tuned aim pose).
+    // shotgun, the WW1 pack's Lewis gun for support (its own pivot, its grip where
+    // the hand is), the same pack's MG 08/15 and, as it was fitted before the Lewis gun,
+    // the MG 42.
     // The plain bolt-action keeps the Gewehr 98.
     private static readonly Choice[] Choices =
     {
@@ -59,10 +63,18 @@ public static class WeaponModelSetup
         new Choice { weapon = WeaponId.Shotgun, prefab = Shotguns + "ShotGun_B.prefab", hide = new[] { "ShotGun_B_Rail" },
             woodParts = new[] { "ShotGun_B_Stock", "ShotGun_B_BarrelGuard" },
             hasPresetAim = true, presetAim = new Vector3(0f, -0.0475f, 0.06f) },
-        new Choice { weapon = WeaponId.Lmg, prefab = Ww2Pack + "WWII_LMG_A.prefab", atHolderOrigin = true,
-            hasPresetAim = true, presetAim = new Vector3(0f, -0.17f, 0.18f) },
+        new Choice { weapon = WeaponId.Lmg, prefab = SoldierAnimationSetup.LewisPath, atHolderOrigin = true, presetOffset = new Vector3(0f, -0.005f, -0.076f),
+            hasPresetAim = true, presetAim = new Vector3(0f, -0.057f, 0.596f) },
+        new Choice { weapon = WeaponId.Mg08, prefab = SoldierAnimationSetup.Mg08Path, atHolderOrigin = true, presetOffset = new Vector3(0f, -0.005f, -0.205f),
+            // Muzzle up a little: its front sight is lower than the rear one, which stands well forward.
+            hasPresetAim = true, presetAim = new Vector3(0f, -0.106f, 0.69f), presetAimTurn = new Vector3(-1.62f, 0f, 0f) },
+        new Choice { weapon = WeaponId.Mg42, prefab = Ww2Pack + "WWII_LMG_A.prefab", atHolderOrigin = true, presetOffset = new Vector3(0f, 0f, -0.26f),
+            hasPresetAim = true, presetAim = new Vector3(0f, -0.17f, 0.44f) },
         new Choice { weapon = WeaponId.Pistol, prefab = Ww2Pack + "WWII_Pistol_A.prefab", atHolderOrigin = true,
             hasPresetAim = true, presetAim = new Vector3(0f, -0.058f, 0.3f) },
+        // Held and aimed as far off as that one (SoldierAnimationSetup.HoldLikeThePistol).
+        new Choice { weapon = WeaponId.M1911, prefab = SoldierAnimationSetup.M1911Path, atHolderOrigin = true },
+        new Choice { weapon = WeaponId.C96, prefab = SoldierAnimationSetup.C96Path, atHolderOrigin = true },
     };
 
     private sealed class Shape
@@ -100,8 +112,9 @@ public static class WeaponModelSetup
         Shots();
     }
 
-    private static string SetUp(bool remeasure)
+    internal static string SetUp(bool remeasure)
     {
+        SoldierAnimationSetup.LewisGun();
         var log = new StringBuilder("[WeaponModels]\n");
         WeaponVisuals visuals = AssetDatabase.LoadAssetAtPath<WeaponVisuals>(AssetPath);
 
@@ -153,7 +166,7 @@ public static class WeaponModelSetup
             Object.DestroyImmediate(instance);
 
             const float scale = 1f;
-            Vector3 offset = choice.atHolderOrigin ? Vector3.zero
+            Vector3 offset = choice.atHolderOrigin ? choice.presetOffset
                 : new Vector3(gewehr.muzzle.x - scale * shape.muzzle.x, gewehr.muzzle.y - scale * shape.muzzle.y,
                     gewehr.min.z - scale * shape.min.z);
             Vector3 aim;
@@ -178,7 +191,7 @@ public static class WeaponModelSetup
             entry.modelScale = scale;
             entry.modelOffset = offset;
             entry.aimPosition = aim;
-            entry.aimEuler = Vector3.zero;
+            entry.aimEuler = choice.presetAimTurn;
             entry.muzzle = shape.muzzle;
             entry.hiddenParts = choice.hide;
             entry.scopeOverlay = choice.scopeOverlay;

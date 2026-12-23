@@ -20,8 +20,14 @@ public sealed class CloudGround : ICloudGround
     private static readonly Collider[] close = new Collider[64];
     private Terrain terrain;
 
-    private bool TryGround(float x, float z, out float y)
+    // near: the height it is asked for; down in a dugout the terrain is overhead.
+    private bool TryGround(float x, float near, float z, out float y)
     {
+        if (FortificationManager.InADugout(new Vector3(x, near + 0.3f, z), out y))
+        {
+            return true;
+        }
+
         if (terrain == null)
         {
             terrain = Terrain.activeTerrain;
@@ -52,7 +58,7 @@ public sealed class CloudGround : ICloudGround
 
     public bool Way(float x, float y, float z, float tall, bool solid, ref float toX, ref float toZ, out float floor)
     {
-        bool hasGround = TryGround(toX, toZ, out float ground);
+        bool hasGround = TryGround(toX, y, toZ, out float ground);
         floor = ground;
 
         if (!solid)
@@ -60,7 +66,8 @@ public sealed class CloudGround : ICloudGround
             return hasGround && ground - y < tall;
         }
 
-        float from = y + Mathf.Min(Over, tall * 0.8f);
+        // Down the stairs of a dugout the ceiling comes down with them.
+        float from = y + (FortificationManager.InADugout(new Vector3(toX, y + 0.3f, toZ), out _) ? 0.9f : Mathf.Min(Over, tall * 0.8f));
 
         if (!Through(x, z, ref toX, ref toZ, from))
         {
@@ -73,7 +80,7 @@ public sealed class CloudGround : ICloudGround
             }
         }
 
-        hasGround = TryGround(toX, toZ, out ground);
+        hasGround = TryGround(toX, y, toZ, out ground);
 
         if (FirstSolid(new Vector3(toX, from, toZ), Vector3.down, Deepest, out RaycastHit hit) && (!hasGround || hit.point.y > ground))
         {
@@ -122,7 +129,7 @@ public sealed class CloudGround : ICloudGround
     // What anything let go of there comes down on.
     public static float FloorUnder(Vector3 at)
     {
-        bool hasGround = Here.TryGround(at.x, at.z, out float ground);
+        bool hasGround = Here.TryGround(at.x, at.y, at.z, out float ground);
         float floor = FirstSolid(at, Vector3.down, Deepest, out RaycastHit hit) ? hit.point.y : ground;
         return hasGround ? Mathf.Max(ground, floor) : floor;
     }
@@ -156,7 +163,7 @@ public sealed class CloudGround : ICloudGround
     public float Hollow(float x, float y, float z)
     {
         // Up on something: a roof, a bridge.
-        if (!TryGround(x, z, out float here) || y > here + 0.5f)
+        if (!TryGround(x, y, z, out float here) || y > here + 0.5f)
         {
             return 0f;
         }
@@ -166,7 +173,7 @@ public sealed class CloudGround : ICloudGround
         for (int i = 0; i < 8; i++)
         {
             float angle = i * Mathf.PI * 0.25f;
-            TryGround(x + Mathf.Cos(angle) * RoundIt, z + Mathf.Sin(angle) * RoundIt, out float around);
+            TryGround(x + Mathf.Cos(angle) * RoundIt, 1000f, z + Mathf.Sin(angle) * RoundIt, out float around);
             sum += around;
         }
 
@@ -204,8 +211,8 @@ public sealed class CloudGround : ICloudGround
 
         if (built != null)
         {
-            return built.type == FortificationType.Sandbags || built.type == FortificationType.TrenchWall
-                || built.type == FortificationType.CorrugatedRoof || built.type == FortificationType.MakeshiftFloor;
+            return built.type == FortificationType.Sandbags || FortificationManager.IsTrenchWall(built.type)
+                || built.type == FortificationType.CorrugatedRoof || built.type == FortificationType.MakeshiftFloor || built.type == FortificationType.Dugout;
         }
 
         Transform part = collider.transform;

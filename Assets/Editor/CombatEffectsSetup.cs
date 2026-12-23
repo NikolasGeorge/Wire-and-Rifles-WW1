@@ -32,6 +32,8 @@ public static class CombatEffectsSetup
         (WeaponId.SemiAutoRifle, new[] { ReferenceShot }, 1f, 1f, 0f),
         (WeaponId.Shotgun, new[] { ReferenceShot }, 1f, 1f, 0f),
         (WeaponId.Lmg, new[] { ReferenceShot }, 1f, 1f, 0f),
+        (WeaponId.Mg08, new[] { ReferenceShot }, 1f, 1f, 0f),
+        (WeaponId.Mg42, new[] { ReferenceShot }, 1f, 1f, 0f),
         (WeaponId.Pistol, new[] { ReferenceShot }, 1f, 1f, 0f)
     };
 
@@ -47,6 +49,8 @@ public static class CombatEffectsSetup
         (WeaponId.SemiAutoRifle, "Carbine", 0.034f, 0.0046f, 0.92f, false, new[] { "Gun Shell_1", "Gun Shell_2", "Gun Shell_3", "Gun Shell_4" }),
         (WeaponId.Shotgun, "Shell", 0.062f, 0.0102f, 1f, true, new[] { "ShotGun Shell_1", "ShotGun Shell_2", "ShotGun Shell_3", "ShotGun Shell_5" }),
         (WeaponId.Lmg, "Rifle", 0.057f, 0.006f, 0.68f, false, new[] { "Rifle Shell_5", "Rifle Shell_6", "Rifle Shell_7", "Rifle Shell_8", "Rifle Shell_9" }),
+        (WeaponId.Mg08, "Rifle", 0.057f, 0.006f, 0.68f, false, new[] { "Rifle Shell_5", "Rifle Shell_6", "Rifle Shell_7", "Rifle Shell_8", "Rifle Shell_9" }),
+        (WeaponId.Mg42, "Rifle", 0.057f, 0.006f, 0.68f, false, new[] { "Rifle Shell_5", "Rifle Shell_6", "Rifle Shell_7", "Rifle Shell_8", "Rifle Shell_9" }),
         (WeaponId.Pistol, "Pistol", 0.023f, 0.006f, 1f, false, new[] { "Small Gun Shell_1", "Small Gun Shell_2", "Small Gun Shell_3", "Small Gun Shell_4" })
     };
     private const string BrassFolder = "Assets/Prefabs/Brass";

@@ -25,7 +25,13 @@ public sealed class GunParts : MonoBehaviour
     public static float PreviewKick;
 
     // Fired: what the shot drives moves.
-    public void Shot() => shotAt = Time.time;
+    public void Shot()
+    {
+        shotAt = Time.time;
+        shots++;
+    }
+
+    private int shots;
     private GameObject round;
 
     public static GunParts Of(Transform model, WeaponVisuals.HandGrips grips)
@@ -261,6 +267,14 @@ public sealed class GunParts : MonoBehaviour
                 Vector3 home = load + transform.rotation * (g.loadPush.normalized * loadTravel);
                 part.transform.SetPositionAndRotation(grip + carry * (part.transform.position - home), carry * part.transform.rotation);
             }
+            else if (g.magTurn != 0f && shots > 0)
+            {
+                // On by one round, right behind the shot.
+                float rounds = shots - 1 + Mathf.Clamp01((Time.time - shotAt) / 0.08f);
+                Quaternion spin = Quaternion.AngleAxis(g.magTurn * rounds % 360f, frame * Vector3.up);
+                Vector3 axis = transform.position + transform.rotation * (g.magAxis * scale);
+                part.transform.SetPositionAndRotation(axis + spin * (part.transform.position - axis), spin * part.transform.rotation);
+            }
         }
 
         if (round != null)
@@ -294,7 +308,7 @@ public sealed class GunParts : MonoBehaviour
                 case WeaponVisuals.PartMove.Trigger: shift = frame * Vector3.back * (how.back * scale * kick); break;
                 case WeaponVisuals.PartMove.Slide: shift = frame * Vector3.back * (how.back * scale * back); break;
                 case WeaponVisuals.PartMove.Cover: turn = Quaternion.AngleAxis(how.degrees * HeldActionRules.Ease((pose.cant - 0.3f) / 0.7f), frame * Vector3.right); break;
-                case WeaponVisuals.PartMove.Leg: turn = Quaternion.AngleAxis(-how.degrees * Legs, frame * Vector3.right); break;
+                case WeaponVisuals.PartMove.Leg: turn = Quaternion.AngleAxis(how.splay * Legs, frame * Vector3.forward) * Quaternion.AngleAxis(-how.degrees * Legs, frame * Vector3.right); break;
                 default: Toggle(how, g, frame, scale, back, ref pivot, out shift, out turn); break;
             }
 

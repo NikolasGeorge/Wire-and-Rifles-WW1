@@ -53,6 +53,7 @@ public static partial class SoldierAnimationSetup
         kit.sides = new[] { Side(Team.AlliedPowers, AlliedSoldier, "Eng", avatar), Side(Team.CentralPowers, CentralSoldier, "Ger", avatar) };
         EditorUtility.SetDirty(kit);
         AssetDatabase.SaveAssets();
+        SetUpFaces(new System.Text.StringBuilder());
         CutMaskStraps(new System.Text.StringBuilder());
     }
 

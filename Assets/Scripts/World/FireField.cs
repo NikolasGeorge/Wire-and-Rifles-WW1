@@ -46,6 +46,20 @@ public sealed class FireField
         return field;
     }
 
+    // Whether any of them burns there now. seconds: how long one burns.
+    public static bool At(Vector3 feet, float maxHeight, float seconds)
+    {
+        foreach (FireField field in fields)
+        {
+            if (Time.time - field.Start < seconds && field.Burns(feet, maxHeight))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // Whether a man with his feet there stands in it.
     public bool Burns(Vector3 feet, float maxHeight)
     {

@@ -147,13 +147,17 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
-        public void AssaultIsTheOnlyClassWithAWeaponChoice()
+        public void WhoHasAWeaponChoice()
         {
             foreach (var pc in AllClasses)
             {
                 var count = PlayerClasses.Get(pc).weaponOptions.Length;
                 if (pc == PlayerClass.Assault)
                     Assert.That(count, Is.GreaterThan(1), "Assault should have a choice");
+                else if (pc == PlayerClass.Support)
+                    Assert.That(PlayerClasses.Get(pc).weaponOptions, Is.EqualTo(new[] { WeaponId.Lmg, WeaponId.Mg08, WeaponId.Mg42 }));
+                else if (PlayerClasses.Get(pc).weaponOptions[0] == WeaponId.Pistol)
+                    Assert.That(PlayerClasses.Get(pc).weaponOptions, Is.EqualTo(new[] { WeaponId.Pistol, WeaponId.M1911, WeaponId.C96 }));
                 else
                     Assert.That(count, Is.EqualTo(1), $"{pc} should have exactly one primary");
             }

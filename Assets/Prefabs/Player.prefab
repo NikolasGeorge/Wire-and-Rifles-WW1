@@ -299,7 +299,7 @@ MonoBehaviour:
   mouseSensitivity: 0.1
   minPitch: -90
   maxPitch: 90
-  climbSpeed: 2.4
+  climbSpeed: 4.8
 --- !u!114 &8411488464799664361
 MonoBehaviour:
   m_ObjectHideFlags: 0

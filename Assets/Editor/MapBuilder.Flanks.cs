@@ -43,10 +43,10 @@ public static partial class MapBuilder
         foreach (int side in new[] { 1, -1 })
         {
             // West: behind the west end of the line (past it there are only
-            // a few metres to the edge). East: past the east end, where the
-            // flank is widest.
+            // a few metres to the edge). East: before the farm road, so that its
+            // trench need not cross it (MapBuilder.CoveredWays).
             notes.Add(PlanFlankBunker(side, new Vector2(TrenchWestX + 8f, FrontZ + 16f), "west"));
-            notes.Add(PlanFlankBunker(side, new Vector2(TrenchEastX + 13f, FrontZ + 8f), "east"));
+            notes.Add(PlanFlankBunker(side, new Vector2(TrenchEastX - 3f, FrontZ + 16f), "east"));
         }
 
         foreach (int side in new[] { 1, -1 })

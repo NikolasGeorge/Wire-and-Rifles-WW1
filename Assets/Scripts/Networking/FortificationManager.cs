@@ -3,6 +3,7 @@ using FishNet;
 using FishNet.Connection;
 using FishNet.Object;
 using FishNet.Object.Synchronizing;
+using FishNet.Transporting;
 using UnityEngine;
 
 public enum FortificationType : byte
@@ -19,7 +20,14 @@ public enum FortificationType : byte
     DuckBoards = 7,
     CorrugatedRoof = 8,
     Ladder = 9,
-    MakeshiftFloor = 10
+    MakeshiftFloor = 10,
+    FireStep = 11,
+
+    // The map's own trench walls, rotten: a player's goes in their place.
+    OldTrenchWall = 12,
+
+    // A room in the ground his side can come in through (DugoutRules).
+    Dugout = 13
 }
 
 // Server-authoritative blueprint/build system (Engineer class notes):
@@ -91,19 +99,28 @@ public partial class FortificationManager : NetworkBehaviour
     public static bool KeepsPlacedHeight(FortificationType type)
     {
         return type == FortificationType.MakeshiftFloor
-            || type == FortificationType.CorrugatedRoof;
+            || type == FortificationType.CorrugatedRoof
+            || type == FortificationType.Dugout;
     }
 
     // Trench walls stand with their base locked on the dig limit (the lowest
     // the ground can ever be dug there) and never move. On open ground only
-    // the top shows, about as much cover as sandbags; dig in front of one and
+    // the top shows, a little less cover than sandbags; dig in front of one and
     // it becomes a full-height trench wall. Terrain only, not on structures.
     public static bool LockedToDigLimit(FortificationType type)
     {
-        return type == FortificationType.TrenchWall;
+        return IsTrenchWall(type);
+    }
+
+    public static bool IsTrenchWall(FortificationType type)
+    {
+        return type == FortificationType.TrenchWall || type == FortificationType.OldTrenchWall;
     }
 
     public const float TrenchWallHalfLength = 1.5f;   // the model is 3.05 m long
+
+    // From its middle to its face.
+    public static float TrenchWallHalfThick => ShapeOf(FortificationType.TrenchWall).extents.z;
 
     // World y of a trench wall's base for a wall at this ground point.
     public static float TrenchWallBaseY(Vector3 groundPoint, float yaw)
@@ -111,6 +128,272 @@ public partial class FortificationManager : NetworkBehaviour
         Vector3 along = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
         TerrainDigManager dig = TerrainDigManager.Instance;
         return dig != null ? dig.DigLimitY(groundPoint, along, TrenchWallHalfLength) : groundPoint.y - 1f;
+    }
+
+    // Metres from a spot to the boards of a trench wall (x, z, yaw).
+    public static float FromTrenchWall(Vector3 wall, float x, float z)
+    {
+        InWallAxes(wall, x, z, out float along, out float across);
+        float past = Mathf.Max(0f, Mathf.Abs(along) - TrenchWallHalfLength), off = Mathf.Max(0f, Mathf.Abs(across) - TrenchWallHalfThick);
+        return Mathf.Sqrt(past * past + off * off);
+    }
+
+    // The same for a wall that looks at its earth: metres behind its boards, more
+    // than any slope past its ends (past), and none at all before it.
+    public static float BehindTrenchWall(Vector3 wall, float x, float z, out bool past)
+    {
+        InWallAxes(wall, x, z, out float along, out float across);
+        past = Mathf.Abs(along) > TrenchWallHalfLength;
+
+        // The ground is only felt for every 0.6 m: any nearer and it would come
+        // through the boards.
+        return across < 0.5f ? float.MaxValue : DigRules.BehindWall(across - TrenchWallHalfThick, Mathf.Abs(along) - TrenchWallHalfLength);
+    }
+
+    private static readonly Collider[] blastNear = new Collider[96];
+
+    // What gets through of a blast to a man at a trench wall or the map's old boards, see
+    // BlastCover. 1 = all of it.
+    public static float BlastThroughWalls(Vector3 burst, Vector3 feet)
+    {
+        bool Shelters(Vector3 foot, float yaw, float halfLong, float halfThick, float top)
+        {
+            float reach = halfLong + BlastCover.Near;
+            if (Mathf.Abs(foot.x - feet.x) > reach || Mathf.Abs(foot.z - feet.z) > reach) return false;
+            Quaternion own = Quaternion.Euler(0f, -yaw, 0f);
+            Vector3 man = own * (feet - foot), from = own * (burst - foot);
+            return BlastCover.Shelters(man.x, man.z, from.x, from.z, halfLong, halfThick, top - feet.y);
+        }
+
+        float through = 1f;
+
+        foreach (FortificationStructure wall in FortificationStructure.All)
+        {
+            if (wall == null || !wall.complete || !IsTrenchWall(wall.type)) continue;
+            float left = wall.type == FortificationType.TrenchWall ? BlastCover.TrenchWall : BlastCover.OldBoards;
+            if (left >= through) continue;
+            Bounds shape = ShapeOf(wall.type, wall.span);
+            Transform at = wall.transform;
+            Vector3 foot = at.position + Quaternion.Euler(0f, at.eulerAngles.y, 0f) * new Vector3(shape.center.x, 0f, shape.center.z);
+            if (Shelters(foot, at.eulerAngles.y, shape.extents.x, shape.extents.z, at.position.y + shape.max.y)) through = left;
+        }
+
+        if (through <= BlastCover.OldBoards) return through;
+
+        // There are a thousand of these on a map: only those round him.
+        int count = Physics.OverlapSphereNonAlloc(feet + Vector3.up, BlastCover.Near + 0.5f, blastNear, Physics.AllLayers, QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < count; i++)
+        {
+            TrenchBoards boards = blastNear[i].GetComponentInParent<TrenchBoards>();
+            if (boards == null) continue;
+            Vector3 half = boards.Half, foot = boards.Foot;
+            if (Shelters(foot, boards.Yaw, half.x, half.z, foot.y + half.y * 2f)) return BlastCover.OldBoards;
+        }
+
+        return through;
+    }
+
+    // Whether it stands between two spots, or on one of them.
+    public static bool TrenchWallBetween(Vector3 wall, float x, float z, float otherX, float otherZ)
+    {
+        InWallAxes(wall, x, z, out float along, out float across);
+        InWallAxes(wall, otherX, otherZ, out float otherAlong, out float otherAcross);
+        float thick = TrenchWallHalfThick + 0.08f, end = TrenchWallHalfLength + 0.3f;
+        return Mathf.Abs(along) < end && Mathf.Abs(otherAlong) < end
+            && (Mathf.Abs(across) < thick || Mathf.Abs(otherAcross) < thick || across < 0f != otherAcross < 0f);
+    }
+
+    // The same for a whole field of spots and each of its neighbours: a bit for every
+    // step ((row + 1) * 3 + column + 1) with a wall in between.
+    public static ushort[,] TrenchWallsBetween(Vector3[] walls, float fromX, float fromZ, float step, int rows, int columns)
+    {
+        var apart = new ushort[rows, columns];
+        var along = new float[rows, columns];
+        var across = new float[rows, columns];
+        float thick = TrenchWallHalfThick + 0.08f, end = TrenchWallHalfLength + 0.3f;
+
+        foreach (Vector3 wall in walls)
+        {
+            float cos = Mathf.Cos(wall.z * Mathf.Deg2Rad), sin = Mathf.Sin(wall.z * Mathf.Deg2Rad);
+
+            for (int k = 0; k < rows; k++)
+            {
+                for (int i = 0; i < columns; i++)
+                {
+                    float dx = fromX + i * step - wall.x, dz = fromZ + k * step - wall.y;
+                    along[k, i] = dx * cos - dz * sin;
+                    across[k, i] = dx * sin + dz * cos;
+                }
+            }
+
+            for (int k = 0; k < rows; k++)
+            {
+                for (int i = 0; i < columns; i++)
+                {
+                    if (Mathf.Abs(along[k, i]) >= end || Mathf.Abs(across[k, i]) > thick + step * 1.5f)
+                    {
+                        continue;
+                    }
+
+                    for (int side = 0; side < 9; side++)
+                    {
+                        int dk = k + side / 3 - 1, di = i + side % 3 - 1;
+
+                        if (side != 4 && dk >= 0 && di >= 0 && dk < rows && di < columns && Mathf.Abs(along[dk, di]) < end
+                            && (Mathf.Abs(across[k, i]) < thick || Mathf.Abs(across[dk, di]) < thick || across[k, i] < 0f != across[dk, di] < 0f))
+                        {
+                            apart[k, i] |= (ushort)(1 << side);
+                        }
+                    }
+                }
+            }
+        }
+
+        return apart;
+    }
+
+    // The floor of its trench, this far out from the wall.
+    public static bool IsBeforeTrenchWall(Vector3 wall, float x, float z, float reach = 2.6f)
+    {
+        return IsBeforeTrenchWall(wall, x, z, reach, 0.1f, out _);
+    }
+
+    // ends: metres past its ends that still count; past: how far past them it is.
+    public static bool IsBeforeTrenchWall(Vector3 wall, float x, float z, float reach, float ends, out float past)
+    {
+        InWallAxes(wall, x, z, out float along, out float across);
+        past = Mathf.Max(0f, Mathf.Abs(along) - TrenchWallHalfLength);
+        return across < 0.4f && across > -reach && past < ends;
+    }
+
+    private static void InWallAxes(Vector3 wall, float x, float z, out float along, out float across)
+    {
+        float turn = wall.z * Mathf.Deg2Rad, dx = x - wall.x, dz = z - wall.y;
+        along = dx * Mathf.Cos(turn) - dz * Mathf.Sin(turn);
+        across = dx * Mathf.Sin(turn) + dz * Mathf.Cos(turn);
+    }
+
+    // Which way a wall looks at the earth it holds up (x, z, yaw), going by the
+    // ground either side of it as it is now. False: it holds up none.
+    public static bool TryTurnToEarth(Vector3 foot, float yaw, out Vector3 wall)
+    {
+        wall = new Vector3(foot.x, foot.z, yaw);
+        Terrain terrain = Terrain.activeTerrain;
+
+        if (terrain == null)
+        {
+            return false;
+        }
+
+        Quaternion turn = Quaternion.Euler(0f, yaw, 0f);
+        float before = 0f, behind = 0f;
+
+        for (int i = -1; i <= 1; i++)
+        {
+            Vector3 off = turn * new Vector3(0f, 0f, TrenchWallHalfThick + 0.5f), at = foot + turn * new Vector3(i * TrenchWallHalfLength * 0.8f, 0f, 0f);
+            behind += terrain.SampleHeight(at + off) / 3f;
+            before += terrain.SampleHeight(at - off) / 3f;
+        }
+
+        int side = DigRules.BankSide(before, behind);
+        wall.z = side < 0 ? Mathf.Repeat(yaw + 180f, 360f) : yaw;
+        return side != 0;
+    }
+
+    // The finished ones round a spot that hold up earth, or null. By the pieces that
+    // stand there, so that who digs and the server come to the same.
+    public static Vector3[] WallsWithEarth(Vector3 point, float reach, int most)
+    {
+        List<Vector3> near = null;
+
+        foreach (FortificationStructure structure in FortificationStructure.All)
+        {
+            if (!IsTrenchWall(structure.type) || !structure.complete)
+            {
+                continue;
+            }
+
+            Vector3 foot = structure.transform.position;
+
+            if (FromTrenchWall(new Vector3(foot.x, foot.z, structure.transform.eulerAngles.y), point.x, point.z) <= reach
+                && TryTurnToEarth(foot, structure.transform.eulerAngles.y, out Vector3 wall))
+            {
+                (near ??= new List<Vector3>()).Add(wall);
+            }
+        }
+
+        near?.Sort((a, b) => FromTrenchWall(a, point.x, point.z).CompareTo(FromTrenchWall(b, point.x, point.z)));
+        return WithDugouts(near, point, reach, most, FinishedDugouts());
+    }
+
+    // Behind these the earth is still to be thrown up, once nobody stands in the way.
+    private readonly List<StructureRecord> earthToThrowUp = new List<StructureRecord>();
+
+    private void ServerThrowUpEarth()
+    {
+        for (int i = earthToThrowUp.Count - 1; i >= 0; i--)
+        {
+            StructureRecord wall = earthToThrowUp[i];
+            bool gone = !serverStructures.Contains(wall) || TerrainDigManager.Instance == null;
+
+            if (!gone && SomebodyBehind(wall))
+            {
+                continue;
+            }
+
+            earthToThrowUp.RemoveAt(i);
+
+            if (!gone)
+            {
+                TerrainDigManager.Instance.ServerThrowUpEarth(wall.position, wall.yaw);
+            }
+        }
+    }
+
+    // He would be buried.
+    private static bool SomebodyBehind(StructureRecord record)
+    {
+        if (!TryTurnToEarth(record.position, record.yaw, out Vector3 wall))
+        {
+            return false;
+        }
+
+        foreach (PlayerNetworkSetup player in FindObjectsByType<PlayerNetworkSetup>())
+        {
+            Vector3 at = player.transform.position;
+
+            if (Mathf.Abs(at.y - record.position.y) < 4f && BehindTrenchWall(wall, at.x, at.z, out _) < 3f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The nearest finished ones within reach of a blast, or null.
+    public Vector3[] ServerTrenchWallsNear(Vector3 point, float reach, int most)
+    {
+        List<Vector3> near = null;
+
+        foreach (StructureRecord record in serverStructures)
+        {
+            if (!IsTrenchWall(record.type) || !record.Complete)
+            {
+                continue;
+            }
+
+            var wall = new Vector3(record.position.x, record.position.z, record.yaw);
+
+            if (FromTrenchWall(wall, point.x, point.z) <= reach)
+            {
+                (near ??= new List<Vector3>()).Add(wall);
+            }
+        }
+
+        near?.Sort((a, b) => FromTrenchWall(a, point.x, point.z).CompareTo(FromTrenchWall(b, point.x, point.z)));
+        return WithDugouts(near, point, reach, most, ServerFinishedDugouts());
     }
 
     // Thrown deployables (ammo/med/toolbox): no collision, no blueprint
@@ -122,21 +405,30 @@ public partial class FortificationManager : NetworkBehaviour
             || type == FortificationType.Toolbox;
     }
 
-    public static int GetCost(FortificationType type)
+    // span: of a piece that is made to measure (Stretches), its length and rise; of
+    // sandbags, which half it is (IsHalf).
+    public static int GetCost(FortificationType type, Vector2 span = default)
     {
+        if (IsHalf(type, span))
+        {
+            return Mathf.CeilToInt(GetCost(type) * 0.5f);
+        }
+
         switch (type)
         {
             case FortificationType.LowWire: return 8;
             case FortificationType.HighWire: return 12;
-            // A full sandbag wall is three times the work of a sandbag stack.
-            case FortificationType.TrenchWall: return 90;
+            // Cheap and quick: a trench takes many, and has to be dug as well.
+            case FortificationType.TrenchWall: return 15;
+            case FortificationType.FireStep: return 8;
             case FortificationType.AmmoCrate: return 5;
             case FortificationType.MedCrate: return 5;
             case FortificationType.Toolbox: return 5;
             case FortificationType.DuckBoards: return 6;
-            case FortificationType.CorrugatedRoof: return 10;
+            case FortificationType.CorrugatedRoof: return Mathf.RoundToInt(10f * BuildRules.RoofShare(span.x));
             case FortificationType.Ladder: return 6;
             case FortificationType.MakeshiftFloor: return 8;
+            case FortificationType.Dugout: return DugoutRules.Cost;
             default: return 10;
         }
     }
@@ -184,6 +476,7 @@ public partial class FortificationManager : NetworkBehaviour
             case FortificationType.LowWire: return "Low Wire";
             case FortificationType.HighWire: return "High Wire";
             case FortificationType.TrenchWall: return "Trench Wall";
+            case FortificationType.OldTrenchWall: return "Old Trench Wall";
             case FortificationType.AmmoCrate: return "Ammo Box";
             case FortificationType.MedCrate: return "Med Box";
             case FortificationType.Toolbox: return "Toolbox";
@@ -191,47 +484,65 @@ public partial class FortificationManager : NetworkBehaviour
             case FortificationType.CorrugatedRoof: return "Corrugated Roof";
             case FortificationType.Ladder: return "Ladder";
             case FortificationType.MakeshiftFloor: return "Makeshift Floor";
+            case FortificationType.FireStep: return "Fire Step";
+            case FortificationType.Dugout: return "Dugout";
             default: return "Sandbags";
         }
     }
 
     // Seconds of shovel work at 1x to complete.
-    public static float GetBuildTime(FortificationType type)
+    public static float GetBuildTime(FortificationType type, Vector2 span = default)
     {
+        if (IsHalf(type, span))
+        {
+            return GetBuildTime(type) * 0.5f;
+        }
+
         switch (type)
         {
             case FortificationType.LowWire: return 15f;
             case FortificationType.HighWire: return 25f;
-            // Three times a sandbag stack's 20s, matching its tripled cost.
-            case FortificationType.TrenchWall: return 60f;
+            case FortificationType.TrenchWall:
+            case FortificationType.OldTrenchWall: return 15f;
+            case FortificationType.FireStep: return 8f;
             case FortificationType.AmmoCrate: return 10f;
             case FortificationType.MedCrate: return 10f;
             case FortificationType.Toolbox: return 10f;
             case FortificationType.DuckBoards: return 8f;
-            case FortificationType.CorrugatedRoof: return 14f;
+            case FortificationType.CorrugatedRoof: return 14f * BuildRules.RoofShare(span.x);
             case FortificationType.Ladder: return 8f;
             case FortificationType.MakeshiftFloor: return 10f;
+            case FortificationType.Dugout: return DugoutRules.BuildSeconds;
             default: return 20f;
         }
     }
 
     // Structure HP. Sandbags per design: ~100 rifle shots.
-    public static float GetMaxHealth(FortificationType type)
+    public static float GetMaxHealth(FortificationType type, Vector2 span = default)
     {
+        if (IsHalf(type, span))
+        {
+            return GetMaxHealth(type) * 0.5f;
+        }
+
         switch (type)
         {
             case FortificationType.LowWire: return 800f;
             case FortificationType.HighWire: return 1500f;
-            case FortificationType.TrenchWall: return 20000f;
+            // Boards: five blows of an axe or two howitzer shells.
+            case FortificationType.TrenchWall: return 6000f;
+            case FortificationType.OldTrenchWall: return 3000f;
+            case FortificationType.FireStep: return 1500f;
             case FortificationType.AmmoCrate: return 500f;
             case FortificationType.MedCrate: return 500f;
             case FortificationType.Toolbox: return 500f;
             // Trench furniture is timber and sheet metal, not cover — it
             // gives way far sooner than a sandbag line.
             case FortificationType.DuckBoards: return 1500f;
-            case FortificationType.CorrugatedRoof: return 2000f;
+            case FortificationType.CorrugatedRoof: return 2000f * BuildRules.RoofShare(span.x);
             case FortificationType.Ladder: return 1200f;
             case FortificationType.MakeshiftFloor: return 1800f;
+            case FortificationType.Dugout: return DugoutRules.Health;
             default: return 10000f;
         }
     }
@@ -243,6 +554,9 @@ public partial class FortificationManager : NetworkBehaviour
         public Team team;
         public Vector3 position;
         public float yaw;
+        // Made to measure (Stretches): how long, and how much higher at its far end.
+        // Sandbags: which half (IsHalf); none = still a blueprint of the whole.
+        public Vector2 span;
         public float progress;
         public float health;
         public int placerClientId;
@@ -271,6 +585,10 @@ public partial class FortificationManager : NetworkBehaviour
         public bool settledKnown;
 
         public bool Complete => progress >= 1f;
+
+        // A dugout with rubble in its doorway: nothing else ever takes health from one.
+        public bool BlownUp => type == FortificationType.Dugout && Complete && health < DugoutRules.Health;
+        public bool repairPaid;
     }
 
     private readonly List<StructureRecord> serverStructures = new List<StructureRecord>();
@@ -318,6 +636,24 @@ public partial class FortificationManager : NetworkBehaviour
         syncCentralSupplies.Value = startingSupplies;
         TerrainDigManager.Dug += ServerGroundDug;
         TerrainDigManager.GroundReset += ServerGroundReset;
+        ServerManager.OnRemoteConnectionState += ServerSomebodyLeft;
+    }
+
+    // His number is given to the next who joins: what he placed is nobody's then.
+    private void ServerSomebodyLeft(NetworkConnection who, RemoteConnectionStateArgs args)
+    {
+        if (args.ConnectionState != RemoteConnectionState.Stopped)
+        {
+            return;
+        }
+
+        foreach (StructureRecord record in serverStructures)
+        {
+            if (record.placerClientId == who.ClientId && !IsDeployableCrate(record.type))
+            {
+                record.placerClientId = -1;
+            }
+        }
     }
 
     public override void OnStopServer()
@@ -326,6 +662,7 @@ public partial class FortificationManager : NetworkBehaviour
 
         TerrainDigManager.Dug -= ServerGroundDug;
         TerrainDigManager.GroundReset -= ServerGroundReset;
+        ServerManager.OnRemoteConnectionState -= ServerSomebodyLeft;
         StopAllCoroutines();
         ServerForget();
         ForgetStructures();
@@ -347,6 +684,8 @@ public partial class FortificationManager : NetworkBehaviour
     private void ServerForget()
     {
         serverStructures.Clear();
+        earthToThrowUp.Clear();
+        ServerForgetDugouts();
         serverActiveBuilders.Clear();
         wireLastPositions.Clear();
         playersInWirePreviousTick.Clear();
@@ -414,9 +753,11 @@ public partial class FortificationManager : NetworkBehaviour
         return connection.FirstObject.GetComponent<PlayerNetworkSetup>();
     }
 
-    // A new round on the same server: every structure (and any crate,
-    // grenade, fire or flare still running) goes, and supplies restart.
-    public void ServerResetForNewMatch()
+    // A new match on the same server: every structure (and any crate, grenade,
+    // fire or flare still running) goes, and supplies restart. keepWorks: the
+    // next round of the same match, in which what the players built stands as the
+    // last round left it; the map's own is put back as it was.
+    public void ServerResetForNewMatch(bool keepWorks = false)
     {
         if (!IsServerInitialized)
         {
@@ -426,25 +767,43 @@ public partial class FortificationManager : NetworkBehaviour
         StopAllCoroutines();
         ServerClearStrikes();
 
+        var kept = new List<StructureRecord>();
+
         foreach (StructureRecord record in serverStructures)
         {
+            if (keepWorks && !record.mapPlaced && !IsDeployableCrate(record.type))
+            {
+                kept.Add(record);
+                continue;
+            }
+
             BroadcastRemoveStructure(record.id);
         }
 
         ServerForget();
+        serverStructures.AddRange(kept);
         syncAlliedSupplies.Value = startingSupplies;
         syncCentralSupplies.Value = startingSupplies;
     }
 
     // Builds every MapFortification in the scene, finished and at full
     // health, for the team it belongs to.
-    private void ServerPlaceMapFortifications()
+    // MapPiecesAFrame of them a frame (the whole map in half a second, behind the deploy
+    // screen): all at once every player's picture stood still for a third of a second.
+    private const int MapPiecesAFrame = 20;
+
+    private System.Collections.IEnumerator ServerPlaceMapFortifications()
     {
-        int placed = 0;
+        int placed = 0, looked = 0;
 
         foreach (MapFortification marker in FindObjectsByType<MapFortification>())
         {
-            if (IsDeployableCrate(marker.type) || marker.team == Team.Neutral)
+            if (++looked % MapPiecesAFrame == 0)
+            {
+                yield return null;
+            }
+
+            if (marker == null || IsDeployableCrate(marker.type) || marker.team == Team.Neutral)
             {
                 continue;
             }
@@ -452,12 +811,19 @@ public partial class FortificationManager : NetworkBehaviour
             Vector3 position = marker.transform.position;
             float yaw = Mathf.Repeat(marker.transform.eulerAngles.y, 360f);
 
+            // Something of the players' stands there from the last round.
+            if (ServerIsTaken(marker.type, position, yaw))
+            {
+                continue;
+            }
+
             // Same rule as a player-built wall (the marker was put there by it too).
             if (LockedToDigLimit(marker.type) && TerrainDigManager.Instance != null)
             {
                 position.y = TrenchWallBaseY(position, yaw);
             }
 
+            Vector2 span = marker.half && ComesInHalves(marker.type) ? new Vector2(-1f, 0f) : Vector2.zero;
             StructureRecord record = new StructureRecord
             {
                 id = nextStructureId++,
@@ -465,17 +831,25 @@ public partial class FortificationManager : NetworkBehaviour
                 team = marker.team,
                 position = position,
                 yaw = yaw,
+                span = span,
                 progress = 1f,
-                health = GetMaxHealth(marker.type),
+                health = GetMaxHealth(marker.type, span),
                 placerClientId = -1,
-                terrainOffset = HeightAboveTerrain(marker.type, position, yaw),
+                terrainOffset = HeightAboveTerrain(marker.type, position, yaw, span),
                 buildCheckpoint = 0.75f,
                 mapPlaced = true
             };
 
+            placed++;
+
+            if (ComesInHalves(record.type) && span.x == 0f)
+            {
+                ServerSplit(record);
+                continue;
+            }
+
             serverStructures.Add(record);
             BroadcastSpawnStructure(record);
-            placed++;
         }
 
         if (placed > 0)
@@ -484,10 +858,49 @@ public partial class FortificationManager : NetworkBehaviour
         }
     }
 
+    private bool ServerIsTaken(FortificationType type, Vector3 position, float yaw)
+    {
+        foreach (StructureRecord record in serverStructures)
+        {
+            // An old wall stays away for good once a finished one took its place.
+            if (type == FortificationType.OldTrenchWall && record.Complete && TakesThePlaceOf(record, position, yaw))
+            {
+                return true;
+            }
+
+            if (record.type == FortificationType.Dugout && Shuts(record.position, record.yaw, type, position, yaw, default))
+            {
+                return true;
+            }
+
+            if (!record.mapPlaced && record.type == type && HorizontalDistance(record.position, position) < stackCheckRadius)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TakesThePlaceOf(StructureRecord wall, Vector3 position, float yaw)
+    {
+        return (wall.type == FortificationType.TrenchWall || wall.type == FortificationType.Dugout) && HorizontalDistance(wall.position, position) < 1.2f
+            && Mathf.Abs(Mathf.DeltaAngle(wall.yaw * 2f, yaw * 2f)) < 50f;
+    }
+
+    // A new trench wall is finished: the map's rotten one behind it goes.
+    private void ServerReplaceOldWalls(StructureRecord wall)
+    {
+        foreach (StructureRecord old in serverStructures.FindAll(r => r.type == FortificationType.OldTrenchWall && TakesThePlaceOf(wall, r.position, r.yaw)))
+        {
+            ServerRemoveStructure(old);
+        }
+    }
+
     // ---- Placement ----
 
     [ServerRpc(RequireOwnership = false)]
-    public void RequestPlace(FortificationType type, Vector3 position, float yaw, NetworkConnection sender = null)
+    public void RequestPlace(FortificationType type, Vector3 position, float yaw, Vector2 span, NetworkConnection sender = null)
     {
         if (sender == null || sender.FirstObject == null)
         {
@@ -506,6 +919,7 @@ public partial class FortificationManager : NetworkBehaviour
         // enum value would fall through to the default class rule. Crates are
         // thrown, never placed, so they do not come through here either.
         if (!ServerValidation.IsFinite(position) || !ServerValidation.IsFinite(yaw)
+            || !ServerValidation.IsFinite(span.x) || !ServerValidation.IsFinite(span.y)
             || !System.Enum.IsDefined(typeof(FortificationType), type) || IsDeployableCrate(type))
         {
             Debug.Log("[Fortifications] Place rejected: invalid request.");
@@ -513,6 +927,7 @@ public partial class FortificationManager : NetworkBehaviour
         }
 
         yaw = Mathf.Repeat(yaw, 360f);
+        span = Stretches(type) ? span : IsHalf(type, span) ? new Vector2(Mathf.Sign(span.x), 0f) : Vector2.zero;
 
         if (!ClassCanPlace(setup.AssignedClass, type))
         {
@@ -521,7 +936,7 @@ public partial class FortificationManager : NetworkBehaviour
         }
 
         // The same rules the blueprint went by, with a little room for the lag.
-        if (!TryPlace(type, position, yaw, sender.FirstObject.transform.position, 1.5f, out Vector3 stands, out string refusal))
+        if (!TryPlace(type, position, yaw, span, sender.FirstObject.transform.position, 1.5f, out Vector3 stands, out string refusal, setup.AssignedTeam))
         {
             Debug.Log("[Fortifications] Place rejected: " + refusal + ".");
             return;
@@ -531,26 +946,33 @@ public partial class FortificationManager : NetworkBehaviour
 
         // Again from the server's own list: two asked for at the same moment
         // are not both standing yet.
-        BuildRules.SamePlace(IsWire(type), KeepsPlacedHeight(type), maxSameTypeStack, stackCheckRadius, out int most, out float radius, out float height);
-        int nearbySameType = 0;
+        var there = new List<(Vector3, float, Vector2)>();
 
         foreach (StructureRecord existing in serverStructures)
         {
-            if (existing.type == type && Mathf.Abs(existing.position.y - position.y) <= height
-                && HorizontalDistance(existing.position, position) <= radius)
+            if (existing.type == type)
             {
-                nearbySameType++;
+                there.Add((existing.position, existing.yaw, existing.span));
             }
         }
 
-        if (nearbySameType >= most)
+        if (type == FortificationType.Dugout ? ServerHasDugoutAt(position, yaw, setup.AssignedTeam)
+            : HowManyThere(type, position, yaw, span, there) >= MostInOnePlace(type))
         {
             Debug.Log("[Fortifications] Place rejected: stack limit for " + type + ".");
             return;
         }
 
+        // One for each player, for as long as it stands.
+        if (type == FortificationType.Dugout
+            && serverStructures.Exists(r => r.type == type && r.team == setup.AssignedTeam && r.placerClientId == sender.ClientId))
+        {
+            Debug.Log("[Fortifications] Place rejected: client " + sender.ClientId + " has a dugout already.");
+            return;
+        }
+
         // Team supply pool pays for every placement.
-        int cost = GetCost(type);
+        int cost = GetCost(type, span);
         SyncVar<int> pool = setup.AssignedTeam == Team.CentralPowers ? syncCentralSupplies : syncAlliedSupplies;
 
         if (pool.Value < cost)
@@ -568,10 +990,11 @@ public partial class FortificationManager : NetworkBehaviour
             team = setup.AssignedTeam,
             position = position,
             yaw = yaw,
+            span = span,
             progress = 0f,
             health = 0f,
             placerClientId = sender.ClientId,
-            terrainOffset = HeightAboveTerrain(type, position, yaw)
+            terrainOffset = StandsOnAWall(type, position) ? OnAWall : HeightAboveTerrain(type, position, yaw, span)
         };
 
         serverStructures.Add(record);
@@ -584,6 +1007,8 @@ public partial class FortificationManager : NetworkBehaviour
     {
         switch (type)
         {
+            case FortificationType.OldTrenchWall:
+                return false;     // only the map has them
             case FortificationType.AmmoCrate:
                 return playerClass == PlayerClass.Support;
             case FortificationType.MedCrate:
@@ -627,10 +1052,11 @@ public partial class FortificationManager : NetworkBehaviour
         if (!mapFortificationsPlaced)
         {
             mapFortificationsPlaced = true;
-            ServerPlaceMapFortifications();
+            StartCoroutine(ServerPlaceMapFortifications());
         }
 
         AdvanceBuilders(Time.deltaTime);
+        ServerWatchDugouts();
 
         // Supply pools grow as the game goes on.
         supplyTimer += Time.deltaTime;
@@ -682,6 +1108,7 @@ public partial class FortificationManager : NetworkBehaviour
         {
             syncTimer = 0f;
             SyncDirtyStructures();
+            ServerThrowUpEarth();
         }
     }
 
@@ -707,7 +1134,8 @@ public partial class FortificationManager : NetworkBehaviour
 
                 valid = (builderHealth == null || builderHealth.State == PlayerLifeState.Alive)
                     && builder.AssignedTeam == record.team
-                    && DistanceTo(record, builder.transform.position + Vector3.up * WorkHeight) <= buildInteractRange;
+                    && DistanceTo(record, builder.transform.position + Vector3.up * WorkHeight) <= buildInteractRange
+                    && (record.type != FortificationType.Dugout || record.Complete && !record.BlownUp || MayWorkOnDugout(record));
             }
 
             if (!valid)
@@ -724,8 +1152,8 @@ public partial class FortificationManager : NetworkBehaviour
                 multiplier *= toolboxWorkMultiplier;
             }
 
-            float buildTime = GetBuildTime(record.type);
-            float maxHealth = GetMaxHealth(record.type);
+            float buildTime = GetBuildTime(record.type, record.span);
+            float maxHealth = GetMaxHealth(record.type, record.span);
 
             if (!record.Complete)
             {
@@ -735,6 +1163,13 @@ public partial class FortificationManager : NetworkBehaviour
                 // never wasted.
                 record.progress = Mathf.Clamp(record.progress + multiplier * deltaTime / buildTime,
                     record.buildCheckpoint, 1f);
+
+                // Not round somebody who stands where its room will be.
+                if (record.Complete && record.type == FortificationType.Dugout && SomebodyIn(record.position, record.yaw))
+                {
+                    record.progress = 0.99f;
+                }
+
                 record.buildCheckpoint = Mathf.Min(0.75f, Mathf.Floor(record.progress * 4f) * 0.25f);
                 record.health = record.progress * maxHealth;
                 record.dirty = true;
@@ -742,13 +1177,51 @@ public partial class FortificationManager : NetworkBehaviour
                 if (!wasComplete && record.Complete)
                 {
                     record.health = maxHealth;
+
+                    // Its hole first, on every screen: only then is there anything solid in it.
+                    if (record.type == FortificationType.Dugout)
+                    {
+                        ServerDigDugout(record);
+                    }
+
                     BroadcastStructureCompleted(record.id);
+
+                    if (record.type == FortificationType.TrenchWall)
+                    {
+                        ServerReplaceOldWalls(record);
+                        earthToThrowUp.Add(record);
+                    }
+
+                    if (ComesInHalves(record.type) && !IsHalf(record.type, record.span))
+                    {
+                        BroadcastRemoveStructure(record.id);
+                        serverStructures.Remove(record);
+                        ServerSplit(record);
+                    }
                 }
             }
             else if (record.health < maxHealth)
             {
+                // A blown-up dugout costs what a new one does, once, as somebody begins.
+                if (record.BlownUp && !record.repairPaid)
+                {
+                    record.repairPaid = ServerTrySpendSupplies(record.team, DugoutRules.Cost);
+
+                    if (!record.repairPaid)
+                    {
+                        continue;
+                    }
+                }
+
                 // Repair at the same rate building progresses.
                 record.health = Mathf.Min(maxHealth, record.health + maxHealth * multiplier * deltaTime / buildTime);
+
+                // Nothing is left to do for the last bit: nobody would be offered it.
+                if (record.type == FortificationType.Dugout && record.health > maxHealth - 2f)
+                {
+                    record.health = maxHealth;
+                }
+
                 record.dirty = true;
             }
         }
@@ -833,7 +1306,8 @@ public partial class FortificationManager : NetworkBehaviour
     }
 
     // Engineer teardown: full supply refund for blueprints, half for
-    // completed structures. Thrown crates are excluded: they cost nothing to
+    // completed structures. A blueprint may also go from where it can be placed, and
+    // by whoever put it there, whatever he is by now. Thrown crates are excluded: they cost nothing to
     // throw (so tearing one down minted free supplies) and belong to whoever
     // threw them (so an engineer could delete a teammate's ammo or med crate).
     [ServerRpc(RequireOwnership = false)]
@@ -859,14 +1333,17 @@ public partial class FortificationManager : NetworkBehaviour
             return;
         }
 
-        if (PlayerClasses.Get(setup.AssignedClass).buildDigMultiplier <= 1f
+        bool engineer = PlayerClasses.Get(setup.AssignedClass).buildDigMultiplier > 1f;
+
+        if (!(engineer || !record.Complete && record.placerClientId == sender.ClientId)
             || setup.AssignedTeam != record.team
-            || DistanceTo(record, sender.FirstObject.transform.position + Vector3.up * WorkHeight) > buildInteractRange + 1f)
+            || record.type == FortificationType.Dugout && record.Complete && AnyoneDownThere(record.position, record.yaw)
+            || DistanceTo(record, sender.FirstObject.transform.position + Vector3.up * WorkHeight) > (record.Complete ? buildInteractRange + 1f : maxPlaceDistance + 1.5f))
         {
             return;
         }
 
-        int refund = record.mapPlaced ? 0 : record.Complete ? GetCost(record.type) / 2 : GetCost(record.type);
+        int refund = record.mapPlaced || record.BlownUp && !record.repairPaid ? 0 : record.Complete ? GetCost(record.type, record.span) / 2 : GetCost(record.type, record.span);
         SyncVar<int> pool = record.team == Team.CentralPowers ? syncCentralSupplies : syncAlliedSupplies;
         pool.Value = Mathf.Min(suppliesCap, pool.Value + refund);
 
@@ -877,8 +1354,8 @@ public partial class FortificationManager : NetworkBehaviour
     // ---- Structure damage ----
 
     // How much of a hit actually lands, by structure type and damage source.
-    // Only Sandbags has tuned numbers so far; everything else stays neutral
-    // (100%, matching pre-damage-type behavior) until specified.
+    // Only sandbags and trench walls have tuned numbers so far; everything else
+    // stays neutral (100%, matching pre-damage-type behavior) until specified.
     public static float GetDamageMultiplier(FortificationType type, DamageType damageType)
     {
         if (type == FortificationType.Sandbags)
@@ -891,6 +1368,12 @@ public partial class FortificationManager : NetworkBehaviour
                 case DamageType.Shovel: return 0.75f;
                 case DamageType.Fire: return 1f;
             }
+        }
+
+        // A bullet only makes a hole in the boards, with the earth behind them.
+        if ((IsTrenchWall(type) || type == FortificationType.Dugout) && damageType == DamageType.Bullet)
+        {
+            return 0.25f;
         }
 
         return 1f;
@@ -929,6 +1412,13 @@ public partial class FortificationManager : NetworkBehaviour
             }
 
             float falloffDamage = maxDamage * (1f - distance / radius);
+
+            // Both halves feel a blast: together no more than the whole did.
+            if (IsHalf(record.type, record.span))
+            {
+                falloffDamage *= 0.5f;
+            }
+
             ApplyStructureDamage(record, falloffDamage, damageType, attackerTeam, attacker);
         }
     }
@@ -951,6 +1441,12 @@ public partial class FortificationManager : NetworkBehaviour
             return;
         }
 
+        // Nothing harms a dugout from outside (ServerBlowUpDugout).
+        if (record.type == FortificationType.Dugout)
+        {
+            return;
+        }
+
         // Upper bound is only a guard against a runaway number; it must stay
         // well clear of a legitimate axe swing (2400 on sandbags).
         float multiplier = GetDamageMultiplier(record.type, damageType);
@@ -969,15 +1465,32 @@ public partial class FortificationManager : NetworkBehaviour
 
         if (record.health <= 0f)
         {
-            ServerRemoveStructure(record);
+            ServerRemoveStructure(record, attacker);
         }
     }
 
-    private void ServerRemoveStructure(StructureRecord record)
+    private void ServerRemoveStructure(StructureRecord record, PlayerNetworkSetup attacker = null)
     {
+        List<PlayerNetworkHealth> buried = null;
+
+        if (record.type == FortificationType.Dugout && record.Complete)
+        {
+            ServerFallIn(record, attacker, out buried);
+        }
+
         serverStructures.Remove(record);
         ServerDropWhatStoodOn(record);
         BroadcastRemoveStructure(record.id);
+
+        if (record.type == FortificationType.Dugout)
+        {
+            syncDugouts.Remove(record.id);
+
+            foreach (PlayerNetworkHealth man in buried ?? new List<PlayerNetworkHealth>())
+            {
+                man.ServerBury(attacker);
+            }
+        }
     }
 
     // ---- Wire and crate server effects ----
@@ -1135,11 +1648,11 @@ public partial class FortificationManager : NetworkBehaviour
 
         foreach (StructureRecord record in serverStructures)
         {
-            float maxHealth = GetMaxHealth(record.type);
+            float maxHealth = GetMaxHealth(record.type, record.span);
 
             // Only completed structures are repaired; blueprints still need
-            // a player with a shovel to finish them.
-            if (!record.Complete || record.health >= maxHealth)
+            // a player with a shovel to finish them, and so does a dugout.
+            if (!record.Complete || record.health >= maxHealth || record.type == FortificationType.Dugout)
             {
                 continue;
             }
@@ -1244,7 +1757,7 @@ public partial class FortificationManager : NetworkBehaviour
                 continue;
             }
 
-            TargetSpawnStructure(connection, record.id, record.type, record.team, record.position, record.yaw,
+            TargetSpawnStructure(connection, record.id, record.type, record.team, record.position, record.yaw, record.span,
                 record.placerClientId, record.progress, record.health, record.terrainOffset);
         }
 
@@ -1262,12 +1775,12 @@ public partial class FortificationManager : NetworkBehaviour
     // like they were flying, and walls stopped nothing on the server.
     private void BroadcastSpawnStructure(StructureRecord record)
     {
-        ObserversSpawnStructure(record.id, record.type, record.team, record.position, record.yaw, record.placerClientId,
+        ObserversSpawnStructure(record.id, record.type, record.team, record.position, record.yaw, record.span, record.placerClientId,
             record.progress, record.health, record.terrainOffset);
 
         if (!IsClientInitialized)
         {
-            CreateClientStructure(record.id, record.type, record.team, record.position, record.yaw, record.placerClientId,
+            CreateClientStructure(record.id, record.type, record.team, record.position, record.yaw, record.span, record.placerClientId,
                 record.progress, record.health, record.terrainOffset);
         }
     }
@@ -1303,10 +1816,10 @@ public partial class FortificationManager : NetworkBehaviour
     }
 
     [ObserversRpc]
-    private void ObserversSpawnStructure(int id, FortificationType type, Team team, Vector3 position, float yaw,
+    private void ObserversSpawnStructure(int id, FortificationType type, Team team, Vector3 position, float yaw, Vector2 span,
         int placerClientId, float progress, float health, float terrainOffset)
     {
-        CreateClientStructure(id, type, team, position, yaw, placerClientId, progress, health, terrainOffset);
+        CreateClientStructure(id, type, team, position, yaw, span, placerClientId, progress, health, terrainOffset);
     }
 
     // What it stood on is gone: how high it stands now.
@@ -1336,9 +1849,9 @@ public partial class FortificationManager : NetworkBehaviour
 
     [TargetRpc]
     private void TargetSpawnStructure(NetworkConnection connection, int id, FortificationType type, Team team,
-        Vector3 position, float yaw, int placerClientId, float progress, float health, float terrainOffset)
+        Vector3 position, float yaw, Vector2 span, int placerClientId, float progress, float health, float terrainOffset)
     {
-        CreateClientStructure(id, type, team, position, yaw, placerClientId, progress, health, terrainOffset);
+        CreateClientStructure(id, type, team, position, yaw, span, placerClientId, progress, health, terrainOffset);
     }
 
     [ObserversRpc]
@@ -1359,6 +1872,8 @@ public partial class FortificationManager : NetworkBehaviour
             {
                 structure.SetComplete();
             }
+
+            structure.ShowRubble();
         }
     }
 
@@ -1413,7 +1928,10 @@ public partial class FortificationManager : NetworkBehaviour
     [ObserversRpc]
     public void ObserversWorldGrenadeVisual(Vector3 origin, Vector3 velocity, GrenadeType grenadeType, float fuseSeconds)
     {
-        GrenadeVisual.Spawn(origin, velocity, false, grenadeType, fuseSeconds);
+        if (!GrenadeVisual.Confirm(origin, fuseSeconds))
+        {
+            GrenadeVisual.Spawn(origin, velocity, false, grenadeType, fuseSeconds);
+        }
     }
 
     [ObserversRpc]
@@ -1518,33 +2036,40 @@ public partial class FortificationManager : NetworkBehaviour
 
     // ---- Client-side visuals ----
 
-    private void CreateClientStructure(int id, FortificationType type, Team team, Vector3 position, float yaw,
+    private void CreateClientStructure(int id, FortificationType type, Team team, Vector3 position, float yaw, Vector2 span,
         int placerClientId, float progress, float health, float terrainOffset)
     {
+        using FrameCosts.Taken cost = FrameCosts.Of("structure");
         if (clientStructures.ContainsKey(id))
         {
             return;
         }
 
-        GameObject root = BuildVisual(type, position, Quaternion.Euler(0f, yaw, 0f));
+        GameObject root = BuildVisual(type, position, Quaternion.Euler(0f, yaw, 0f), span);
         root.name = "Fortification_" + type + "_" + id;
 
         FortificationStructure structure = root.AddComponent<FortificationStructure>();
         structure.id = id;
         structure.type = type;
         structure.team = team;
+        structure.span = span;
+        structure.placedHere = InstanceFinder.IsClientStarted && InstanceFinder.ClientManager.Connection.ClientId == placerClientId;
         structure.displayName = GetDisplayName(type);
-        structure.maxHealth = GetMaxHealth(type);
+        structure.maxHealth = GetMaxHealth(type, span);
         structure.progress = progress;
         structure.health = health;
         structure.SetTerrainOffset(terrainOffset);
 
         // Blueprint ghosting: the placer sees their own blueprints at 50%
         // opacity, everyone else at 20%.
-        bool isLocalPlacer = InstanceFinder.IsClientStarted
-            && InstanceFinder.ClientManager.Connection.ClientId == placerClientId;
+        bool isLocalPlacer = structure.placedHere;
 
-        AddGameplayColliders(root, type);
+        if (isLocalPlacer)
+        {
+            PlacedGhost.Arrived(type, position);
+        }
+
+        AddGameplayColliders(root, type, span);
 
         // The map's own arrive finished and were never a blueprint.
         if (progress >= 1f)
@@ -1602,6 +2127,8 @@ public class FortificationStructure : MonoBehaviour
     public FortificationType type;
     public Team team;
     public string displayName;
+    public Vector2 span;        // its length and rise (FortificationManager.Stretches), or which half it is (IsHalf)
+    public bool placedHere;     // by the player at this screen
     public float progress;
     public float health;
     public float maxHealth;
@@ -1611,8 +2138,20 @@ public class FortificationStructure : MonoBehaviour
     // need a scene-wide search.
     public static readonly List<FortificationStructure> All = new List<FortificationStructure>();
 
+    // Goes up whenever one is finished or gone.
+    public static int Changes { get; private set; }
+
+    // The same, and where.
+    public static event System.Action<Vector3> Changed;
+
+    private void Tell()
+    {
+        Changes++;
+        Changed?.Invoke(transform.position);
+    }
+
     // How big it is, in its own axes.
-    public Bounds Shape => FortificationManager.ShapeOf(type);
+    public Bounds Shape => FortificationManager.ShapeOf(type, span);
 
     private readonly List<Renderer> blueprintRenderers = new List<Renderer>();
     private readonly List<Material[]> originalMaterials = new List<Material[]>();
@@ -1627,6 +2166,8 @@ public class FortificationStructure : MonoBehaviour
     private void OnDisable()
     {
         All.Remove(this);
+        if (type == FortificationType.Dugout) FortificationManager.Dugouts.Remove(this);
+        Tell();
         TerrainDigManager.Dug -= GroundDug;
         TerrainDigManager.GroundReset -= GroundChanged;
     }
@@ -1673,18 +2214,18 @@ public class FortificationStructure : MonoBehaviour
         // Floors and roofs hold the height they were placed at; letting them
         // chase the ground is what dragged snapped floors back down. Trench
         // walls are locked on the dig limit.
-        if (FortificationManager.KeepsPlacedHeight(type) || FortificationManager.LockedToDigLimit(type))
+        if (FortificationManager.KeepsPlacedHeight(type) || FortificationManager.LockedToDigLimit(type) || FortificationManager.NeverSettles(offset))
         {
             terrainOffsetSet = false;
             return;
         }
 
-        terrainOffset = Mathf.Max(0f, offset);
+        terrainOffset = offset;
         terrainOffsetSet = true;
 
         // Snap immediately on spawn so late joiners never see a structure
         // drop into place from its original pre-dig height.
-        if (TryGetTerrainSurfaceY(type, transform.position, transform.eulerAngles.y, out float surfaceY))
+        if (TryGetTerrainSurfaceY(type, span, transform.position, transform.eulerAngles.y, out float surfaceY))
         {
             Vector3 position = transform.position;
             position.y = SettleTarget(surfaceY);
@@ -1698,7 +2239,8 @@ public class FortificationStructure : MonoBehaviour
     // What it stood on has gone: down to this height over the ground.
     public void StandAt(float offset)
     {
-        terrainOffset = Mathf.Max(0f, offset);
+        terrainOffset = offset;
+        terrainOffsetSet = true;
         groundChanged = true;
     }
 
@@ -1717,7 +2259,7 @@ public class FortificationStructure : MonoBehaviour
     // Lowest terrain height under the structure's footprint. Sampling along
     // its length (not just the pivot) is what makes it "sink to the bottom":
     // one end can never be left hanging over the lip of a crater.
-    public static bool TryGetTerrainSurfaceY(FortificationType type, Vector3 worldPosition, float yaw, out float surfaceY)
+    public static bool TryGetTerrainSurfaceY(FortificationType type, Vector2 span, Vector3 worldPosition, float yaw, out float surfaceY)
     {
         Terrain terrain = Terrain.activeTerrain;
 
@@ -1727,7 +2269,7 @@ public class FortificationStructure : MonoBehaviour
             return false;
         }
 
-        Bounds shape = FortificationManager.ShapeOf(type);
+        Bounds shape = FortificationManager.ShapeOf(type, span);
         bool lengthways = shape.size.z > shape.size.x;
         Vector3 along = Quaternion.Euler(0f, yaw, 0f) * (lengthways ? Vector3.forward : Vector3.right);
         float reach = BuildRules.FootingReach(lengthways ? shape.size.z : shape.size.x);
@@ -1748,8 +2290,17 @@ public class FortificationStructure : MonoBehaviour
         return surfaceY + terrainOffset;
     }
 
+    private int halfSeen = -1;
+
     private void Update()
     {
+        // Sandbags: is the other half there, or more on top?
+        if (span.x != 0f && halfSeen != Changes && FortificationManager.IsHalf(type, span))
+        {
+            halfSeen = Changes;
+            FortificationManager.ShowHalf(gameObject, FortificationManager.LookOf(transform.position, transform.eulerAngles.y, span));
+        }
+
         if (!terrainOffsetSet)
         {
             return;
@@ -1761,11 +2312,14 @@ public class FortificationStructure : MonoBehaviour
         {
             groundChanged = false;
 
-            if (TryGetTerrainSurfaceY(type, transform.position, transform.eulerAngles.y, out float surfaceY))
+            if (TryGetTerrainSurfaceY(type, span, transform.position, transform.eulerAngles.y, out float surfaceY))
             {
                 targetY = SettleTarget(surfaceY);
                 hasTargetY = true;
             }
+
+            // Down from beside the other half, or level with it again.
+            if (span.x != 0f) Tell();
         }
 
         if (!hasTargetY || Mathf.Abs(targetY - transform.position.y) < 0.005f)
@@ -1776,6 +2330,7 @@ public class FortificationStructure : MonoBehaviour
         Vector3 settled = transform.position;
         settled.y = Mathf.MoveTowards(settled.y, targetY, settleSpeed * Time.deltaTime);
         transform.position = settled;
+        if (span.x != 0f && Mathf.Abs(targetY - settled.y) < 0.005f) Tell();
     }
 
     // Blueprint look: a genuinely transparent blue hologram of the future
@@ -1797,6 +2352,7 @@ public class FortificationStructure : MonoBehaviour
     {
         complete = true;
         progress = 1f;
+        Tell();
 
         for (int i = 0; i < blueprintRenderers.Count; i++)
         {
@@ -1816,6 +2372,40 @@ public class FortificationStructure : MonoBehaviour
         foreach (Collider collider in GetComponentsInChildren<Collider>(true))
         {
             collider.enabled = true;
+        }
+
+        if (type == FortificationType.Dugout)
+        {
+            FortificationManager.Dugouts.Add(this);
+            DugoutFittings.Fit(this);
+            ShowRubble();
+        }
+    }
+
+    // A dugout that was blown up stays where it is, its doorway full of rubble, until it
+    // has been repaired.
+    public const string RubbleName = "Trench_Earth Rubble";
+    private GameObject rubble;
+
+    public bool BlownUp => type == FortificationType.Dugout && complete && health < maxHealth;
+
+    public void ShowRubble()
+    {
+        if (type != FortificationType.Dugout || !complete)
+        {
+            return;
+        }
+
+        if (rubble == null)
+        {
+            // Deeper down, in the model.
+            Transform part = System.Array.Find(GetComponentsInChildren<Transform>(true), t => t.name == RubbleName);
+            rubble = part != null ? part.gameObject : null;
+        }
+
+        if (rubble != null && rubble.activeSelf != BlownUp)
+        {
+            rubble.SetActive(BlownUp);
         }
     }
 }

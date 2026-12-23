@@ -63,7 +63,7 @@ public static partial class SoldierAnimationSetup
         Vector3 push;
         string how;
 
-        if (weapon == WeaponId.Pistol)
+        if (WeaponProfiles.IsPistol(weapon))
         {
             Vector3 handle = PistolHandle(shape);
             g.rightGrip = toModel * handle;
@@ -80,7 +80,7 @@ public static partial class SoldierAnimationSetup
         else
         {
             float halfBand = 0.02f * m;
-            Vector3 wrist = weapon == WeaponId.Lmg && PistolGrip(shape, scale, out Vector3 pistolGripCentre)
+            Vector3 wrist = WeaponProfiles.IsLmg(weapon) && PistolGrip(shape, scale, out Vector3 pistolGripCentre)
                 ? pistolGripCentre
                 : Section(shape, shape.buttZ + WristFromButt(weapon) * m, halfBand);
             Vector3 foreEnd = Section(shape, wrist.z + ForeEndFromWrist(weapon) * m, halfBand);
@@ -683,7 +683,7 @@ public static partial class SoldierAnimationSetup
                 continue;
             }
 
-            HeldStance stance = entry.weapon == WeaponId.Pistol ? HeldStance.Pistol : HeldStance.Rifle;
+            HeldStance stance = WeaponProfiles.IsPistol(entry.weapon) ? HeldStance.Pistol : HeldStance.Rifle;
             Gun(entry.weapon + " hip", entry.grips, entry.modelOffset, holderScale * entry.modelScale, stance, holder.localPosition, holder.localRotation);
             Gun(entry.weapon + " aim", entry.grips, entry.modelOffset, holderScale * entry.modelScale, stance, entry.aimPosition, Quaternion.Euler(entry.aimEuler));
         }
@@ -857,7 +857,7 @@ public static partial class SoldierAnimationSetup
             {
                 model = model,
                 grips = entry != null ? entry.grips : visuals.defaultGrips,
-                stance = weapon == WeaponId.Pistol ? HeldStance.Pistol : HeldStance.Rifle,
+                stance = WeaponProfiles.IsPistol(weapon) ? HeldStance.Pistol : HeldStance.Rifle,
                 weapon = true
             };
         }

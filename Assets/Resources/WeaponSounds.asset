@@ -94,4 +94,58 @@ MonoBehaviour:
     - {fileID: 8300000, guid: f4309457f958dd94987f2971d4517050, type: 3}
     - {fileID: 8300000, guid: 734a99fa7df800a4c90886cf8e67f967, type: 3}
     brassVolume: 2.7111175
+  - weapon: 6
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 7e9075f287b53eb47bbc688840f4fd18, type: 3}
+    - {fileID: 8300000, guid: b4160769d52fa3645a16eb60a0bc9658, type: 3}
+    - {fileID: 8300000, guid: a20bad9ccc132b84f80e1c8aa5878ff1, type: 3}
+    - {fileID: 8300000, guid: afc4fd330983e8d48b6d532cfc194b73, type: 3}
+    - {fileID: 8300000, guid: e04978019bdbf1f4a88c08dde0452ed5, type: 3}
+    brassVolume: 0.86366904
+  - weapon: 7
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 7e9075f287b53eb47bbc688840f4fd18, type: 3}
+    - {fileID: 8300000, guid: b4160769d52fa3645a16eb60a0bc9658, type: 3}
+    - {fileID: 8300000, guid: a20bad9ccc132b84f80e1c8aa5878ff1, type: 3}
+    - {fileID: 8300000, guid: afc4fd330983e8d48b6d532cfc194b73, type: 3}
+    - {fileID: 8300000, guid: e04978019bdbf1f4a88c08dde0452ed5, type: 3}
+    brassVolume: 0.86366904
+  - weapon: 8
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: f8314d238fadaf44494971394a195e84, type: 3}
+    - {fileID: 8300000, guid: fb483f60aeb5a6d45a12fb058f98ae08, type: 3}
+    - {fileID: 8300000, guid: f4309457f958dd94987f2971d4517050, type: 3}
+    - {fileID: 8300000, guid: 734a99fa7df800a4c90886cf8e67f967, type: 3}
+    brassVolume: 2.7111175
+  - weapon: 9
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: f8314d238fadaf44494971394a195e84, type: 3}
+    - {fileID: 8300000, guid: fb483f60aeb5a6d45a12fb058f98ae08, type: 3}
+    - {fileID: 8300000, guid: f4309457f958dd94987f2971d4517050, type: 3}
+    - {fileID: 8300000, guid: 734a99fa7df800a4c90886cf8e67f967, type: 3}
+    brassVolume: 2.7111175
   othersFullVolumeDistance: 1

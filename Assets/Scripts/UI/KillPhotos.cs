@@ -355,6 +355,7 @@ public class KillPhotos : MonoBehaviour
 
     private void Take(Shot shot)
     {
+        using FrameCosts.Taken cost = FrameCosts.Of("kill photo");
         View view = shot.view;
 
         if (shot.victim == null || (!shot.seen && !FallenView(shot, out view)))
@@ -598,7 +599,7 @@ public class KillPhotos : MonoBehaviour
     {
         Terrain ground = Terrain.activeTerrain;
 
-        if (ground != null)
+        if (ground != null && !FortificationManager.InADugout(at, out _))
         {
             at.y = Mathf.Max(at.y, ground.SampleHeight(at) + ground.transform.position.y + metres);
         }

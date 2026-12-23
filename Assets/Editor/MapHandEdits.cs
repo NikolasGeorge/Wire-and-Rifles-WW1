@@ -15,6 +15,9 @@ using UnityEngine;
 //     the edit is copied onto the new one: position, rotation, scale, on/off
 //     and materials, of the piece and everything inside it. If the builder
 //     now makes it differently, the builder wins and the report says so.
+//     A piece whose ground alone went up or down (same spot, same size) counts
+//     as made the same: the edit is kept and moved up or down with the ground
+//     (so are objects added by hand).
 //   - pieces deleted by hand stay deleted, and objects added under the map
 //     (or moved to another group in it) are carried into the new one.
 //   - the team spawn areas and the objective zones, which the builder
@@ -28,8 +31,8 @@ internal static class MapHandEdits
     public const string PreviousName = "Map (previous build)";
     private const string RootName = "Map (generated)";
     private const string BaselinePath = "Assets/Editor/MapBuilderBaseline.txt";
-    private const string Header = "# MapBuilder baseline: piece, state hash, component hash. Written by every map build; do not edit.";
-    private const int ListLimit = 12;
+    private const string Header = "# MapBuilder baseline: piece, state hash, component hash, hash without height and tilt. Written by every map build; do not edit.";
+    private const int ListLimit = 40;
 
     private sealed class Piece
     {
@@ -38,6 +41,64 @@ internal static class MapHandEdits
         public GameObject Go;
         public string State;
         public string Parts;
+        public string Plan;     // the state but for how high it stands and how it leans
+
+        // As the baseline has it, or only on higher or lower ground.
+        public bool Same((string state, string parts, string plan) was)
+        {
+            return Parts == was.parts && (State == was.state || Plan == was.plan);
+        }
+    }
+
+    // The ground as it was before this build shaped it.
+    private static Terrain ground;
+    private static float[,] groundBefore;
+    private static Vector3 groundOrigin, groundSize;
+
+    private static void RememberGround()
+    {
+        ground = Object.FindAnyObjectByType<Terrain>();
+        groundBefore = null;
+
+        if (ground != null)
+        {
+            TerrainData data = ground.terrainData;
+            groundBefore = data.GetHeights(0, 0, data.heightmapResolution, data.heightmapResolution);
+            groundOrigin = ground.transform.position;
+            groundSize = data.size;
+        }
+    }
+
+    // How far this build has raised the ground there, metres.
+    private static float Raised(Vector3 at)
+    {
+        if (groundBefore == null)
+        {
+            return 0f;
+        }
+
+        int last = groundBefore.GetLength(0) - 1;
+        float x = Mathf.Clamp((at.x - groundOrigin.x) / groundSize.x, 0f, 0.9999f) * last, z = Mathf.Clamp((at.z - groundOrigin.z) / groundSize.z, 0f, 0.9999f) * last;
+        int i = (int)x, k = (int)z;
+        float before = Mathf.Lerp(Mathf.Lerp(groundBefore[k, i], groundBefore[k, i + 1], x - i),
+            Mathf.Lerp(groundBefore[k + 1, i], groundBefore[k + 1, i + 1], x - i), z - k) * groundSize.y + groundOrigin.y;
+        float raised = ground.SampleHeight(at) + ground.transform.position.y - before;
+        return Mathf.Abs(raised) < 0.02f ? 0f : raised;
+    }
+
+    // With the ground under it, unless it goes by the piece it is part of.
+    private static string FollowGround(Transform piece, string parentId)
+    {
+        float raised = parentId.IndexOf('/', Mathf.Min(1, parentId.Length)) < 0 ? Raised(piece.position) : 0f;
+
+        if (raised == 0f)
+        {
+            return "";
+        }
+
+        piece.position += Vector3.up * raised;
+        Record(piece);
+        return " (" + raised.ToString("+0.00;-0.00") + " m with the ground)";
     }
 
     private struct Values
@@ -57,6 +118,7 @@ internal static class MapHandEdits
     // Returns the map found (switched off or not).
     public static GameObject Begin()
     {
+        RememberGround();
         GameObject generatedRoot = null;
         GameObject setAside = null;
 
@@ -123,12 +185,12 @@ internal static class MapHandEdits
     {
         List<Piece> fresh = Collect(root.transform);
         Dictionary<string, Piece> placed = CollectPlaced();
-        var made = new Dictionary<string, (string state, string parts)>();
+        var made = new Dictionary<string, (string state, string parts, string plan)>();
 
-        foreach (Piece piece in fresh) made[piece.Id] = (piece.State, piece.Parts);
-        foreach (KeyValuePair<string, Piece> pair in placed) made[pair.Key] = (pair.Value.State, pair.Value.Parts);
+        foreach (Piece piece in fresh) made[piece.Id] = (piece.State, piece.Parts, piece.Plan);
+        foreach (KeyValuePair<string, Piece> pair in placed) made[pair.Key] = (pair.Value.State, pair.Value.Parts, pair.Value.Plan);
 
-        Dictionary<string, (string state, string parts)> baseline = Load();
+        Dictionary<string, (string state, string parts, string plan)> baseline = Load();
         bool firstRun = baseline == null;
 
         if (firstRun)
@@ -168,6 +230,12 @@ internal static class MapHandEdits
                 continue;
             }
 
+            // Its prefab was made anew since: not an edit of the user's.
+            if (PrefabUtility.IsPrefabAssetMissing(old.Go))
+            {
+                continue;
+            }
+
             bool edited = old.State != was.state;
             bool partsEdited = old.Parts != was.parts;
 
@@ -176,7 +244,7 @@ internal static class MapHandEdits
                 continue;
             }
 
-            if (!freshById.TryGetValue(old.Id, out Piece now) || now.State != was.state || now.Parts != was.parts)
+            if (!freshById.TryGetValue(old.Id, out Piece now) || !now.Same(was))
             {
                 // The builder moved or changed it: its place is the
                 // builder's, but a material change or switching it off is
@@ -194,7 +262,7 @@ internal static class MapHandEdits
             if (edited)
             {
                 CopyState(old.Go.transform, now.Go.transform);
-                kept.Add(Short(old.Id));
+                kept.Add(Short(old.Id) + FollowGround(now.Go.transform, old.ParentId));
             }
 
             if (partsEdited)
@@ -241,8 +309,9 @@ internal static class MapHandEdits
             old.Go.transform.SetParent(parent, false);
             old.Go.transform.SetSiblingIndex(Mathf.Min(index, parent.childCount - 1));
             carriedObjects.Add(old.Go);
+            string moved = FollowGround(old.Go.transform, old.ParentId);
             Vector3 at = old.Go.transform.position;
-            carried.Add(Short(old.Id) + " at (" + at.x.ToString("0") + ", " + at.z.ToString("0") + ")"
+            carried.Add(Short(old.Id) + " at (" + at.x.ToString("0") + ", " + at.z.ToString("0") + ")" + moved
                 + (parent == root.transform && old.ParentId.Length > 0 ? " (its group is gone: put at the top)" : ""));
         }
 
@@ -256,7 +325,7 @@ internal static class MapHandEdits
                 continue;
             }
 
-            if (now.State != was.state || now.Parts != was.parts)
+            if (!now.Same(was))
             {
                 lost.Add(Short(now.Id) + " (deleted by hand, but the builder changed it: built again)");
                 continue;
@@ -442,6 +511,7 @@ internal static class MapHandEdits
     {
         var state = new StringBuilder();
         var parts = new StringBuilder();
+        var plan = new StringBuilder();
 
         foreach ((string path, Transform t) in MembersOf(piece.Go.transform, stopAtPieces))
         {
@@ -461,6 +531,10 @@ internal static class MapHandEdits
                 .Append(Q(r.w, 10000f)).Append('|')
                 .Append(Q(s.x, 10000f)).Append(',').Append(Q(s.y, 10000f)).Append(',').Append(Q(s.z, 10000f)).Append('|')
                 .Append(t.gameObject.activeSelf ? '1' : '0');
+            int looks = state.Length;
+
+            plan.Append(path).Append('|').Append(Q(p.x, 1000f)).Append(',').Append(path.Length == 0 ? 0 : Q(p.y, 1000f)).Append(',').Append(Q(p.z, 1000f)).Append('|')
+                .Append(Q(s.x, 10000f)).Append(',').Append(Q(s.y, 10000f)).Append(',').Append(Q(s.z, 10000f)).Append(t.gameObject.activeSelf ? '1' : '0');
 
             Renderer renderer = t.GetComponent<Renderer>();
 
@@ -472,6 +546,7 @@ internal static class MapHandEdits
                 }
             }
 
+            plan.Append(state.ToString(looks, state.Length - looks)).Append('\n');
             state.Append('\n');
             parts.Append(path).Append(':');
 
@@ -485,6 +560,7 @@ internal static class MapHandEdits
 
         piece.State = Hash128.Compute(state.ToString()).ToString().Substring(0, 16);
         piece.Parts = Hash128.Compute(parts.ToString()).ToString().Substring(0, 16);
+        piece.Plan = Hash128.Compute(plan.ToString()).ToString().Substring(0, 16);
     }
 
     private static long Q(float v, float scale)
@@ -642,14 +718,14 @@ internal static class MapHandEdits
 
     private static string FullPath => Path.Combine(Directory.GetParent(Application.dataPath).FullName, BaselinePath);
 
-    private static Dictionary<string, (string state, string parts)> Load()
+    private static Dictionary<string, (string state, string parts, string plan)> Load()
     {
         if (!File.Exists(FullPath))
         {
             return null;
         }
 
-        var baseline = new Dictionary<string, (string, string)>();
+        var baseline = new Dictionary<string, (string, string, string)>();
 
         foreach (string line in File.ReadAllLines(FullPath))
         {
@@ -660,16 +736,16 @@ internal static class MapHandEdits
 
             string[] fields = line.Split('\t');
 
-            if (fields.Length == 3)
+            if (fields.Length >= 3)
             {
-                baseline[fields[0]] = (fields[1], fields[2]);
+                baseline[fields[0]] = (fields[1], fields[2], fields.Length > 3 ? fields[3] : "");
             }
         }
 
         return baseline;
     }
 
-    private static void Save(Dictionary<string, (string state, string parts)> made)
+    private static void Save(Dictionary<string, (string state, string parts, string plan)> made)
     {
         var text = new StringBuilder(Header).Append('\n');
         var ids = new List<string>(made.Keys);
@@ -677,7 +753,7 @@ internal static class MapHandEdits
 
         foreach (string id in ids)
         {
-            text.Append(id.Replace('\t', ' ')).Append('\t').Append(made[id].state).Append('\t').Append(made[id].parts).Append('\n');
+            text.Append(id.Replace('\t', ' ')).Append('\t').Append(made[id].state).Append('\t').Append(made[id].parts).Append('\t').Append(made[id].plan).Append('\n');
         }
 
         File.WriteAllText(FullPath, text.ToString());

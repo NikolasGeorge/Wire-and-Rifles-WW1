@@ -34,9 +34,15 @@
     <Compile Include="../../Assets/Scripts/Networking/PositionHistory.cs" Link="Game/PositionHistory.cs" />
     <Compile Include="../../Assets/Scripts/Characters/DownedPoseRules.cs" Link="Game/DownedPoseRules.cs" />
     <Compile Include="../../Assets/Scripts/Characters/LookRules.cs" Link="Game/LookRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/ClimbPoseRules.cs" Link="Game/ClimbPoseRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/TurnSteps.cs" Link="Game/TurnSteps.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/BodyExposure.cs" Link="Game/BodyExposure.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/BlastCover.cs" Link="Game/BlastCover.cs" />
+    <Compile Include="../../Assets/Scripts/Characters/EyeRules.cs" Link="Game/EyeRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/SoldierPoseRules.cs" Link="Game/SoldierPoseRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/ChatRules.cs" Link="Game/ChatRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/DigRules.cs" Link="Game/DigRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/DugoutRules.cs" Link="Game/DugoutRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/LoadoutData.cs" Link="Game/LoadoutData.cs" />
     <Compile Include="../../Assets/Scripts/Networking/JoinAddress.cs" Link="Game/JoinAddress.cs" />
     <Compile Include="../../Assets/Scripts/Networking/JoinRules.cs" Link="Game/JoinRules.cs" />
@@ -74,9 +80,12 @@
     <Compile Include="../../Assets/Scripts/Characters/HitboxRules.cs" Link="Game/HitboxRules.cs" />
     <Compile Include="../../Assets/Scripts/Characters/BodyPoseRules.cs" Link="Game/BodyPoseRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/BuildRules.cs" Link="Game/BuildRules.cs" />
+    <Compile Include="../../Assets/Scripts/World/TrenchDressingRules.cs" Link="Game/TrenchDressingRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/AccuracyRules.cs" Link="Game/AccuracyRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/SurfaceRules.cs" Link="Game/SurfaceRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/HeldActionRules.cs" Link="Game/HeldActionRules.cs" />
+    <Compile Include="../../Assets/Scripts/Weapons/TracerRules.cs" Link="Game/TracerRules.cs" />
+    <Compile Include="../../Assets/Scripts/UI/Eased.cs" Link="Game/Eased.cs" />
     <Compile Include="../../Assets/Editor/BuildVersion.cs" Link="Game/BuildVersion.cs" />
   </ItemGroup>
 

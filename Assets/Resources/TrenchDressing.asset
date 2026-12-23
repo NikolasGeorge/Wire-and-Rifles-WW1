@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 00e25dee1d9ca324e8bda3a311196817, type: 3}
+  m_Name: TrenchDressing
+  m_EditorClassIdentifier: Assembly-CSharp::TrenchDressingKit
+  scenes:
+  - prefab: {fileID: 6790311482359953477, guid: 6fa461670613dda4fab7403299486415, type: 3}
+    deep: 0.92655104
+  - prefab: {fileID: 7635026539039349407, guid: 99834eec146d8bb408556b0fe6b16516, type: 3}
+    deep: 0.6540432
+  - prefab: {fileID: 5715542907387619947, guid: 782566c70c130634dba8e69b0d008912, type: 3}
+    deep: 0.6447834
+  - prefab: {fileID: 7330373039817529419, guid: 693bcf8e0f8b8874b8b1cb4189add3c9, type: 3}
+    deep: 0.7011047
+  - prefab: {fileID: 4431284815796543417, guid: 27fe22fccb601e6478038ade0c7c3d8d, type: 3}
+    deep: 0.657039
+  - prefab: {fileID: 3634628276372044545, guid: 6bd8f5dc7167a5943a40f3cd7ba1f59c, type: 3}
+    deep: 0.24512526

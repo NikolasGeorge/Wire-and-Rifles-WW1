@@ -9,6 +9,7 @@ public struct SoldierLooks
     public bool Pack;    // pack on his back
     public float Mud;    // 0 clean .. 1 caked
     public uint Roll;    // for the odds and ends only some men carry
+    public int Face;     // which of the faces is his (SoldierKit.Side.faces)
     public DigTool Tool; // what he digs with (his loadout, not his seed)
 }
 
@@ -33,7 +34,8 @@ public static class SoldierLookRules
             Hood = playerClass == PlayerClass.Scout,
             Pack = packs && (playerClass == PlayerClass.Engineer || (sometimes && (roll >> 8) % PackOneIn == 0)),
             Mud = ((roll >> 16) & 0xff) / 255f,
-            Roll = roll
+            Roll = roll,
+            Face = (int)(Mix(roll + 0x51ED270Bu) % 10000u)
         };
     }
 

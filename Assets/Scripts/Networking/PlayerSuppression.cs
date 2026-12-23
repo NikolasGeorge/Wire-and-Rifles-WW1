@@ -629,7 +629,7 @@ public class PlayerSuppression : MonoBehaviour
     {
         foreach (FortificationStructure structure in FortificationStructure.All)
         {
-            if (structure == null || !structure.complete || structure.type != FortificationType.TrenchWall)
+            if (structure == null || !structure.complete || !FortificationManager.IsTrenchWall(structure.type))
             {
                 continue;
             }

@@ -98,9 +98,9 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
     // Grenades left, by slot: 2, and 4 and 5 for an Assault who took grenades
     // for equipment (LoadoutData.CarriedIn has what goes where).
-    private readonly SyncVar<int> syncGrenadesLeft = new SyncVar<int>();
-    private readonly SyncVar<int> syncGrenadesLeft4 = new SyncVar<int>();
-    private readonly SyncVar<int> syncGrenadesLeft5 = new SyncVar<int>();
+    private readonly SyncVar<int> syncGrenadesLeft = new SyncVar<int>(new SyncTypeSettings(PlayerNetworkHealth.AtOnce));
+    private readonly SyncVar<int> syncGrenadesLeft4 = new SyncVar<int>(new SyncTypeSettings(PlayerNetworkHealth.AtOnce));
+    private readonly SyncVar<int> syncGrenadesLeft5 = new SyncVar<int>(new SyncTypeSettings(PlayerNetworkHealth.AtOnce));
     private static readonly int[] GrenadeSlots = { 2, 4, 5 };
 
     private LoadoutSelection Kit => new LoadoutSelection { grenade = AssignedGrenade, equipment1 = AssignedEquipment1, equipment2 = AssignedEquipment2 };
@@ -113,7 +113,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
     // What other players see this soldier doing: crouch, aim, sprint and
     // look pitch (SoldierPoseRules). The owner sends it when it changes; the
     // owner never shows its own soldier, so it is not sent back.
-    private readonly SyncVar<ushort> syncPose = new SyncVar<ushort>(new SyncTypeSettings(ReadPermission.ExcludeOwner));
+    private readonly SyncVar<ushort> syncPose = new SyncVar<ushort>(new SyncTypeSettings(WritePermission.ServerOnly, ReadPermission.ExcludeOwner, PlayerNetworkHealth.AtOnce, FishNet.Transporting.Channel.Reliable));
     // His own is not sent back to him; his soldier needs it for a photograph.
     public ushort PoseBits => IsOwner ? sentPose : syncPose.Value;
 
@@ -941,6 +941,10 @@ public class PlayerNetworkSetup : NetworkBehaviour
         ServerSetPose(pose);
     }
 
+#if DEVELOPMENT_BUILD
+    public void ServerStandInPose(ushort pose) => syncPose.Value = SoldierPoseRules.Sanitize(pose);
+#endif
+
     [ServerRpc]
     private void ServerSetPose(ushort pose)
     {
@@ -1144,6 +1148,8 @@ public class PlayerNetworkSetup : NetworkBehaviour
         }
     }
 
+    public const float FastestThrow = 26f;
+
     [ServerRpc]
     public void RequestThrowGrenade(Vector3 origin, Vector3 velocity)
     {
@@ -1174,7 +1180,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
         float remainingFuse = Mathf.Max(0.15f, GrenadeArc.FuseSeconds - (Time.time - serverCookStartTime));
 
         serverCooking = false;
-        velocity = Vector3.ClampMagnitude(velocity, 26f);
+        velocity = Vector3.ClampMagnitude(velocity, FastestThrow);
         GrenadeType thrown = GrenadeIn(serverCookSlot) ?? AssignedGrenade;
         GrenadeCount(serverCookSlot).Value--;
         ObserversPlayThrow();
@@ -1218,55 +1224,50 @@ public class PlayerNetworkSetup : NetworkBehaviour
         ServerExplode(position, grenadeType, throwerTeam);
     }
 
-    // How much of a target the blast can actually reach, 0 to 1. Cover
-    // blocks explosives: three samples up the body, and damage scales with
-    // how many of them the blast has a clear line to. Fully behind a wall is
-    // zero; only your head showing over sandbags is a third.
+    // How much of him the blast can see, 0 to 1: that much of it hurts him
+    // (BodyExposure: his outline in points, as he stands, crouches or lies).
     private static readonly RaycastHit[] blastHits = new RaycastHit[16];
 
-    private static float BlastExposure(Vector3 blast, Vector3 targetFeet)
+    public static float BlastExposure(Vector3 blast, Vector3 feet, BodyStance stance)
     {
-        int clear = 0;
+        // A grenade lies on the ground: the first clod is no cover.
+        Vector3 raised = blast + Vector3.up * 0.15f;
+        if (!BlastBlocked(blast, raised)) blast = raised;
 
-        for (int i = 0; i < 3; i++)
+        Vector3 way = feet - blast;
+        way.y = 0f;
+        Vector3 aside = way.sqrMagnitude > 0.001f ? Vector3.Cross(Vector3.up, way.normalized) : Vector3.right;
+        float seen = 0f;
+
+        foreach (BodyExposure.Point point in BodyExposure.Points)
         {
-            Vector3 samplePoint = targetFeet + Vector3.up * (0.3f + i * 0.6f);
-            Vector3 delta = samplePoint - blast;
-            float distance = delta.magnitude;
+            (float side, float height) = BodyExposure.At(point, stance);
+            if (!BlastBlocked(blast, feet + aside * side + Vector3.up * height)) seen += point.share;
+        }
 
-            if (distance < 0.05f)
+        return Mathf.Min(seen, 1f);
+    }
+
+    private static bool BlastBlocked(Vector3 from, Vector3 to)
+    {
+        Vector3 delta = to - from;
+        float distance = delta.magnitude;
+        if (distance < 0.05f) return false;
+        int hitCount = Physics.RaycastNonAlloc(from, delta / distance, blastHits, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+        for (int h = 0; h < hitCount; h++)
+        {
+            // Bodies are not cover: a teammate standing in the way must not
+            // shield you from a blast.
+            Collider met = blastHits[h].collider;
+
+            if (met.GetComponentInParent<PlayerNetworkSetup>() == null && met.GetComponentInParent<HealthComponent>() == null && met.GetComponentInParent<GarrisonBody>() == null)
             {
-                clear++;
-                continue;
-            }
-
-            int hitCount = Physics.RaycastNonAlloc(blast, delta / distance, blastHits, distance,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-
-            bool blocked = false;
-
-            for (int h = 0; h < hitCount; h++)
-            {
-                // Bodies are not cover — a teammate standing in the way must
-                // not shield you from a blast.
-                if (blastHits[h].collider.GetComponentInParent<PlayerNetworkSetup>() != null
-                    || blastHits[h].collider.GetComponentInParent<HealthComponent>() != null
-                    || blastHits[h].collider.GetComponentInParent<GarrisonBody>() != null)
-                {
-                    continue;
-                }
-
-                blocked = true;
-                break;
-            }
-
-            if (!blocked)
-            {
-                clear++;
+                return true;
             }
         }
 
-        return clear / 3f;
+        return false;
     }
 
     // More than anyone has, health and downed health together.
@@ -1276,7 +1277,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
     // part of him he is dead whatever is left of him, unless there is something
     // solid between. (A shell that comes down on him goes off at his head: by
     // the distance to his feet alone that would only have wounded him.)
-    private static float BlastDamage(Vector3 position, float radius, float maxDamage, Vector3 feet, float directHit)
+    private static float BlastDamage(Vector3 position, float radius, float maxDamage, Vector3 feet, float directHit, BodyStance stance)
     {
         const float height = 1.8f;
         float distance = Vector3.Distance(feet, position);
@@ -1287,14 +1288,15 @@ public class PlayerNetworkSetup : NetworkBehaviour
         }
 
         Vector3 nearest = feet + Vector3.up * Mathf.Clamp(position.y - feet.y, 0f, height);
-        float exposure = BlastExposure(position, feet);
+        float exposure = BlastExposure(position, feet, stance);
 
         if (exposure > 0f && Vector3.Distance(nearest, position) <= directHit)
         {
             return DirectHitDamage;
         }
 
-        return maxDamage * Mathf.Max(0f, 1f - distance / radius) * exposure;
+        float damage = maxDamage * Mathf.Max(0f, 1f - distance / radius) * exposure;
+        return damage > 0f ? damage * FortificationManager.BlastThroughWalls(position, feet) : 0f;
     }
 
     // May run after this player has been despawned (see the manager's
@@ -1327,7 +1329,8 @@ public class PlayerNetworkSetup : NetworkBehaviour
                 continue;
             }
 
-            float damage = BlastDamage(position, radius, maxDamage, target.transform.position, directHit);
+            BodyStance stance = target.IsDowned ? BodyStance.Down : SoldierPoseRules.IsCrouching(targetSetup.PoseBits) ? BodyStance.Crouched : BodyStance.Standing;
+            float damage = BlastDamage(position, radius, maxDamage, target.transform.position, directHit, stance);
 
             if (damage <= 0f)
             {
@@ -1364,7 +1367,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
                 continue;
             }
 
-            float dummyDamage = BlastDamage(position, radius, maxDamage, dummy.transform.position, directHit);
+            float dummyDamage = BlastDamage(position, radius, maxDamage, dummy.transform.position, directHit, BodyStance.Standing);
 
             if (dummyDamage <= 0f)
             {
@@ -1383,7 +1386,7 @@ public class PlayerNetworkSetup : NetworkBehaviour
         // window is the way to clear one.
         if (GarrisonManager.Instance != null)
         {
-            GarrisonManager.Instance.ServerBlast(position, radius, throwerTeam, feet => BlastDamage(position, radius, maxDamage, feet, directHit), BlastPush, (garrisonDamage, garrisonKilled) =>
+            GarrisonManager.Instance.ServerBlast(position, radius, throwerTeam, (feet, stance) => BlastDamage(position, radius, maxDamage, feet, directHit, stance), BlastPush, (garrisonDamage, garrisonKilled) =>
             {
                 if (thrower != null)
                 {
@@ -1451,14 +1454,22 @@ public class PlayerNetworkSetup : NetworkBehaviour
 
         ServerBlast(position, radius, maxDamage, throwerTeam, this, GrenadeKillLabel(grenadeType));
 
-        if (TerrainDigManager.Instance != null)
+        // Down in a dugout the ground over it stays; the enemy's falls in, and buries the fire.
+        bool below = FortificationManager.InADugout(position, out _);
+
+        if (TerrainDigManager.Instance != null && !below)
         {
             TerrainDigManager.Instance.ServerAddCrater(position);
         }
 
-        if (FortificationManager.Instance != null)
+        if (manager != null)
         {
-            FortificationManager.Instance.ServerDamageStructuresInRadius(position, radius, maxDamage, DamageType.Explosive, throwerTeam, this);
+            manager.ServerDamageStructuresInRadius(position, radius, maxDamage, DamageType.Explosive, throwerTeam, this);
+
+            if (manager.ServerBlowUpDugout(position, grenadeType, throwerTeam, this))
+            {
+                return;
+            }
         }
 
         // Incendiary leaves a burning patch: contact damage plus a burn
@@ -2105,31 +2116,36 @@ public class PlayerNetworkSetup : NetworkBehaviour
         // Clone the WHOLE dummy so the skinned meshes keep their bone
         // references (skeleton and LOD meshes are separate siblings; cloning
         // only one of them leaves the copy skinned to the original dummy).
+        using FrameCosts.Taken whole = FrameCosts.Of("soldier");
+        FrameCosts.Taken part = FrameCosts.Of("  his rig copied");
+        // Switched off meanwhile, so that none of the dummy's scripts wakes up in the copy:
+        // its health script looked through every collider of every player.
+        scaleAnchor.SetActive(false);
         GameObject clone = Instantiate(dummySource.gameObject, scaleAnchor.transform);
         clone.name = "SoldierModelRig";
         clone.SetActive(true);
 
         // Strip the dummy's gameplay from the copy — the player's networked
         // components own all of that.
-        Destroy(clone.GetComponent<HealthComponent>());
+        DestroyImmediate(clone.GetComponent<HealthComponent>());
 
         PlayerTeam cloneTeam = clone.GetComponent<PlayerTeam>();
 
         if (cloneTeam != null)
         {
-            Destroy(cloneTeam);
+            DestroyImmediate(cloneTeam);
         }
 
         foreach (DownedWorldMarker marker in clone.GetComponentsInChildren<DownedWorldMarker>(true))
         {
-            Destroy(marker.gameObject);
+            DestroyImmediate(marker.gameObject);
         }
 
         // One of the dummies has a reviving script on it from before there
         // were players: it would hide the medic's prompt.
         foreach (ReviveInteractor leftOver in clone.GetComponentsInChildren<ReviveInteractor>(true))
         {
-            Destroy(leftOver);
+            DestroyImmediate(leftOver);
         }
 
         soldierModelHelmet = clone.GetComponentInChildren<HelmetPopOff>(true);
@@ -2154,8 +2170,11 @@ public class PlayerNetworkSetup : NetworkBehaviour
                 continue;
             }
 
-            Destroy(body);
+            DestroyImmediate(body);
         }
+
+        scaleAnchor.SetActive(true);
+        part.Dispose();
 
         // RemoteBody is scaled and offset for the capsule; counteract both so
         // the soldier stands at the player's feet with its authored scale.
@@ -2228,6 +2247,8 @@ public class PlayerNetworkSetup : NetworkBehaviour
             rigAnimator.avatar = soldierAvatar;
         }
 
+        part = FrameCosts.Of("  his animator");
+
         if (rigAnimator != null && soldierAnimatorController != null)
         {
             rigAnimator.runtimeAnimatorController = soldierAnimatorController;
@@ -2272,6 +2293,9 @@ public class PlayerNetworkSetup : NetworkBehaviour
         }
 
         // His own look: cap, kit, mud.
+        part.Dispose();
+        part = FrameCosts.Of("  his kit");
+
         if (!FrontAmbience.Headless)
         {
             SoldierLooks looks = SoldierLookRules.Get(syncClass.Value, syncSoldierSeed.Value, true);
@@ -2280,13 +2304,19 @@ public class PlayerNetworkSetup : NetworkBehaviour
             SoldierKit.FitMask(clone, soldierModelHelmet != null ? soldierModelHelmet.helmet : null, team, this, () => Masked);
         }
 
+        part.Dispose();
         soldierModelCreated = true;
+        part = FrameCosts.Of("  his weapon");
         ApplyWorldWeapon();
+        part.Dispose();
+        part = FrameCosts.Of("  his colours");
 
         if (boostEnemyContrast)
         {
             RegisterEnemyContrast(clone, team);
         }
+
+        part.Dispose();
     }
 
     // What everyone else sees this soldier carry (WeaponVisuals.worldWeapons

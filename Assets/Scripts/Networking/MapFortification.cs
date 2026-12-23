@@ -13,6 +13,8 @@ public class MapFortification : MonoBehaviour
 {
     public FortificationType type = FortificationType.LowWire;
     public Team team = Team.AlliedPowers;
+    [Tooltip("Sandbags: only half of them, high at the left (its -x)")]
+    public bool half;
 
     private void Awake()
     {

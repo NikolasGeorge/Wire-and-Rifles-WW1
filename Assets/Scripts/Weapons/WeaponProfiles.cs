@@ -5,7 +5,14 @@ public enum WeaponId : byte
     SemiAutoRifle = 2,
     Shotgun = 3,
     Lmg = 4,
-    Pistol = 5
+    Pistol = 5,
+    // The other light machine guns: they shoot like the Lewis gun (Lmg), and look and
+    // are loaded in their own way.
+    Mg08 = 6,
+    Mg42 = 7,
+    // And two more pistols, the same way.
+    M1911 = 8,
+    C96 = 9
 }
 
 public enum WeaponFireMode : byte
@@ -89,10 +96,27 @@ public static class WeaponProfiles
     // Buckshot does not carry like a bullet.
     public const float BuckshotRange = 250f;
 
+    public static bool IsLmg(WeaponId id) => id == WeaponId.Lmg || id == WeaponId.Mg08 || id == WeaponId.Mg42;
+
+    public static bool IsPistol(WeaponId id) => id == WeaponId.Pistol || id == WeaponId.M1911 || id == WeaponId.C96;
+
     public static WeaponProfile Get(WeaponId id)
     {
         switch (id)
         {
+            // The same numbers for now (the user's wish).
+            case WeaponId.Mg08:
+            case WeaponId.Mg42:
+                WeaponProfile same = Get(WeaponId.Lmg);
+                same.displayName = id == WeaponId.Mg08 ? "MG 08/15" : "MG 42";
+                return same;
+
+            case WeaponId.M1911:
+            case WeaponId.C96:
+                WeaponProfile pistol = Get(WeaponId.Pistol);
+                pistol.displayName = id == WeaponId.M1911 ? "M1911" : "Mauser C96";
+                return pistol;
+
             case WeaponId.ScopedBoltAction:
                 return new WeaponProfile
                 {
@@ -211,7 +235,7 @@ public static class WeaponProfiles
             case WeaponId.Lmg:
                 return new WeaponProfile
                 {
-                    displayName = "LMG",
+                    displayName = "Lewis Gun",
                     fireMode = WeaponFireMode.Automatic,
                     // Low per-shot damage: the LMG's value is volume of fire
                     // and the suppression it creates, not raw lethality.

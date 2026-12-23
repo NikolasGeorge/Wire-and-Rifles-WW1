@@ -103,6 +103,8 @@ public static partial class MapBuilder
     private const float FrontZ = 144f;         // front trench line, +/- per side
     private const float WireZ1 = 131f;
     private const float WireZ2 = 135.5f;
+    private const float NoMansSwell = 1.9f;     // long swells in no man's land, metres up and down at most
+    private const float NoMansDips = 0.6f;      // and short ones, about 24 m from one to the next
     private const float SpawnZ = 238f;         // spawn trench line, +/- per side
     private const float OldLineZ = 100f;       // an overrun trench line from an earlier year, in no man's land
     private const float TrenchWestX = -39f;    // a bay centred on the road at x 45
@@ -112,14 +114,14 @@ public static partial class MapBuilder
     private const float TraverseRecess = 6f;
     private const float LaneMinX = 31f;        // no wire here: the way to the village
     private const float LaneMaxX = 61f;
-    private const float FrontDepth = 0.7f;     // shallow: dig for full cover (TerrainDigManager allows 1 m more)
+    private const float FrontDepth = 1f;       // cover for a man who crouches; dug on to 2 m (DigRules.TrenchDepth) for full cover
     // Bld_Bunker_01 at 1x: door 0.65 m wide, 1.3 m tall, sill 0.7 m up, body
     // 6 x 2.7 m from a pivot on the door face. At 1.5x, sunk by the sill
     // height, the door is about 1 m wide and 1.95 m tall at ground level and
     // the ground is the floor inside (2.3 m to the ceiling).
     private const float BunkerScale = 1.5f;
     private const float BunkerSillHeight = 0.7f;
-    private const float SpawnDepth = 1.5f;     // with the berm, cover for a standing player
+    private const float SpawnDepth = 2f;       // planked up to the top (MapBuilder.TrenchTimber)
     // The pack's house doors are 2 m by 0.8: a man (1.8 m and 0.7 across, and he
     // keeps 8 cm from everything) did not fit. Every house and ruin is this much
     // larger, round its own middle; the plan goes by the pack's size.
@@ -152,18 +154,45 @@ public static partial class MapBuilder
 
     private class Trench
     {
-        public readonly List<Vector2> points = new List<Vector2>();
+        public List<Vector2> points => pointsOwn;
+        private List<Vector2> pointsOwn = new List<Vector2>();
         public readonly List<float> exits = new List<float>();
         public float depth = FrontDepth;
         public float depthEnd = -1f;     // >= 0: depth changes evenly to this at the last point
+        public float level, levelEnd;    // but for this many metres at its start and at its end
+        public float bareEnd;            // no planks along the last metres
+        public System.Func<float, float> narrows;   // half its width there
         public float halfFloor = 1.4f;
         public float halfTop = 2.3f;
         public float berm = 0.2f;
         public float bermWidth = 2.4f;
         public bool rampStart = true;
         public bool rampEnd = true;
+        public bool lined;               // planked up both sides (MapBuilder.TrenchTimber)
+        public float linedFloor = 1.6f;  // where the planks stand: half the way across
+        public bool easy;                // its bare sides can be walked up (EasyBank)
+        public bool old;                 // the planks are rotten: players put walls in their place
+        public readonly List<(float from, float to)> finished = new List<(float, float)>();   // stretches as deep as a trench gets
+        public Trench former;            // as it ran when the dice were thrown for what stands about (MapBuilder.SpawnLine)
+        public bool added;               // dug after they were
+        public int parados;              // the side (+/-1) whose far bank is thrown up higher; 0: both alike
         public float[] cumulative;
         public Rect bounds;
+
+        public Trench Copy()
+        {
+            var copy = (Trench)MemberwiseClone();
+            copy.pointsOwn = new List<Vector2>(points);
+            copy.Finish();
+            return copy;
+        }
+
+        public Vector2 PointAt(float along)
+        {
+            int i = 0;
+            while (i + 2 < points.Count && cumulative[i + 1] < along) i++;
+            return Vector2.Lerp(points[i], points[i + 1], Mathf.InverseLerp(cumulative[i], cumulative[i + 1], along));
+        }
 
         public float Length => cumulative[cumulative.Length - 1];
 
@@ -255,7 +284,27 @@ public static partial class MapBuilder
 
         public float DepthAt(float along)
         {
-            return depthEnd >= 0f ? Mathf.Lerp(depth, depthEnd, Mathf.Clamp01(along / Length)) : depth;
+            float own = depthEnd >= 0f ? Mathf.Lerp(depth, depthEnd, Mathf.Clamp01((along - level) / (Length - levelEnd - level))) : depth;
+            return Mathf.Lerp(own, SpawnDepth, Finished(along));
+        }
+
+        private float Finished(float along)
+        {
+            float most = 0f;
+
+            foreach ((float from, float to) in finished)
+            {
+                most = Mathf.Max(most, Smooth(from - 3.5f, from, along) * Smooth(to + 3.5f, to, along));
+            }
+
+            return most;
+        }
+
+        // 1 = cut straight for planks, with a steep bank right behind them; 0 = as
+        // it was dug and weathered.
+        public float Straight(float along)
+        {
+            return lined ? Smooth(TimberFrom - 0.15f, TimberFrom + 0.1f, DepthAt(along) * DepthFactor(along)) : Finished(along);
         }
     }
 
@@ -401,7 +450,10 @@ public static partial class MapBuilder
         planned.Clear();
         tiltedPlans.Clear();
         canalRamps.Clear();
+        brookBed = null;
+        ClearTrenchTimber();
         ClearTrenchLife();
+        ClearSpawnLine();
         ClearFarCountry();
         report = new StringBuilder("[MapBuilder]\n");
         IndexPrefabs();
@@ -419,6 +471,7 @@ public static partial class MapBuilder
 
     private static void Build()
     {
+        TrenchKitSetup.SetUp();
         UnityEngine.SceneManagement.Scene scene = EditorSceneManager.OpenScene(ScenePath);
 
         if (!BeginPlan())
@@ -437,23 +490,45 @@ public static partial class MapBuilder
         MapHandEdits.SetAside();
         GameObject root = new GameObject(RootName);
         PlaceProps(root.transform);
+        OutOfTheTrenches(root.transform);
+        PlaceTrenchTimber(root.transform);
         PlaceTrenchLife(root.transform);
-        PlaceWire(root.transform);
         PlaceBridges(root.transform);
+        PlaceBrook(root.transform);
+        TerrainDigManager digging = Object.FindAnyObjectByType<TerrainDigManager>(FindObjectsInactive.Include);
+        BakeDigLimits(digging, false);
+        PlaceWire(root.transform);
+        PlaceBarricades(root.transform);
+        PlaceWayWalls(root.transform);
         PlaceCanalWater(root.transform);
         MoveOldPracticeRange();
         MoveSpawnAreas();
         SetUpObjectives(scene);
         MapBounds bounds = PlaceMapBounds(root.transform);
         int fixedExisting = AddMissingCollidersToScene(root);
+        PlaceVillageLife(root.transform);
+        PlaceLightRailway(root.transform);
+        SettleHanging(root.transform);
+        PlaceSpentCases(root.transform);
+        WalkOverLooseShells(root.transform);
+        FollowTheGround(root.transform);
+        PlaceTrenchSigns(root.transform);
+        PlacePuddles(root.transform);
+        PlaceRats(root.transform);
         MapHandEdits.Finish(root, report);
+        WalkOverLooseShells(root.transform);    // and those put there by hand
+        BakeDigLimits(digging, true);   // again round what the user has moved
         CheckBounds(bounds);
         SetAtmosphere();
         AmbienceSetup.Apply(report);
         Physics.SyncTransforms();
+        PlantGrass();
         CheckCollision(root.transform);
         CheckWalks(root.transform);
+        CheckHanging(root.transform);
         CheckArches();
+        CheckFiringLanes();
+        CheckCoveredWays();
         PlaceGarrison(scene, root.transform);
 
         report.AppendLine("Existing pack objects given colliders: " + fixedExisting);
@@ -512,6 +587,9 @@ public static partial class MapBuilder
         // Last, with its own random sequence: bunkers on the flanks and the
         // extra wire (MapBuilder.Flanks).
         PlanFlanks();
+        foreach (int side in new[] { 1, -1 }) PlanSideTrenches(side);
+        PlanFinishedBays();
+        PlanBrook();
     }
 
     private static void PlanTrenches(int side)
@@ -519,7 +597,7 @@ public static partial class MapBuilder
         // Front line: fire bays with traverses set back behind them, the
         // Greek-key pattern of the real thing. Shallow, so full cover means
         // digging in.
-        Trench front = new Trench();
+        Trench front = new Trench { easy = true };
         float z0 = FrontZ * side;
         float zBack = (FrontZ + TraverseRecess) * side;
         float x = TrenchWestX;
@@ -543,6 +621,15 @@ public static partial class MapBuilder
         }
 
         front.Finish();
+
+        // Two of them finished already.
+        foreach (int b in FinishedBays)
+        {
+            Vector2 middle = new Vector2((bays[b].start + bays[b].end) * 0.5f, z0);
+            front.Nearest(middle, out _, out float alongBay);
+            front.finished.Add((alongBay - BayLength * 0.5f, alongBay + BayLength * 0.5f));
+            finishedBays.Add((middle, side));
+        }
 
         // Land bridges: the road crossing at x 45 and one either side.
         float[] exitX = { 6f, CenterX, 84f };
@@ -569,9 +656,10 @@ public static partial class MapBuilder
 
         // Communication trenches from behind the traverses back to the spawn
         // trench, getting deeper towards it.
-        foreach (float xc in CommsX)
+        for (int c = 0; c < CommsX.Length; c++)
         {
-            Trench com = new Trench { rampStart = false, rampEnd = false, depth = FrontDepth, depthEnd = SpawnDepth };
+            float xc = CommsX[c];
+            Trench com = new Trench { rampStart = false, rampEnd = false, depth = FrontDepth, depthEnd = SpawnDepth, lined = true, linedFloor = 1.85f, old = true };
             com.points.Add(new Vector2(xc, zBack));
             float[] wiggle = { 3f, -3f, 2f, -1f };
 
@@ -582,6 +670,7 @@ public static partial class MapBuilder
 
             com.points.Add(new Vector2(xc, SpawnZ * side));
             com.Finish();
+            BendIntoSpawnLine(com, c, side);
             trenches.Add(com);
         }
 
@@ -639,41 +728,28 @@ public static partial class MapBuilder
     private static void PlanSpawnTrench(int side)
     {
         float z = SpawnZ * side;
-        Trench spawn = new Trench { depth = SpawnDepth, berm = 0.3f };
+        Trench spawn = new Trench { depth = SpawnDepth, berm = 0.3f, lined = true, linedFloor = 1.9f };
 
-        foreach (Vector2 p in new[]
-                 {
-                     new Vector2(-12f, z + 1.2f * side), new Vector2(4f, z - 1f * side), new Vector2(20f, z + 1f * side),
-                     new Vector2(30f, z), new Vector2(60f, z), new Vector2(70f, z + 1f * side), new Vector2(86f, z - 1f * side),
-                     new Vector2(102f, z + 1.2f * side)
-                 })
+        foreach (Vector2 p in SpawnLineBefore)
         {
-            spawn.points.Add(p);
+            spawn.points.Add(new Vector2(p.x, z + p.y * side));
         }
 
         spawn.Finish();
+        SpawnLine(spawn, side);
         trenches.Add(spawn);
         spawnTrenchBySide[side] = spawn;
 
         foreach (float sx in SapX)
         {
-            Trench sap = new Trench { depth = SpawnDepth, rampStart = false, berm = 0f };
+            Trench sap = new Trench { depth = SpawnDepth, rampStart = false, berm = 0f, lined = true };
             sap.points.Add(new Vector2(sx, z));
             sap.points.Add(new Vector2(sx, z - 9f * side));
             sap.Finish();
             trenches.Add(sap);
         }
 
-        // Trench walls along the front of the floor, clear of the saps and
-        // the communication trenches.
-        PlanTrenchWalls(spawn, side, float.NaN, p =>
-        {
-            foreach (float gap in SapX) if (Mathf.Abs(p.x - gap) < 3.2f) return true;
-            foreach (float gap in CommsX) if (Mathf.Abs(p.x - gap) < 3.7f) return true;
-            return false;
-        });
-
-        foreach (float bx in new[] { 4f, 25f, 65f, 86f })
+        foreach (float bx in new[] { 4f, 25f, 63.5f, 82.5f })     // clear of the communication trenches' planks
         {
             PlanBunker(new Vector2(bx, z - 9.5f * side), side, "Spawn Trenches");
             spawnBunkers.Add((new Vector2(bx, z - 9.5f * side), side));
@@ -1034,7 +1110,8 @@ public static partial class MapBuilder
 
     // ---------------------------------------------------------------- terrain
 
-    private static float Height(float x, float z)
+    // untouched: without trenches and craters, as the ground lay before the war.
+    private static float Height(float x, float z, bool untouched = false)
     {
         Vector2 p = new Vector2(x, z);
         float calm = Calm(p);
@@ -1043,6 +1120,16 @@ public static partial class MapBuilder
         float roughness = x < 10f || x > 92f ? 1.4f : 0.9f;
         h += calm * roughness * Fbm(x, z, 0.02f, 3);
         h += calm * 1.1f * Fbm(x + 400f, z + 400f, 0.006f, 2);
+
+        // No man's land rolls: swells and dips a man can use, long ones and short
+        // ones. Not under the wire and the trenches, where walls and planks have to
+        // meet.
+        float open = calm * Smooth(WireZ1 + 5f, WireZ1 - 14f, Mathf.Abs(z));
+
+        if (open > 0f)
+        {
+            h += open * (NoMansSwell * Fbm(x - 800f, z + 1300f, 0.013f, 2) + NoMansDips * Fbm(x + 1500f, z - 900f, 0.042f, 2));
+        }
 
         // The camps sit on a gentle rise behind each line.
         h += 2.5f * (Smooth(FrontZ + 12f, SpawnZ + 11f, z) + Smooth(FrontZ + 12f, SpawnZ + 11f, -z));
@@ -1062,12 +1149,12 @@ public static partial class MapBuilder
 
         foreach (Trench trench in trenches)
         {
-            if (!trench.bounds.Contains(p))
+            if (untouched || !trench.bounds.Contains(p))
             {
                 continue;
             }
 
-            trench.Nearest(p, out float distance, out float along, true);
+            trench.Nearest(p, out float distance, out float along, !trench.lined);
             float factor = trench.DepthFactor(along);
 
             if (factor <= 0f)
@@ -1078,15 +1165,33 @@ public static partial class MapBuilder
             // Dug by hand, rained on and shelled: the banks wander, mostly
             // outwards (what is planned against them needs the floor), and the
             // earth thrown up along them is not even either.
-            distance = Mathf.Max(0f, distance - 0.15f - 0.4f * Fbm(x + 7100f, z + 7300f, 0.2f, 2));
+            // Behind planks it is cut straight.
+            float straight = trench.Straight(along);
+            distance = Mathf.Max(0f, distance - (1f - straight) * (0.15f + 0.4f * Fbm(x + 7100f, z + 7300f, 0.2f, 2)));
             float depth = trench.DepthAt(along) * factor;
-            carve = Mathf.Max(carve, depth * Bank(trench.halfFloor, trench.halfTop, distance));
+            float planks = trench.linedFloor + (trench.lined ? 0.3f : 0f);   // earth of its own behind those of TrenchTimber
+            float floor = Mathf.Lerp(trench.halfFloor, planks, straight), top = Mathf.Lerp(trench.halfTop, planks + (trench.lined ? 0.6f : 0.45f), straight);
+
+            if (trench.narrows != null && along > trench.Length - trench.bareEnd)
+            {
+                floor = trench.narrows(along) + 0.45f;
+                top = floor + 0.6f;
+            }
+
+            float share = Bank(floor, top, distance), easy = trench.easy ? 1f - Walled(p) : 0f;
+
+            if (easy > 0f)
+            {
+                share = Mathf.Lerp(share, EasyBank(trench.halfFloor, trench.DepthAt(along), distance), easy);
+            }
+
+            carve = Mathf.Max(carve, depth * share);
 
             // Where one trench runs into another.
             if (otherDepth > 0f)
             {
                 carve = Mathf.Max(carve, Mathf.Min(depth, otherDepth)
-                    * Bank(trench.halfFloor, trench.halfTop, SmoothMin(distance, otherDistance, 2.2f)));
+                    * Bank(floor, top, SmoothMin(distance, otherDistance, Mathf.Lerp(2.2f, 0.6f, straight))));
             }
 
             if (distance < otherDistance)
@@ -1095,11 +1200,22 @@ public static partial class MapBuilder
                 otherDepth = depth;
             }
 
-            if (distance > trench.halfTop && distance < trench.halfTop + trench.bermWidth)
+            bool behind = trench.parados != 0 && (z - trench.PointAt(along).y) * trench.parados > 0f;
+            float bermWidth = behind ? ParadosWide : trench.bermWidth;
+
+            if (distance > trench.halfTop && distance < trench.halfTop + bermWidth)
             {
-                berm = Mathf.Max(berm, trench.berm * factor * (1f + 0.7f * Fbm(x - 7300f, z + 7100f, 0.13f, 2))
-                    * Mathf.Sin(Mathf.PI * (distance - trench.halfTop) / trench.bermWidth));
+                berm = Mathf.Max(berm, (behind ? ParadosHigh : trench.berm) * factor * (1f + 0.7f * Fbm(x - 7300f, z + 7100f, 0.13f, 2))
+                    * Mathf.Sin(Mathf.PI * (distance - trench.halfTop) / bermWidth));
             }
+        }
+
+        if (!untouched) carve = Mathf.Max(carve, BunkerFloorCut(p));
+
+        if (!untouched && firingLanes.Count > 0 && Mathf.Abs(z) > SpawnZ - BendAhead - 3f && Mathf.Abs(z) < SpawnZ + 4f)
+        {
+            carve = Mathf.Max(carve, FiringLaneCut(p, h));
+            berm *= 1f - InFiringLane(p, LaneHalf, LaneTop, 0f, out _, out _);
         }
 
         float crater = 0f;
@@ -1110,7 +1226,7 @@ public static partial class MapBuilder
             float dz = z - c.center.y;
             float reach = c.radius * 1.4f;
 
-            if (dx > reach || dx < -reach || dz > reach || dz < -reach)
+            if (untouched || dx > reach || dx < -reach || dz > reach || dz < -reach)
             {
                 continue;
             }
@@ -1136,7 +1252,7 @@ public static partial class MapBuilder
         float villages = Smooth(0f, 6f, DistanceOutside(Village, p)) * Smooth(HamletRadius - 4f, HamletRadius + 2f, Vector2.Distance(p, HamletCenter));
         roadCut = Mathf.Max(roadCut, 0.12f * villages * (1f - Smooth(1.4f, 2.6f, LaneDistance(p))));
 
-        return CanalAndViaduct(x, z, h + berm * (1f - Mathf.Clamp01(carve / 0.3f)) - carve + crater - roadCut);
+        return CanalAndViaduct(x, z, Brook(x, z, h + berm * (1f - Mathf.Clamp01(carve / 0.3f)) - carve + crater - roadCut));
     }
 
     // How much of the full depth there is this far from the middle: all of it on
@@ -1144,6 +1260,34 @@ public static partial class MapBuilder
     private static float Bank(float floor, float top, float distance)
     {
         return 0.87f * (1f - Smooth(floor, top + 0.05f, distance)) + 0.13f * (1f - Smooth(top - 0.35f, top + 0.95f, distance));
+    }
+
+    // The same for a side a man walks up, 45 degrees at most, where no wall stands
+    // before it: the deeper, the wider.
+    private static float EasyBank(float floor, float depth, float distance)
+    {
+        return 1f - Ramp((distance - floor + 0.2f) / (1.85f * Mathf.Max(0.8f, depth)));
+    }
+
+    // 1 at the trench walls of the front line and behind them.
+    private static float Walled(Vector2 p)
+    {
+        float nearest = float.MaxValue;
+
+        foreach ((FortificationType type, Team _, Vector2 at, float yaw) in wirePlans)
+        {
+            if (type != FortificationType.OldTrenchWall || Mathf.Abs(at.x - p.x) > 5f || Mathf.Abs(at.y - p.y) > 5f)
+            {
+                continue;
+            }
+
+            float turn = yaw * Mathf.Deg2Rad;
+            Vector2 along = new Vector2(Mathf.Cos(turn), -Mathf.Sin(turn));
+            Vector2 off = p - at;
+            nearest = Mathf.Min(nearest, (off - along * Mathf.Clamp(Vector2.Dot(off, along), -1.5f, 1.5f)).magnitude);
+        }
+
+        return 1f - Smooth(1.5f, 2.4f, nearest);
     }
 
     // The smaller of two, without the crease where they are alike.
@@ -1186,6 +1330,7 @@ public static partial class MapBuilder
             }
         }
 
+        EaseBanks(heights, origin, step);
         data.SetHeights(0, 0, heights);
         terrain.heightmapPixelError = 3f;
         terrain.drawInstanced = true;
@@ -1199,7 +1344,84 @@ public static partial class MapBuilder
         }
 
         EditorUtility.SetDirty(data);
+        float low = float.MaxValue, high = float.MinValue;
+
+        for (float z = -WireZ1; z <= WireZ1; z += 3f)
+        {
+            for (float x = PlayArea.xMin; x <= PlayArea.xMax; x += 3f)
+            {
+                float natural = Height(x, z, true);
+                if (Mathf.Abs(z) < 8f && x > CanalWestX - 2f && x < CanalEastX + 2f || Mathf.Abs(x - ViaductX) < 8f) continue;
+                low = Mathf.Min(low, natural);
+                high = Mathf.Max(high, natural);
+            }
+        }
+
+        report.AppendLine("No man's land rolls from " + (low - GroundY).ToString("0.0") + " to " + (high - GroundY).ToString("+0.0") + " m");
         report.AppendLine("Terrain " + TerrainSize + " at " + origin + ", " + HeightRes + " samples (" + step.ToString("0.000") + " m apart)");
+    }
+
+    // What is still too steep to walk up in the front trenches (past the ends of their
+    // walls, where shell holes cut into them) slides, as when players dig; boards and
+    // trench walls hold what is behind them.
+    private static void EaseBanks(float[,] heights, Vector3 origin, float step)
+    {
+        foreach (Trench trench in trenches)
+        {
+            if (!trench.easy)
+            {
+                continue;
+            }
+
+            int left = Mathf.FloorToInt((trench.bounds.xMin - origin.x) / step), bottom = Mathf.FloorToInt((trench.bounds.yMin - origin.z) / step);
+            int across = Mathf.CeilToInt(trench.bounds.width / step) + 1, along = Mathf.CeilToInt(trench.bounds.height / step) + 1;
+            var before = new float[along, across];
+            var after = new float[along, across];
+            var boards = new bool[along, across];
+            var walls = new List<Vector3>();
+
+            foreach ((FortificationType type, Team _, Vector2 at, float yaw) in wirePlans)
+            {
+                if (type == FortificationType.OldTrenchWall && trench.bounds.Contains(at)) walls.Add(new Vector3(at.x, at.y, yaw));
+            }
+
+            Vector2 At(int k, int i) => new Vector2(origin.x + (left + i) * step, origin.z + (bottom + k) * step);
+
+            for (int k = 0; k < along; k++)
+            {
+                for (int i = 0; i < across; i++)
+                {
+                    Vector2 p = At(k, i);
+                    after[k, i] = heights[bottom + k, left + i];
+                    before[k, i] = Mathf.Max(after[k, i], Mathf.Clamp01((Height(p.x, p.y, true) - origin.y) / TerrainSize.y));
+
+                    foreach (Trench other in trenches)
+                    {
+                        if (!other.lined || !other.bounds.Contains(p)) continue;
+                        other.Nearest(p, out float distance, out float _);
+                        boards[k, i] |= distance < other.linedFloor + 1.5f;
+                    }
+                }
+            }
+
+            DigRules.Slide(before, after, step, DigRules.WalkSlope / TerrainSize.y, (k, i, dk, di) =>
+            {
+                if (boards[k, i] || boards[k + dk, i + di]) return true;
+                Vector2 p = At(k, i), q = At(k + dk, i + di);
+
+                foreach (Vector3 wall in walls)
+                {
+                    if (Mathf.Abs(wall.x - p.x) < 3f && FortificationManager.TrenchWallBetween(wall, p.x, p.y, q.x, q.y)) return true;
+                }
+
+                return false;
+            });
+
+            for (int k = 0; k < along; k++)
+            {
+                for (int i = 0; i < across; i++) heights[bottom + k, left + i] = after[k, i];
+            }
+        }
     }
 
     // Grass, mud and dirt. No edge may run straight or stop short, or the
@@ -1272,6 +1494,13 @@ public static partial class MapBuilder
                     {
                         m = Mathf.Max(m, 0.85f * Smooth(1.55f, 0.8f, u));
                     }
+                }
+
+                // Wet earth along the brook.
+                if (Mathf.Abs(z) < 28f && BrookOpen(x) > 0.5f && (x < CanalWestX || x > CanalEastX - 4f))
+                {
+                    float bank = BrookDistance(x, z) + ragged * 1.1f;
+                    m = Mathf.Max(m, 0.95f * Smooth(BrookTop + 1.6f, BrookFloor + 0.4f, bank));
                 }
 
                 foreach (Trench trench in trenches)
@@ -1727,7 +1956,16 @@ public static partial class MapBuilder
             ("main bridge", new Vector2(MainBridgeX - 0.8f, -24f), new Vector2(MainBridgeX - 0.8f, 24f)),
             ("west bridge", new Vector2(WestBridgeX, -24f), new Vector2(WestBridgeX, 24f)),
             ("viaduct north ramp", new Vector2(ViaductX, ViaductEndZ - 14f), new Vector2(ViaductX, ViaductEndZ + ViaductRampLength + 0.5f)),
-            ("viaduct south ramp", new Vector2(ViaductX, -ViaductEndZ + 14f), new Vector2(ViaductX, -ViaductEndZ - ViaductRampLength - 0.5f))
+            ("viaduct south ramp", new Vector2(ViaductX, -ViaductEndZ + 14f), new Vector2(ViaductX, -ViaductEndZ - ViaductRampLength - 0.5f)),
+            ("road over the brook", new Vector2(RoadX(-28f), -28f), new Vector2(RoadX(-4f), -4f)),
+            ("through the brook, west", new Vector2(-45f, 2f), new Vector2(-45f, 22f)),
+            ("through the brook, east", new Vector2(134f, -20f), new Vector2(134f, 2f)),
+            ("footbridge, west", new Vector2(FootbridgeX[0], BrookZ(FootbridgeX[0]) - 6f), new Vector2(FootbridgeX[0], BrookZ(FootbridgeX[0]) + 6f)),
+            ("footbridge, east", new Vector2(FootbridgeX[1], BrookZ(FootbridgeX[1]) - 6f), new Vector2(FootbridgeX[1], BrookZ(FootbridgeX[1]) + 6f)),
+            ("out at the head of the canal", new Vector2(20f, 1.5f), new Vector2(10f, 7f)),
+            ("out of the Allied spawn trench", new Vector2(45f, SpawnZ), new Vector2(45f, SpawnZ - 24f)),
+            ("out of the Central spawn trench", new Vector2(45f, -SpawnZ), new Vector2(45f, -SpawnZ + 24f)),
+            ("up to the Allied guns", new Vector2(14.5f, 198.1f), new Vector2(23f, 198.7f))
         };
 
         foreach (var walk in walks)
@@ -1803,14 +2041,14 @@ public static partial class MapBuilder
         {
             // Gameplay wire: the server builds it, colliders and all, at
             // the start of each round. Only markers live in the scene.
-            if (group.name == "Wire" || group.name == "Trench Walls" || group.name == "Objective B Spawns")
+            if (group.name == "Wire" || group.name == "Trench Walls" || group.name == "Barricades" || group.name == "Objective B Spawns")
             {
                 continue;
             }
 
             foreach (Transform piece in group)
             {
-                if (piece.name == "Canal Water")
+                if (piece.name.Contains(" Water") || IsLooseShell(piece.name))
                 {
                     continue;   // water is walked through
                 }
@@ -1868,9 +2106,9 @@ public static partial class MapBuilder
 
     private static void MoveSpawnAreas()
     {
-        // Spawn points along the straight middle of the spawn trench, on its
-        // floor, either side of the ramp the road starts from.
-        float[] pointX = { 30.5f, 33.5f, 40f, 50f, 56.5f, 59.5f };
+        // Spawn points in the middle of the spawn trench, on its floor: either side of
+        // the ramp the road starts from, and in the traverses next to it.
+        float[] pointX = { 28.6f, 30.8f, 40f, 50f, 59.2f, 61.4f };
 
         foreach (TeamSpawnArea area in Object.FindObjectsByType<TeamSpawnArea>(FindObjectsInactive.Include))
         {
@@ -1895,8 +2133,8 @@ public static partial class MapBuilder
             for (int i = 0; i < area.transform.childCount; i++)
             {
                 Transform child = area.transform.GetChild(i);
-                float x = pointX[i % pointX.Length];
-                child.SetPositionAndRotation(new Vector3(x, GroundAt(x, z) + 0.1f, z), area.transform.rotation);
+                float x = pointX[i % pointX.Length], zThere = TrenchFrame(spawnTrenchBySide[side], x, side).origin.y;
+                child.SetPositionAndRotation(new Vector3(x, GroundAt(x, zThere) + 0.1f, zThere), area.transform.rotation);
                 EditorUtility.SetDirty(child);
                 points.Append(" " + child.position.ToString("0.0"));
             }
@@ -1964,7 +2202,7 @@ public static partial class MapBuilder
         FortificationVisuals visuals = FortificationVisuals.Load();
         TerrainDigManager dig = Object.FindAnyObjectByType<TerrainDigManager>(FindObjectsInactive.Include);
         float digDepth = dig != null ? dig.maxDigDepth : 1f;
-        int low = 0, high = 0, walls = 0;
+        int low = 0, high = 0, walls = 0, other = 0;
 
         foreach (var plan in wirePlans)
         {
@@ -1973,8 +2211,16 @@ public static partial class MapBuilder
                 continue;
             }
 
-            bool wall = plan.type == FortificationType.TrenchWall;
-            float y = GroundAt(plan.at.x, plan.at.y);
+            bool wall = FortificationManager.IsTrenchWall(plan.type);
+            Vector2 at = plan.at;
+
+            if (plan.type == FortificationType.LowWire || plan.type == FortificationType.HighWire)
+            {
+                at = OnFirmGround(plan.at, plan.yaw, plan.type, out float air);
+                if (air > 0.6f) continue;     // no room for it there
+            }
+
+            float y = GroundAt(at.x, at.y);
 
             if (wall)
             {
@@ -1985,12 +2231,12 @@ public static partial class MapBuilder
             }
             var marker = new GameObject((plan.team == Team.AlliedPowers ? "Allied " : "Central ") + plan.type);
             marker.transform.SetParent(wall ? wallGroup : group, false);
-            marker.transform.SetPositionAndRotation(new Vector3(plan.at.x, y, plan.at.y), Quaternion.Euler(0f, plan.yaw, 0f));
+            marker.transform.SetPositionAndRotation(new Vector3(at.x, y, at.y), Quaternion.Euler(0f, plan.yaw, 0f));
             MapFortification fortification = marker.AddComponent<MapFortification>();
             fortification.type = plan.type;
             fortification.team = plan.team;
 
-            GameObject prefab = visuals != null ? visuals.GetPrefab(plan.type) : null;
+            GameObject prefab = visuals != null ? visuals.GetPrefab(plan.type, marker.transform.position) : null;
 
             if (prefab != null)
             {
@@ -2001,6 +2247,10 @@ public static partial class MapBuilder
                 if (plan.type == FortificationType.HighWire)
                 {
                     preview.transform.localScale *= 1.3f;
+                }
+                else if (plan.type == FortificationType.DuckBoards)
+                {
+                    preview.transform.localScale = Vector3.Scale(preview.transform.localScale, new Vector3(2f, 1f, 1f));
                 }
 
                 foreach (Collider c in preview.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
@@ -2015,11 +2265,11 @@ public static partial class MapBuilder
                 foreach (Rigidbody b in preview.GetComponentsInChildren<Rigidbody>(true)) Object.DestroyImmediate(b);
             }
 
-            if (wall) walls++; else if (plan.type == FortificationType.HighWire) high++; else low++;
+            if (wall) walls++; else if (plan.type == FortificationType.HighWire) high++; else if (plan.type == FortificationType.LowWire) low++; else other++;
         }
 
-        report.AppendLine("Gameplay wire: " + low + " low + " + high + " high; trench walls: " + walls
-            + " (base on the dig limit, " + digDepth + " m under flat ground; built by the server each round)");
+        report.AppendLine("Gameplay wire: " + low + " low + " + high + " high; trench walls: " + walls + ", sandbags, duckboards and fire steps: " + other
+            + " (walls on the dig limit, " + digDepth + " m under flat ground; built by the server each round)");
     }
 
     // Three objectives, letters north to south: the Allied front trench (A),
@@ -2084,6 +2334,7 @@ public static partial class MapBuilder
         keep.transform.localScale = Vector3.one * 22f;
         Transform spawns = new GameObject("Objective B Spawns").transform;
         spawns.SetParent(GameObject.Find(RootName).transform, false);
+        keep.dugoutMargin = 14f;    // nothing but canal in it: the quays on both sides
         keep.alliedSpawnPoints = MakeBridgeheadSpawns(spawns, 1);
         keep.centralSpawnPoints = MakeBridgeheadSpawns(spawns, -1);
         EditorUtility.SetDirty(keep);
@@ -2637,17 +2888,21 @@ public static partial class MapBuilder
         Plan("Veh_Whippet_Destroyed_01", new Vector2(33.5f, CanalZ + 0.6f), 82f, 1f, 0.1f, 0f, "Canal");
     }
 
+    private const float CanalWaterY = CanalBedY + 0.18f;
+    private const float CanalWaterHalf = CanalHalfBed + 2f * CanalBank + CanalRampWidth + 4f;
+
     private static void PlaceCanalWater(Transform root)
     {
         Material water = CanalWaterMaterial();
-        // Further than it is wet: the ground cuts it off, not a straight edge.
-        float west = CanalWestX + CanalRamp - 2f;
-        float east = CanalEastX - CanalRamp + 2f;
+        // Much further than it is wet: the ground cuts it off, not a straight edge,
+        // and who digs into the bank finds the water there too.
+        float west = CanalWestX - 4f;
+        float east = CanalEastX + 4f;
         GameObject plane = GameObject.CreatePrimitive(PrimitiveType.Plane);
         plane.name = "Canal Water";
         plane.transform.SetParent(root, false);
-        plane.transform.position = new Vector3((west + east) * 0.5f, CanalBedY + 0.18f, CanalZ);
-        plane.transform.localScale = new Vector3((east - west) / 10f, 1f, (CanalHalfBed + CanalBank + 1.2f) * 2f / 10f);
+        plane.transform.position = new Vector3((west + east) * 0.5f, CanalWaterY, CanalZ);
+        plane.transform.localScale = new Vector3((east - west) / 10f, 1f, CanalWaterHalf * 2f / 10f);
         Object.DestroyImmediate(plane.GetComponent<Collider>());
 
         if (water != null)
@@ -2734,13 +2989,13 @@ public static partial class MapBuilder
     // ---------------------------------------------------------------- village
 
     // The village round the canal crossing, the same on both banks
-    // (mirrored). Along the canal a towpath: trench walls facing across the
+    // (mirrored). Along the canal a towpath: sandbags facing across the
     // water, cargo and a wrecked tank for cover. Behind it a street along
     // each quay and the main street up from the bridge, lined with rows of
     // houses (mostly ruins), yards and fences at the back, one pillbox.
     private const float QuayStreetZ = 22f;
     private const float BackStreetZ = 44f;
-    private const float TowpathWallZ = 11.5f;   // far enough from the canal that the walls stand full height
+    private const float TowpathWallZ = 11.5f;
 
     // Row buildings are house sized; the preset ruins (12-14 m compounds)
     // stand on their own.
@@ -2805,12 +3060,12 @@ public static partial class MapBuilder
                 }
             }
 
-            // The towpath: trench walls facing across the canal, either side
+            // The towpath: sandbags facing across the canal, either side
             // of the bridge, built for the team on that bank every round.
             foreach (float x in new[] { 31.6f, 34.7f, 52.4f, 55.5f })
             {
                 Vector2 at = new Vector2(x, TowpathWallZ * side);
-                wirePlans.Add((FortificationType.TrenchWall, team, at, side > 0 ? 0f : 180f));
+                wirePlans.Add((FortificationType.Sandbags, team, at, side > 0 ? 0f : 180f));
                 occupied.Add(new Vector3(at.x, at.y, 1.7f));
                 details++;
             }
@@ -2894,7 +3149,7 @@ public static partial class MapBuilder
         }
 
         rng = mapRng;
-        report.AppendLine("Village: " + buildings + " buildings in rows, " + details + " other pieces (towpath trench walls, cover, yards)");
+        report.AppendLine("Village: " + buildings + " buildings in rows, " + details + " other pieces (towpath sandbags, cover, yards)");
         var fails = new List<string>();
         foreach (var pair in rowFails) fails.Add(pair.Key + " x" + pair.Value);
         report.AppendLine("  row misses: " + string.Join("; ", fails));
@@ -3375,7 +3630,7 @@ public static partial class MapBuilder
         {
             if (!skip(at))
             {
-                wirePlans.Add((FortificationType.TrenchWall, team, at, yaw));
+                wirePlans.Add((FortificationType.OldTrenchWall, team, at, yaw));
             }
         }
     }
@@ -3416,7 +3671,7 @@ public static partial class MapBuilder
             for (int w = 0; w < count; w++)
             {
                 Vector2 centreLine = a + along * (first + w * TrenchWallLength);
-                yield return (centreLine + towardEnemy * (trench.halfFloor + 0.25f), Mathf.Repeat(yaw, 360f));
+                yield return (centreLine + towardEnemy * (trench.halfFloor + TimberHalfThick), Mathf.Repeat(yaw, 360f));
             }
         }
     }
@@ -3425,9 +3680,10 @@ public static partial class MapBuilder
     // body towards the enemy, sunk so the door sill is at ground level.
     private static void PlanBunker(Vector2 door, int side, string group)
     {
-        Plan("Bld_Bunker_01", door, side > 0 ? 180f : 0f, BunkerScale, BunkerSillHeight * BunkerScale - 0.03f, 0f, group);
+        Plan("Bld_Bunker_01", door, side > 0 ? 180f : 0f, BunkerScale, BunkerSillHeight * BunkerScale - 0.03f, 0f, group);     // on its floor (BunkerFloorCut)
         Reserve(door - new Vector2(0f, 1.35f * BunkerScale * side), 3.2f * BunkerScale, 4f);
         bunkerSpots.Add(door - new Vector2(0f, 1.35f * BunkerScale * side));
+        bunkerDoors.Add((door, side, group));
     }
 
     private static void Reserve(Vector2 at, float radius, float falloff)
@@ -3463,8 +3719,10 @@ public static partial class MapBuilder
 
     private static bool NearTrench(Vector2 p, float distance)
     {
-        foreach (Trench trench in trenches)
+        foreach (Trench now in trenches)
         {
+            if (now.added) continue;
+            Trench trench = now.former ?? now;
             if (!trench.bounds.Contains(p)) continue;
             trench.Nearest(p, out float d, out _);
             if (d < trench.halfTop + distance) return true;
@@ -3607,7 +3865,7 @@ public static partial class MapBuilder
     {
         prefabPaths = new Dictionary<string, string>();
 
-        foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { PackFolder + "/Prefabs" }))
+        foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { PackFolder + "/Prefabs", TrenchKitSetup.Folder }))
         {
             string path = AssetDatabase.GUIDToAssetPath(guid);
             prefabPaths[Path.GetFileNameWithoutExtension(path)] = path;
@@ -3648,6 +3906,14 @@ public static partial class MapBuilder
         Shoot(folder, prefix + "-18-east-flank", new Vector3(88f, 32f, 70f), Quaternion.Euler(30f, 180f, 0f), 0f);
         Shoot(folder, prefix + "-19-battery", Eye(90f, 30f), Quaternion.Euler(4f, 10f, 0f), 0f);
         Shoot(folder, prefix + "-20-map-edge", Eye(60f, SpawnZ + 12f) + Vector3.up * 2f, Quaternion.Euler(3f, 10f, 0f), 0f);
+        Shoot(folder, prefix + "-39-no-mans-land-west", Eye(10f, FrontZ - 18f), Quaternion.Euler(1f, 195f, 0f), 0f);
+        Shoot(folder, prefix + "-40-no-mans-land-low", new Vector3(110f, GroundAt(110f, 118f) + 7f, 118f), Quaternion.Euler(7f, 215f, 0f), 0f);
+        Shoot(folder, prefix + "-41-brook-west", new Vector3(-58f, GroundAt(-58f, 2f) + 6f, 0f), Quaternion.Euler(16f, 62f, 0f), 0f);
+        Shoot(folder, prefix + "-42-canal-head", new Vector3(31f, 6f, 1f), Quaternion.Euler(18f, 270f, 0f), 0f);
+        Shoot(folder, prefix + "-43-brook-east", new Vector3(78f, 11f, 5f), Quaternion.Euler(20f, 118f, 0f), 0f);
+        Shoot(folder, prefix + "-44-brook-road", new Vector3(127f, GroundAt(127f, -10f) + 4f, -8f), Quaternion.Euler(16f, 236f, 0f), 0f);
+        Shoot(folder, prefix + "-46-footbridge", new Vector3(FootbridgeX[0] - 7f, GroundAt(FootbridgeX[0] - 7f, 4f) + 2.6f, 4f), Quaternion.Euler(12f, 48f, 0f), 0f);
+        Shoot(folder, prefix + "-45-middle-from-above", new Vector3(45f, 60f, 0f), Quaternion.Euler(90f, 0f, 0f), 75f);
         Shoot(folder, prefix + "-26-no-mans-land", Eye(45f, FrontZ - 4f) + Vector3.up * 1f, Quaternion.Euler(3f, 180f, 0f), 0f);
         Shoot(folder, prefix + "-27-far-front-west", Eye(-40f, FrontZ + 3f) + Vector3.up * 2f, Quaternion.Euler(3f, 265f, 0f), 0f);
         Shoot(folder, prefix + "-28-old-line", Eye(10f, OldLineZ + 12f) + Vector3.up * 1f, Quaternion.Euler(4f, 160f, 0f), 0f);
@@ -3656,6 +3922,39 @@ public static partial class MapBuilder
         Shoot(folder, prefix + "-31-flank-wire-overhead", new Vector3(110f, 60f, 95f), Quaternion.Euler(55f, 200f, 0f), 0f);
         Shoot(folder, prefix + "-32-front-past-the-line-east", new Vector3(118f, 20f, 112f), Quaternion.Euler(12f, 74f, 0f), 0f);
         Shoot(folder, prefix + "-33-front-past-the-line-west", new Vector3(-12f, 20f, 112f), Quaternion.Euler(12f, -74f, 0f), 0f);
+        Shoot(folder, prefix + "-34-finished-bay", Eye(20.6f, FrontZ + 0.5f), Quaternion.Euler(4f, 90f, 0f), 0f);
+        Shoot(folder, prefix + "-35-finished-bay-above", new Vector3(24f, GroundAt(24f, FrontZ) + 9f, FrontZ + 11f), Quaternion.Euler(36f, 175f, 0f), 0f);
+        Shoot(folder, prefix + "-36-communication-trench", Eye(Junctions[1].bend + 5f, SpawnZ - 21f), Quaternion.Euler(3f, -28f, 0f), 0f);
+        Shoot(folder, prefix + "-47-spawn-line-plan", new Vector3(45f, 120f, SpawnZ - 34f), Quaternion.Euler(90f, 0f, 0f), 50f);
+        Shoot(folder, prefix + "-48-junction-above", new Vector3(Junctions[1].bend, GroundAt(Junctions[1].bend, SpawnZ) + 17f, SpawnZ + 9f), Quaternion.Euler(50f, 180f, 0f), 0f);
+        {
+            (Vector2 step, Vector2 turn) = firingLanes[1];
+            Vector2 way = (turn - step).normalized, at = step + way * 1.5f;
+            Shoot(folder, prefix + "-49-rifle-step", new Vector3(at.x, GroundAt(at.x, at.y) + 2.32f, at.y), Quaternion.Euler(4f, FacingYaw(way), 0f), 0f);
+            var mouth = new Vector2(Junctions[1].mouth, SpawnZ);
+            Vector2 leg = (turn - mouth).normalized, stand = mouth + leg * 0.5f;
+            Shoot(folder, prefix + "-50-barricade", Eye(stand.x, stand.y), Quaternion.Euler(4f, FacingYaw(leg), 0f), 0f);
+        }
+        foreach ((string shot, int which) in new[] { ("51-way-spawn-bunker", 3), ("52-way-front-bunker", 0), ("53-way-flank-bunker", 7) })
+        {
+            Trench way = coveredWays[which].way;
+            Vector2 stand = way.PointAt(way.Length - 6.5f), door = way.PointAt(way.Length), above = way.PointAt(way.Length - 9f) + (stand - door).normalized * 9f + new Vector2(5f, 0f);
+            Shoot(folder, prefix + "-" + shot, Eye(stand.x, stand.y), Quaternion.Euler(-3f, FacingYaw(door - stand), 0f), 0f);
+            Vector2 look = door - above;
+            Shoot(folder, prefix + "-" + shot + "-above", new Vector3(above.x, GroundAt(above.x, above.y) + 13f, above.y), Quaternion.Euler(36f, FacingYaw(look), 0f), 0f);
+        }
+
+        Shoot(folder, prefix + "-54-light-railway", Eye(44.5f, 226f), Quaternion.Euler(9f, 204f, 0f), 0f);
+        Shoot(folder, prefix + "-55-light-railway-branch", Eye(43f, 211f) + Vector3.up * 3.4f, Quaternion.Euler(19f, 262f, 0f), 0f);
+        GameObject signs = GameObject.Find("Trench Signs");
+        if (signs != null && signs.transform.childCount > 1)
+        {
+            Transform sign = signs.transform.GetChild(1);
+            Shoot(folder, prefix + "-57-trench-sign", sign.position - sign.forward * 2.4f + Vector3.up * 0.15f, Quaternion.LookRotation(Vector3.ProjectOnPlane(sign.forward, Vector3.up)), 0f);
+        }
+        Shoot(folder, prefix + "-56-light-railway-end", Eye(42f, 175.5f), Quaternion.Euler(10f, 196f, 0f), 0f);
+        Shoot(folder, prefix + "-37-spawn-trench-ramp", Eye(45f, SpawnZ - 6f), Quaternion.Euler(8f, 0f, 0f), 0f);
+        Shoot(folder, prefix + "-38-spawn-trench-above", new Vector3(20f, GroundAt(20f, SpawnZ) + 14f, SpawnZ - 17f), Quaternion.Euler(36f, 20f, 0f), 0f);
         Shoot(folder, prefix + "-21-viaduct-length", Eye(72f, 52f) + Vector3.up * 4f, Quaternion.Euler(8f, 196f, 0f), 0f);
         Shoot(folder, prefix + "-12-bunker-door", Eye(25f, SpawnZ - 4f), Quaternion.Euler(8f, 180f, 0f), 0f);
         Shoot(folder, prefix + "-9-central-base", Eye(45f, -(SpawnZ + 13f)) + Vector3.up * 3f, Quaternion.Euler(10f, 0f, 0f), 0f);

@@ -204,12 +204,12 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
-        public void TheLmgIsTheOnlyDeployedWeapon()
+        public void OnlyTheLmgsAreDeployed()
         {
             foreach (var id in AllWeapons)
             {
                 var p = WeaponProfiles.Get(id);
-                if (id == WeaponId.Lmg)
+                if (WeaponProfiles.IsLmg(id))
                 {
                     Assert.That(p.requiresDeploySetup, Is.True);
                     Assert.That(p.deploySetupTime, Is.GreaterThan(0f),
@@ -239,12 +239,37 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
+        public void TheLmgsShootAlike()
+        {
+            foreach (var id in new[] { WeaponId.Mg08, WeaponId.Mg42 })
+            {
+                var gun = WeaponProfiles.Get(id);
+                Assert.That(gun.displayName, Is.Not.EqualTo(WeaponProfiles.Get(WeaponId.Lmg).displayName));
+                gun.displayName = WeaponProfiles.Get(WeaponId.Lmg).displayName;
+                Assert.That(gun, Is.EqualTo(WeaponProfiles.Get(WeaponId.Lmg)));
+            }
+        }
+
+        [Test]
+        public void ThePistolsShootAlike()
+        {
+            foreach (var id in new[] { WeaponId.M1911, WeaponId.C96 })
+            {
+                var gun = WeaponProfiles.Get(id);
+                Assert.That(WeaponProfiles.IsPistol(id), Is.True);
+                Assert.That(gun.displayName, Is.Not.EqualTo(WeaponProfiles.Get(WeaponId.Pistol).displayName));
+                gun.displayName = WeaponProfiles.Get(WeaponId.Pistol).displayName;
+                Assert.That(gun, Is.EqualTo(WeaponProfiles.Get(WeaponId.Pistol)));
+            }
+        }
+
+        [Test]
         public void TheLmgIsTheFastestFiringWeapon()
         {
             var lmg = WeaponProfiles.Get(WeaponId.Lmg).fireInterval;
             foreach (var id in AllWeapons)
             {
-                if (id == WeaponId.Lmg) continue;
+                if (WeaponProfiles.IsLmg(id)) continue;
                 Assert.That(lmg, Is.LessThan(WeaponProfiles.Get(id).fireInterval),
                     $"{id} fires faster than the automatic weapon");
             }

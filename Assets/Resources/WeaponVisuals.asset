@@ -45,6 +45,8 @@ MonoBehaviour:
       cantTurn: {x: 10, y: 0, z: 14}
       boltPart: WWII_Recon_B_Bolt
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0.0738516, z: 0}
       round: {fileID: 2330720787013127787, guid: 5c1ff5106c7f25641a1a0785c331c2c5, type: 3}
@@ -56,6 +58,7 @@ MonoBehaviour:
         move: 0
         back: 0.007
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
@@ -91,6 +94,8 @@ MonoBehaviour:
       cantTurn: {x: 16, y: 0, z: 38}
       boltPart: 
       magPart: WWII_Rifle_A_Mag
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -102,6 +107,7 @@ MonoBehaviour:
         move: 0
         back: 0.007
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
@@ -109,6 +115,7 @@ MonoBehaviour:
         move: 1
         back: 0.075
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
@@ -149,6 +156,8 @@ MonoBehaviour:
       cantTurn: {x: 16, y: 0, z: 42}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: ShotGun_B_BarrelGuard
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 7435456235941475909, guid: 278a17b6858011643b04fcef54d119e9, type: 3}
@@ -160,16 +169,17 @@ MonoBehaviour:
         move: 0
         back: 0.007
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
   - weapon: 4
-    model: {fileID: 1768742856745986826, guid: 04d33a3ab7d2b8245a0c7c49473d8396, type: 3}
+    model: {fileID: 1757240874935311667, guid: c1947a9ed750ed64281deabd9172797d, type: 3}
     modelScale: 1
-    modelOffset: {x: 0, y: 0, z: -0.26}
-    aimPosition: {x: 0, y: -0.17, z: 0.44}
+    modelOffset: {x: 0, y: -0.005, z: -0.076}
+    aimPosition: {x: 0, y: -0.057, z: 0.596}
     aimEuler: {x: 0, y: 0, z: 0}
-    muzzle: {x: 0, y: 0.06937495, z: 1.05675}
+    muzzle: {x: -0.000003427267, y: 0.0000063702464, z: 0.6304014}
     hiddenParts: []
     partMaterials: []
     scopeOverlay: 0
@@ -177,64 +187,55 @@ MonoBehaviour:
       valid: 1
       forward: {x: 0, y: 0, z: 1}
       up: {x: 0, y: 1, z: 0}
-      rightGrip: {x: 0.000000033527613, y: -0.10481945, z: -0.09647094}
+      rightGrip: {x: 0.0000000037252903, y: -0.13089971, z: -0.3006653}
       rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
       rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
       leftHand: 1
-      leftGrip: {x: 0.000000033527613, y: 0.08061609, z: 0.21}
+      leftGrip: {x: 0.0000000037252903, y: 0.000004148539, z: 0.05976139}
       leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
       leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
       bolt: 0
       boltPoint: {x: 0, y: 0, z: 0}
       load: 1
-      loadPoint: {x: -0.10210715, y: 0.09875001, z: 0.098000005}
-      loadOffset: {x: -0.026046537, y: -0.026330452, z: -0.031784985}
-      loadEuler: {x: 304.53226, y: 128.57376, z: 79.83739}
-      loadPush: {x: 1, y: 0, z: 0}
-      cantMove: {x: 0.02, y: -0.05, z: 0}
-      cantTurn: {x: -4, y: 0, z: 16}
+      loadPoint: {x: -0.044999998, y: 0.090037264, z: -0.14536673}
+      loadOffset: {x: -0.025649348, y: 0.022, z: -0.03521521}
+      loadEuler: {x: 90, y: 26.821981, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+      cantMove: {x: -0.05, y: 0.07, z: 0.03}
+      cantTurn: {x: -6, y: 0, z: -20}
       boltPart: 
-      magPart: 
+      magPart: Wep_Mg_Lewis_Magazine_01
+      magTurn: 7.6595745
+      magAxis: {x: 0.0000000037252903, y: 0.04803726, z: -0.14536673}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
-      round: {fileID: 6099579825860489827, guid: 4f43cd261349c4542b74ab74df00328d, type: 3}
+      round: {fileID: 0}
       roundOffset: {x: 0, y: 0, z: 0}
       roundEuler: {x: 0, y: 0, z: 0}
       roundScale: 1
       moving:
-      - name: WWII_LMG_A_Trigger
+      - name: Wep_Mg_Lewis_Trigger_01
         move: 0
         back: 0.007
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
-      - name: WWII_LMG_A_Bolt
-        move: 1
-        back: 0.05
-        degrees: 0
-        pivot: {x: 0, y: 0, z: 0}
-        knee: {x: 0, y: 0, z: 0}
-        block: {x: 0, y: 0, z: 0}
-      - name: WWII_LMG_A_Cover
-        move: 5
-        back: 0
-        degrees: 40
-        pivot: {x: 0, y: 0.108750015, z: 0.2085}
-        knee: {x: 0, y: 0, z: 0}
-        block: {x: 0, y: 0, z: 0}
-      - name: WWII_LMG_A_Bipod_Left
+      - name: Lewis_Bipod_Left
         move: 6
         back: 0
-        degrees: 82
-        pivot: {x: 0, y: 0.008875081, z: 0.78555644}
+        degrees: 85
+        splay: -25
+        pivot: {x: -0.016, y: -0.058, z: 0.394}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
-      - name: WWII_LMG_A_Bipod_Right
+      - name: Lewis_Bipod_Right
         move: 6
         back: 0
-        degrees: 82
-        pivot: {x: 0, y: 0.008875111, z: 0.78555644}
+        degrees: 85
+        splay: 25
+        pivot: {x: 0.016, y: -0.058, z: 0.394}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
   - weapon: 5
@@ -269,6 +270,8 @@ MonoBehaviour:
       cantTurn: {x: 18, y: -12, z: 24}
       boltPart: 
       magPart: WWII_Pistol_A_Mag
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -280,6 +283,7 @@ MonoBehaviour:
         move: 0
         back: 0.007
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
@@ -287,6 +291,7 @@ MonoBehaviour:
         move: 2
         back: 0
         degrees: 68
+        splay: 0
         pivot: {x: 0, y: 0.03882713, z: -0.11232572}
         knee: {x: 0, y: 0.03882713, z: -0.06291057}
         block: {x: 0, y: 0.03882713, z: -0.0057867724}
@@ -294,6 +299,7 @@ MonoBehaviour:
         move: 3
         back: 0
         degrees: 68
+        splay: 0
         pivot: {x: 0, y: 0.03882713, z: -0.11232572}
         knee: {x: 0, y: 0.03882713, z: -0.06291057}
         block: {x: 0, y: 0.03882713, z: -0.0057867724}
@@ -301,9 +307,254 @@ MonoBehaviour:
         move: 4
         back: 0
         degrees: 68
+        splay: 0
         pivot: {x: 0, y: 0.03882713, z: -0.11232572}
         knee: {x: 0, y: 0.03882713, z: -0.06291057}
         block: {x: 0, y: 0.03882713, z: -0.0057867724}
+  - weapon: 7
+    model: {fileID: 1768742856745986826, guid: 04d33a3ab7d2b8245a0c7c49473d8396, type: 3}
+    modelScale: 1
+    modelOffset: {x: 0, y: 0, z: -0.26}
+    aimPosition: {x: 0, y: -0.17, z: 0.44}
+    aimEuler: {x: 0, y: 0, z: 0}
+    muzzle: {x: 0, y: 0.06937495, z: 1.05675}
+    hiddenParts: []
+    partMaterials: []
+    scopeOverlay: 0
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.000000033527613, y: -0.10481945, z: -0.09647094}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: 0.000000033527613, y: 0.08061609, z: 0.21}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: -0.10210715, y: 0.09875001, z: 0.098000005}
+      loadOffset: {x: -0.026046537, y: -0.026330452, z: -0.031784985}
+      loadEuler: {x: 304.53226, y: 128.57376, z: 79.83739}
+      loadPush: {x: 1, y: 0, z: 0}
+      cantMove: {x: 0.02, y: -0.05, z: 0}
+      cantTurn: {x: -4, y: 0, z: 16}
+      boltPart: 
+      magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
+      pumpPart: 
+      boltAxis: {x: 0, y: 0, z: 0}
+      round: {fileID: 6099579825860489827, guid: 4f43cd261349c4542b74ab74df00328d, type: 3}
+      roundOffset: {x: 0, y: 0, z: 0}
+      roundEuler: {x: 0, y: 0, z: 0}
+      roundScale: 1
+      moving:
+      - name: WWII_LMG_A_Trigger
+        move: 0
+        back: 0.007
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+      - name: WWII_LMG_A_Bolt
+        move: 1
+        back: 0.05
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+      - name: WWII_LMG_A_Cover
+        move: 5
+        back: 0
+        degrees: 40
+        splay: 0
+        pivot: {x: 0, y: 0.108750015, z: 0.2085}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+      - name: WWII_LMG_A_Bipod_Left
+        move: 6
+        back: 0
+        degrees: 82
+        splay: 0
+        pivot: {x: 0, y: 0.008875081, z: 0.78555644}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+      - name: WWII_LMG_A_Bipod_Right
+        move: 6
+        back: 0
+        degrees: 82
+        splay: 0
+        pivot: {x: 0, y: 0.008875111, z: 0.78555644}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+  - weapon: 6
+    model: {fileID: 7240215742334547774, guid: 48072e216e1e1724999d9921f6244bcf, type: 3}
+    modelScale: 1
+    modelOffset: {x: 0, y: -0.005, z: -0.205}
+    aimPosition: {x: 0, y: -0.106, z: 0.69}
+    aimEuler: {x: -1.62, y: 0, z: 0}
+    muzzle: {x: -0.00000011920929, y: 0.030360378, z: 0.652703}
+    hiddenParts: []
+    partMaterials: []
+    scopeOverlay: 0
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.00000011920929, y: -0.039993394, z: -0.2714758}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: -0.00000011920929, y: 0.022665001, z: 0.055323172}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: 0.119798005, y: 0.13580996, z: -0.038438126}
+      loadOffset: {x: -0.032236263, y: 0.021999998, z: -0.02930569}
+      loadEuler: {x: 90, y: 38.480206, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+      cantMove: {x: 0.02, y: 0.05, z: 0.05}
+      cantTurn: {x: -6, y: 0, z: -28}
+      boltPart: 
+      magPart: Wep_MG_MG_08_Magazine_01
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
+      pumpPart: 
+      boltAxis: {x: 0, y: 0, z: 0}
+      round: {fileID: 0}
+      roundOffset: {x: 0, y: 0, z: 0}
+      roundEuler: {x: 0, y: 0, z: 0}
+      roundScale: 1
+      moving:
+      - name: Wep_MG_MG_08_Trigger_01
+        move: 0
+        back: 0.007
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+  - weapon: 8
+    model: {fileID: 3733486225776246850, guid: 0fa1a63b8ded06b459bf5359e350c3c7, type: 3}
+    modelScale: 1
+    modelOffset: {x: -0.000000052154064, y: -0.042485263, z: -0.049039625}
+    aimPosition: {x: 0.00000018050196, y: -0.03897286, z: 0.3}
+    aimEuler: {x: 0, y: 0, z: 0}
+    muzzle: {x: -0.00000012805685, y: 0.060668517, z: 0.17601508}
+    hiddenParts: []
+    partMaterials: []
+    scopeOverlay: 0
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.000000052154064, y: -0.03147788, z: -0.0017163247}
+      rightOffset: {x: 0.01943014, y: -0.0060686003, z: -0.043434463}
+      rightEuler: {x: 357.33047, y: 273.20105, z: 267.7724}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: 0, y: -0.09478088, z: 0.0038845537}
+      loadOffset: {x: -0.011620498, y: -0.02820288, z: -0.038099367}
+      loadEuler: {x: 278.62955, y: 207.08354, z: 0.0000056901154}
+      loadPush: {x: 0, y: 1, z: 0}
+      cantMove: {x: -0.06, y: 0.09, z: 0}
+      cantTurn: {x: 18, y: -12, z: 24}
+      boltPart: 
+      magPart: Wep_Pistol_M1911_Magazine_01
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
+      pumpPart: 
+      boltAxis: {x: 0, y: 0, z: 0}
+      round: {fileID: 0}
+      roundOffset: {x: 0, y: 0, z: 0}
+      roundEuler: {x: 0, y: 0, z: 0}
+      roundScale: 1
+      moving:
+      - name: Wep_Pistol_M1911_Trigger_01
+        move: 0
+        back: 0.007
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+      - name: Wep_Pistol_M1911_Slider_01
+        move: 1
+        back: 0.042
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+  - weapon: 9
+    model: {fileID: 8984823340621876856, guid: 7e83ca97b0064e843a287adc33e14831, type: 3}
+    modelScale: 1
+    modelOffset: {x: 0.000000011175871, y: -0.0339042, z: -0.014436971}
+    aimPosition: {x: 0.00021584894, y: -0.049783204, z: 0.3}
+    aimEuler: {x: 0, y: 0, z: 0}
+    muzzle: {x: -0.000000009546056, y: 0.070474274, z: 0.23202689}
+    hiddenParts: []
+    partMaterials: []
+    scopeOverlay: 0
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.000000011175871, y: -0.040058944, z: -0.036318976}
+      rightOffset: {x: 0.01943014, y: -0.0060686003, z: -0.043434463}
+      rightEuler: {x: 357.33047, y: 273.20105, z: 267.7724}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: 0, y: 0.13459146, z: 0.056877874}
+      loadOffset: {x: -0.03253012, y: 0.03017871, z: -0.0203233}
+      loadEuler: {x: 78.42779, y: 227.48955, z: 180}
+      loadPush: {x: 0, y: -1, z: 0}
+      cantMove: {x: -0.06, y: 0.06, z: 0}
+      cantTurn: {x: 8, y: -6, z: -14}
+      boltPart: 
+      magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
+      pumpPart: 
+      boltAxis: {x: 0, y: 0, z: 0}
+      round: {fileID: 2330720787013127787, guid: 5c1ff5106c7f25641a1a0785c331c2c5, type: 3}
+      roundOffset: {x: 0, y: -0.035, z: 0}
+      roundEuler: {x: 0, y: 0, z: 0}
+      roundScale: 1
+      moving:
+      - name: Wep_Pistol_Mauser_C96_Trigger_01
+        move: 0
+        back: 0.007
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+      - name: Wep_Pistol_Mauser_C96_Slider_01
+        move: 1
+        back: 0.03
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
   shovel: {fileID: 1105500300884264864, guid: 9240eed90e8f6a145a384bf6eac91692, type: 3}
   shovelPosition: {x: 0.32, y: -0.42, z: 0.42}
   shovelEuler: {x: -40, y: -12, z: 90}
@@ -330,6 +581,8 @@ MonoBehaviour:
     cantTurn: {x: 10, y: 0, z: -20}
     boltPart: Wep_Rifle_Gewehr_98_Shutter_01
     magPart: 
+    magTurn: 0
+    magAxis: {x: 0, y: 0, z: 0}
     pumpPart: 
     boltAxis: {x: 0, y: 0.012706041, z: 0}
     round: {fileID: 2330720787013127787, guid: 5c1ff5106c7f25641a1a0785c331c2c5, type: 3}
@@ -341,6 +594,7 @@ MonoBehaviour:
       move: 0
       back: 0.007
       degrees: 0
+      splay: 0
       pivot: {x: 0, y: 0, z: 0}
       knee: {x: 0, y: 0, z: 0}
       block: {x: 0, y: 0, z: 0}
@@ -381,6 +635,8 @@ MonoBehaviour:
       cantTurn: {x: 10, y: 0, z: -20}
       boltPart: Wep_Rifle_LeeEnfield_Shutter_01
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0.015960667, z: 0}
       round: {fileID: 2330720787013127787, guid: 5c1ff5106c7f25641a1a0785c331c2c5, type: 3}
@@ -392,6 +648,7 @@ MonoBehaviour:
         move: 0
         back: 0.007
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
@@ -433,6 +690,8 @@ MonoBehaviour:
       cantTurn: {x: 10, y: 0, z: -20}
       boltPart: Wep_Rifle_Gewehr_98_Shutter_01
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0.012706019, z: 0}
       round: {fileID: 2330720787013127787, guid: 5c1ff5106c7f25641a1a0785c331c2c5, type: 3}
@@ -444,6 +703,7 @@ MonoBehaviour:
         move: 0
         back: 0.007
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
@@ -485,6 +745,8 @@ MonoBehaviour:
       cantTurn: {x: 10, y: 0, z: 14}
       boltPart: WWII_Recon_B_Bolt
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0.0738516, z: 0}
       round: {fileID: 2330720787013127787, guid: 5c1ff5106c7f25641a1a0785c331c2c5, type: 3}
@@ -496,6 +758,7 @@ MonoBehaviour:
         move: 0
         back: 0.007
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
@@ -537,6 +800,8 @@ MonoBehaviour:
       cantTurn: {x: 16, y: 0, z: 38}
       boltPart: 
       magPart: WWII_Rifle_A_Mag
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -548,6 +813,7 @@ MonoBehaviour:
         move: 0
         back: 0.007
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
@@ -555,6 +821,7 @@ MonoBehaviour:
         move: 1
         back: 0.075
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
@@ -596,6 +863,8 @@ MonoBehaviour:
       cantTurn: {x: 16, y: 0, z: 42}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: ShotGun_B_BarrelGuard
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 7435456235941475909, guid: 278a17b6858011643b04fcef54d119e9, type: 3}
@@ -607,6 +876,7 @@ MonoBehaviour:
         move: 0
         back: 0.007
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
@@ -621,84 +891,75 @@ MonoBehaviour:
     stowScale: 0.9232741
   - weapon: 4
     team: 0
-    model: {fileID: 1768742856745986826, guid: 04d33a3ab7d2b8245a0c7c49473d8396, type: 3}
+    model: {fileID: 1757240874935311667, guid: c1947a9ed750ed64281deabd9172797d, type: 3}
     stance: 0
-    gripPosition: {x: -0.10653751, y: 0.07574051, z: 0.012140978}
+    gripPosition: {x: -0.24537587, y: 0.2586382, z: -0.03620528}
     gripEuler: {x: 297.22858, y: 239.65872, z: 212.51031}
-    gripScale: 0.7430335
+    gripScale: 0.9988155
     grips:
       valid: 1
       forward: {x: 0, y: 0, z: 1}
       up: {x: 0, y: 1, z: 0}
-      rightGrip: {x: 0.000000033527613, y: -0.10481945, z: -0.09647094}
+      rightGrip: {x: 0.0000000037252903, y: -0.13089971, z: -0.3006653}
       rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
       rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
       leftHand: 1
-      leftGrip: {x: 0.000000033527613, y: 0.08061609, z: 0.38802907}
+      leftGrip: {x: 0.0000000037252903, y: 0.000004148539, z: 0.05976139}
       leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
       leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
       bolt: 0
       boltPoint: {x: 0, y: 0, z: 0}
       load: 1
-      loadPoint: {x: -0.10210715, y: 0.09875001, z: 0.098000005}
-      loadOffset: {x: -0.026046537, y: -0.026330452, z: -0.031784985}
-      loadEuler: {x: 304.53226, y: 128.57376, z: 79.83739}
-      loadPush: {x: 1, y: 0, z: 0}
-      cantMove: {x: 0.02, y: -0.05, z: 0}
-      cantTurn: {x: -4, y: 0, z: 16}
+      loadPoint: {x: -0.044999998, y: 0.090037264, z: -0.14536673}
+      loadOffset: {x: -0.025649348, y: 0.022, z: -0.03521521}
+      loadEuler: {x: 90, y: 26.821981, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+      cantMove: {x: -0.05, y: 0.07, z: 0.03}
+      cantTurn: {x: -6, y: 0, z: -20}
       boltPart: 
-      magPart: 
+      magPart: Wep_Mg_Lewis_Magazine_01
+      magTurn: 7.6595745
+      magAxis: {x: 0.0000000037252903, y: 0.04803726, z: -0.14536673}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
-      round: {fileID: 6099579825860489827, guid: 4f43cd261349c4542b74ab74df00328d, type: 3}
+      round: {fileID: 0}
       roundOffset: {x: 0, y: 0, z: 0}
       roundEuler: {x: 0, y: 0, z: 0}
       roundScale: 1
       moving:
-      - name: WWII_LMG_A_Trigger
+      - name: Wep_Mg_Lewis_Trigger_01
         move: 0
         back: 0.007
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
-      - name: WWII_LMG_A_Bolt
-        move: 1
-        back: 0.05
-        degrees: 0
-        pivot: {x: 0, y: 0, z: 0}
-        knee: {x: 0, y: 0, z: 0}
-        block: {x: 0, y: 0, z: 0}
-      - name: WWII_LMG_A_Cover
-        move: 5
-        back: 0
-        degrees: 40
-        pivot: {x: 0, y: 0.108750015, z: 0.2085}
-        knee: {x: 0, y: 0, z: 0}
-        block: {x: 0, y: 0, z: 0}
-      - name: WWII_LMG_A_Bipod_Left
+      - name: Lewis_Bipod_Left
         move: 6
         back: 0
-        degrees: 82
-        pivot: {x: 0, y: 0.008875081, z: 0.78555644}
+        degrees: 85
+        splay: -25
+        pivot: {x: -0.016, y: -0.058, z: 0.394}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
-      - name: WWII_LMG_A_Bipod_Right
+      - name: Lewis_Bipod_Right
         move: 6
         back: 0
-        degrees: 82
-        pivot: {x: 0, y: 0.008875111, z: 0.78555644}
+        degrees: 85
+        splay: 25
+        pivot: {x: 0.016, y: -0.058, z: 0.394}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
     leftHand: 1
-    leftHandPosition: {x: -0.04659532, y: 0.03455434, z: 0.38802898}
+    leftHandPosition: {x: -0.034662966, y: -0.034261882, z: 0.05976135}
     leftHandEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
     leftHandOnlyAiming: 0
     stow: 1
     stowBone: 8
-    stowPosition: {x: 0.13644405, y: 0.013534475, z: -0.18419829}
+    stowPosition: {x: 0.010218254, y: -0.1390276, z: -0.18399657}
     stowEuler: {x: 58.374043, y: 272.30765, z: 10.100414}
-    stowScale: 0.743034
+    stowScale: 0.9988161
   - weapon: 5
     team: 0
     model: {fileID: 7867254334354444338, guid: 46ece3819d3463248aef26a50b6eae92, type: 3}
@@ -728,6 +989,8 @@ MonoBehaviour:
       cantTurn: {x: 18, y: -12, z: 24}
       boltPart: 
       magPart: WWII_Pistol_A_Mag
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -739,6 +1002,7 @@ MonoBehaviour:
         move: 0
         back: 0.007
         degrees: 0
+        splay: 0
         pivot: {x: 0, y: 0, z: 0}
         knee: {x: 0, y: 0, z: 0}
         block: {x: 0, y: 0, z: 0}
@@ -746,6 +1010,7 @@ MonoBehaviour:
         move: 2
         back: 0
         degrees: 68
+        splay: 0
         pivot: {x: 0, y: 0.03882713, z: -0.11232572}
         knee: {x: 0, y: 0.03882713, z: -0.06291057}
         block: {x: 0, y: 0.03882713, z: -0.0057867724}
@@ -753,6 +1018,7 @@ MonoBehaviour:
         move: 3
         back: 0
         degrees: 68
+        splay: 0
         pivot: {x: 0, y: 0.03882713, z: -0.11232572}
         knee: {x: 0, y: 0.03882713, z: -0.06291057}
         block: {x: 0, y: 0.03882713, z: -0.0057867724}
@@ -760,6 +1026,7 @@ MonoBehaviour:
         move: 4
         back: 0
         degrees: 68
+        splay: 0
         pivot: {x: 0, y: 0.03882713, z: -0.11232572}
         knee: {x: 0, y: 0.03882713, z: -0.06291057}
         block: {x: 0, y: 0.03882713, z: -0.0057867724}
@@ -772,6 +1039,274 @@ MonoBehaviour:
     stowPosition: {x: 0.21658099, y: -0.010935208, z: 0.049064957}
     stowEuler: {x: 82.953995, y: 164.35052, z: 168.43628}
     stowScale: 0.7729386
+  - weapon: 7
+    team: 0
+    model: {fileID: 1768742856745986826, guid: 04d33a3ab7d2b8245a0c7c49473d8396, type: 3}
+    stance: 0
+    gripPosition: {x: -0.10653751, y: 0.07574051, z: 0.012140978}
+    gripEuler: {x: 297.22858, y: 239.65872, z: 212.51031}
+    gripScale: 0.7430335
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.000000033527613, y: -0.10481945, z: -0.09647094}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: 0.000000033527613, y: 0.08061609, z: 0.38802907}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: -0.10210715, y: 0.09875001, z: 0.098000005}
+      loadOffset: {x: -0.026046537, y: -0.026330452, z: -0.031784985}
+      loadEuler: {x: 304.53226, y: 128.57376, z: 79.83739}
+      loadPush: {x: 1, y: 0, z: 0}
+      cantMove: {x: 0.02, y: -0.05, z: 0}
+      cantTurn: {x: -4, y: 0, z: 16}
+      boltPart: 
+      magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
+      pumpPart: 
+      boltAxis: {x: 0, y: 0, z: 0}
+      round: {fileID: 6099579825860489827, guid: 4f43cd261349c4542b74ab74df00328d, type: 3}
+      roundOffset: {x: 0, y: 0, z: 0}
+      roundEuler: {x: 0, y: 0, z: 0}
+      roundScale: 1
+      moving:
+      - name: WWII_LMG_A_Trigger
+        move: 0
+        back: 0.007
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+      - name: WWII_LMG_A_Bolt
+        move: 1
+        back: 0.05
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+      - name: WWII_LMG_A_Cover
+        move: 5
+        back: 0
+        degrees: 40
+        splay: 0
+        pivot: {x: 0, y: 0.108750015, z: 0.2085}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+      - name: WWII_LMG_A_Bipod_Left
+        move: 6
+        back: 0
+        degrees: 82
+        splay: 0
+        pivot: {x: 0, y: 0.008875081, z: 0.78555644}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+      - name: WWII_LMG_A_Bipod_Right
+        move: 6
+        back: 0
+        degrees: 82
+        splay: 0
+        pivot: {x: 0, y: 0.008875111, z: 0.78555644}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+    leftHand: 1
+    leftHandPosition: {x: -0.04659532, y: 0.03455434, z: 0.38802898}
+    leftHandEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+    leftHandOnlyAiming: 0
+    stow: 1
+    stowBone: 8
+    stowPosition: {x: 0.13644405, y: 0.013534475, z: -0.18419829}
+    stowEuler: {x: 58.374043, y: 272.30765, z: 10.100414}
+    stowScale: 0.743034
+  - weapon: 6
+    team: 0
+    model: {fileID: 7240215742334547774, guid: 48072e216e1e1724999d9921f6244bcf, type: 3}
+    stance: 0
+    gripPosition: {x: -0.16524616, y: 0.29097196, z: -0.04328886}
+    gripEuler: {x: 297.22858, y: 239.65872, z: 212.51031}
+    gripScale: 1.1015939
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.00000011920929, y: -0.039993394, z: -0.2714758}
+      rightOffset: {x: 0.031835772, y: 0.008206528, z: -0.034929078}
+      rightEuler: {x: 355.12094, y: 256.58707, z: 247.21678}
+      leftHand: 1
+      leftGrip: {x: -0.00000011920929, y: 0.022665001, z: 0.055323172}
+      leftOffset: {x: -0.034621935, y: -0.034225486, z: -0.000000027451254}
+      leftEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: 0.119798005, y: 0.13580996, z: -0.038438126}
+      loadOffset: {x: -0.032236263, y: 0.021999998, z: -0.02930569}
+      loadEuler: {x: 90, y: 38.480206, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+      cantMove: {x: 0.02, y: 0.05, z: 0.05}
+      cantTurn: {x: -6, y: 0, z: -28}
+      boltPart: 
+      magPart: Wep_MG_MG_08_Magazine_01
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
+      pumpPart: 
+      boltAxis: {x: 0, y: 0, z: 0}
+      round: {fileID: 0}
+      roundOffset: {x: 0, y: 0, z: 0}
+      roundEuler: {x: 0, y: 0, z: 0}
+      roundScale: 1
+      moving:
+      - name: Wep_MG_MG_08_Trigger_01
+        move: 0
+        back: 0.007
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+    leftHand: 1
+    leftHandPosition: {x: -0.031429045, y: -0.008404029, z: 0.05532312}
+    leftHandEuler: {x: 288.1255, y: 275.63544, z: 4.9747505}
+    leftHandOnlyAiming: 0
+    stow: 1
+    stowBone: 8
+    stowPosition: {x: 0.108184494, y: -0.11704924, z: -0.1751935}
+    stowEuler: {x: 58.374043, y: 272.30765, z: 190.1004}
+    stowScale: 1.1015946
+  - weapon: 8
+    team: 0
+    model: {fileID: 3733486225776246850, guid: 0fa1a63b8ded06b459bf5359e350c3c7, type: 3}
+    stance: 1
+    gripPosition: {x: -0.03983837, y: 0.042570006, z: 0.023728885}
+    gripEuler: {x: 273.81296, y: 327.00995, z: 125.72175}
+    gripScale: 1.0530813
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.000000052154064, y: -0.03147788, z: -0.0017163247}
+      rightOffset: {x: 0.01943014, y: -0.0060686003, z: -0.043434463}
+      rightEuler: {x: 357.33047, y: 273.20105, z: 267.7724}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: 0, y: -0.09478088, z: 0.0038845537}
+      loadOffset: {x: -0.011620498, y: -0.02820288, z: -0.038099367}
+      loadEuler: {x: 278.62955, y: 207.08354, z: 0.0000056901154}
+      loadPush: {x: 0, y: 1, z: 0}
+      cantMove: {x: -0.06, y: 0.09, z: 0}
+      cantTurn: {x: 18, y: -12, z: 24}
+      boltPart: 
+      magPart: Wep_Pistol_M1911_Magazine_01
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
+      pumpPart: 
+      boltAxis: {x: 0, y: 0, z: 0}
+      round: {fileID: 0}
+      roundOffset: {x: 0, y: 0, z: 0}
+      roundEuler: {x: 0, y: 0, z: 0}
+      roundScale: 1
+      moving:
+      - name: Wep_Pistol_M1911_Trigger_01
+        move: 0
+        back: 0.007
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+      - name: Wep_Pistol_M1911_Slider_01
+        move: 1
+        back: 0.042
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+    leftHand: 0
+    leftHandPosition: {x: 0, y: 0, z: 0}
+    leftHandEuler: {x: 0, y: 0, z: 0}
+    leftHandOnlyAiming: 0
+    stow: 1
+    stowBone: 0
+    stowPosition: {x: 0.21601398, y: 0.046863776, z: 0.008434974}
+    stowEuler: {x: 82.953995, y: 164.35052, z: 168.43628}
+    stowScale: 1.053082
+  - weapon: 9
+    team: 0
+    model: {fileID: 8984823340621876856, guid: 7e83ca97b0064e843a287adc33e14831, type: 3}
+    stance: 1
+    gripPosition: {x: -0.046358895, y: 0.07537092, z: 0.025822384}
+    gripEuler: {x: 273.81296, y: 327.00995, z: 125.72175}
+    gripScale: 0.96061605
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.000000011175871, y: -0.040058944, z: -0.036318976}
+      rightOffset: {x: 0.01943014, y: -0.0060686003, z: -0.043434463}
+      rightEuler: {x: 357.33047, y: 273.20105, z: 267.7724}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 1
+      loadPoint: {x: 0, y: 0.13459146, z: 0.056877874}
+      loadOffset: {x: -0.03253012, y: 0.03017871, z: -0.0203233}
+      loadEuler: {x: 78.42779, y: 227.48955, z: 180}
+      loadPush: {x: 0, y: -1, z: 0}
+      cantMove: {x: -0.06, y: 0.06, z: 0}
+      cantTurn: {x: 8, y: -6, z: -14}
+      boltPart: 
+      magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
+      pumpPart: 
+      boltAxis: {x: 0, y: 0, z: 0}
+      round: {fileID: 2330720787013127787, guid: 5c1ff5106c7f25641a1a0785c331c2c5, type: 3}
+      roundOffset: {x: 0, y: -0.035, z: 0}
+      roundEuler: {x: 0, y: 0, z: 0}
+      roundScale: 1
+      moving:
+      - name: Wep_Pistol_Mauser_C96_Trigger_01
+        move: 0
+        back: 0.007
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+      - name: Wep_Pistol_Mauser_C96_Slider_01
+        move: 1
+        back: 0.03
+        degrees: 0
+        splay: 0
+        pivot: {x: 0, y: 0, z: 0}
+        knee: {x: 0, y: 0, z: 0}
+        block: {x: 0, y: 0, z: 0}
+    leftHand: 0
+    leftHandPosition: {x: 0, y: 0, z: 0}
+    leftHandEuler: {x: 0, y: 0, z: 0}
+    leftHandOnlyAiming: 0
+    stow: 1
+    stowBone: 0
+    stowPosition: {x: 0.2172821, y: 0.047866717, z: 0.021600578}
+    stowEuler: {x: 82.953995, y: 164.35052, z: 168.43628}
+    stowScale: 0.96061677
   worldItems:
   - id: Grenade.Frag
     model: {fileID: 7389431462545359409, guid: 015ccf6faae2e92488353d9bca615885, type: 3}
@@ -801,6 +1336,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -843,6 +1380,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -885,6 +1424,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -927,6 +1468,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -969,6 +1512,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -1011,6 +1556,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -1053,6 +1600,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -1095,6 +1644,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -1137,6 +1688,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -1179,6 +1732,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -1221,6 +1776,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -1263,6 +1820,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -1305,6 +1864,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -1347,6 +1908,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -1389,6 +1952,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}
@@ -1431,6 +1996,8 @@ MonoBehaviour:
       cantTurn: {x: 12, y: 0, z: -24}
       boltPart: 
       magPart: 
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
       pumpPart: 
       boltAxis: {x: 0, y: 0, z: 0}
       round: {fileID: 0}

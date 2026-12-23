@@ -64,6 +64,9 @@ public class WeaponVisuals : ScriptableObject
         [Tooltip("How far it turns.")]
         public float degrees;
 
+        [Tooltip("A bipod's leg: how far out to its side it goes as it comes down.")]
+        public float splay;
+
         [Tooltip("Hinge, in model space. A pistol's toggle: where it is fixed at the back, its knee, and the breech block.")]
         public Vector3 pivot;
         public Vector3 knee;
@@ -119,6 +122,9 @@ public class WeaponVisuals : ScriptableObject
         [Tooltip("Parts of the model that move: how their names begin, empty = none. A gun whose magazine comes out is reloaded that way.")]
         public string boltPart = "";
         public string magPart = "";
+        [Tooltip("A magazine that turns with every shot (the Lewis gun's): how far, and a point on the line it turns about.")]
+        public float magTurn;
+        public Vector3 magAxis;
         [Tooltip("A pump shotgun's: the left hand holds it and works it after every shot.")]
         public string pumpPart = "";
         public Vector3 boltAxis; // a point on the line the bolt turns about

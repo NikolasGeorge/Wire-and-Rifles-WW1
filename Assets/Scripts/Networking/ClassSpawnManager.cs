@@ -341,7 +341,7 @@ public class ClassSpawnManager : NetworkBehaviour
     [ServerRpc(RequireOwnership = false)]
     public void RequestSpawn(Team requestedTeam, PlayerClass playerClass, int weaponIndex,
         GrenadeType grenade, EquipmentType equipment1, EquipmentType equipment2, DigTool digTool,
-        int spawnObjectiveIndex, NetworkConnection sender = null)
+        int spawnObjectiveIndex, int dugout, NetworkConnection sender = null)
     {
         if (sender == null || playerPrefab == null)
         {
@@ -367,9 +367,23 @@ public class ClassSpawnManager : NetworkBehaviour
 
         Vector3 position = Vector3.zero;
         Quaternion rotation = Quaternion.identity;
-        bool positioned = false;
+        bool positioned = false, inDugout = false;
 
-        if (spawnObjectiveIndex >= 0)
+        // Through a dugout he has picked, or not at all: he stays on the deploy screen
+        // and is told why, rather than finding himself at the base.
+        if (dugout >= 0 && FortificationManager.Instance != null)
+        {
+            if (!FortificationManager.Instance.ServerTryComeIn(dugout, team, out position, out float toDoor, out DugoutState state))
+            {
+                TargetDugoutShut(sender, dugout, state);
+                return;
+            }
+
+            rotation = Quaternion.Euler(0f, toDoor, 0f);
+            positioned = inDugout = true;
+        }
+
+        if (!positioned && spawnObjectiveIndex >= 0)
         {
             List<ObjectiveCaptureZone> zones = GetZonesSortedByLetter();
 
@@ -389,7 +403,7 @@ public class ClassSpawnManager : NetworkBehaviour
             rotation = Quaternion.Euler(0f, baseYaw, 0f);
         }
 
-        if (TryFaceObjective(position, team, out float yaw))
+        if (!inDugout && TryFaceObjective(position, team, out float yaw))
         {
             rotation = Quaternion.Euler(0f, yaw, 0f);
         }
@@ -427,5 +441,31 @@ public class ClassSpawnManager : NetworkBehaviour
         }
 
         ServerManager.Spawn(instance, sender);
+    }
+
+#if DEVELOPMENT_BUILD
+    // CrowdTest: a soldier nobody plays.
+    public PlayerNetworkSetup ServerStandIn(Team team, PlayerClass playerClass, Vector3 position)
+    {
+        NetworkObject instance = Instantiate(playerPrefab, position, Quaternion.identity);
+        PlayerNetworkSetup setup = instance.GetComponent<PlayerNetworkSetup>();
+        LoadoutSelection kit = LoadoutData.Sanitize(playerClass, new LoadoutSelection());
+        WeaponId[] options = PlayerClasses.Get(playerClass).weaponOptions;
+        setup.pendingTeam = team;
+        setup.pendingClass = playerClass;
+        setup.pendingWeapon = options != null && options.Length > 0 ? options[0] : WeaponId.BoltAction;
+        setup.pendingGrenade = kit.grenade;
+        setup.pendingEquipment1 = kit.equipment1;
+        setup.pendingEquipment2 = kit.equipment2;
+        setup.pendingDigTool = kit.digTool;
+        ServerManager.Spawn(instance);
+        return setup;
+    }
+#endif
+
+    [TargetRpc]
+    private void TargetDugoutShut(NetworkConnection connection, int dugout, DugoutState state)
+    {
+        ClassSelectHud.DugoutShut(dugout, state);
     }
 }

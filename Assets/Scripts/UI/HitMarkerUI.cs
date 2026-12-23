@@ -45,6 +45,10 @@ public class HitMarkerUI : MonoBehaviour
     public Color killHitColor = Color.red;
 
     private readonly Dictionary<GameObject, List<LineData>> cachedLines = new Dictionary<GameObject, List<LineData>>();
+    // The small mark a joined player sees as his bullet arrives, before the server's answer.
+    private const float ExpectedScale = 0.7f, ExpectedAlpha = 0.8f, ExpectedSeconds = 0.35f;
+    private bool expecting;
+
     private Coroutine animationCoroutine;
     private GameObject activeGroup;
     private bool activeHitIsKill;
@@ -110,6 +114,67 @@ public class HitMarkerUI : MonoBehaviour
         ShowHitMarker(damageAmount, isKill, false);
     }
 
+    // He hit somebody as far as his own computer knows: a small mark with no number, at once.
+    // The server's word (ShowHitMarker) takes its place; without one it goes by itself.
+    public void ShowExpectedHit()
+    {
+        if (hitMarkerObject == null || bodyHitGroup == null || bufferCoroutine != null || (animationCoroutine != null && !expecting))
+        {
+            return;
+        }
+
+        using FrameCosts.Taken told = FrameCosts.Of("hit expected");
+        expecting = true;
+        activeGroup = bodyHitGroup;
+        activeHitIsKill = false;
+        SetAllGroupsVisible(false);
+        ResetAllGroupPositions();
+        bodyHitGroup.SetActive(true);
+        SetDamageText(0f, normalHitColor);
+        SetGroupColor(bodyHitGroup, normalHitColor);
+        SetGroupScale(bodyHitGroup, ExpectedScale);
+        hitMarkerObject.SetActive(true);
+
+        if (canvasGroup != null)
+        {
+            canvasGroup.alpha = ExpectedAlpha;
+        }
+
+        if (animationCoroutine != null)
+        {
+            StopCoroutine(animationCoroutine);
+        }
+
+        animationCoroutine = StartCoroutine(HoldExpected());
+    }
+
+    private IEnumerator HoldExpected()
+    {
+        yield return new WaitForSeconds(ExpectedSeconds);
+
+        for (float timer = 0f; timer < fadeTime; timer += Time.deltaTime)
+        {
+            if (canvasGroup != null)
+            {
+                canvasGroup.alpha = ExpectedAlpha * (1f - timer / fadeTime);
+            }
+
+            yield return null;
+        }
+
+        SetAllGroupsVisible(false);
+        ResetAllGroupPositions();
+        hitMarkerObject.SetActive(false);
+
+        if (canvasGroup != null)
+        {
+            canvasGroup.alpha = 1f;
+        }
+
+        expecting = false;
+        animationCoroutine = null;
+    }
+
     public void ShowHitMarker(float damageAmount, bool isKill, bool isHeadshot)
     {
         if (hitMarkerObject == null)
@@ -149,6 +214,8 @@ public class HitMarkerUI : MonoBehaviour
 
     private void DisplayHitMarker(float damageAmount, bool isKill, bool isHeadshot)
     {
+        using FrameCosts.Taken told = FrameCosts.Of("hit confirmed");
+        expecting = false;
         activeGroup = GetGroupForHit(isKill, isHeadshot);
         activeHitIsKill = isKill;
 

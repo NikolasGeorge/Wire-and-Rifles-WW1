@@ -64,9 +64,11 @@ public class HelmetPopOff : MonoBehaviour
 
         targetColliders = GetComponentsInChildren<Collider>(true);
 
+        // Whom it is not to shove is told as it comes off (PopOff): worn, its collider is
+        // switched off. Told here, for every helmet and every collider of every player, it was
+        // 100000 pairs with 64 players, and Unity goes through them for each collider made or
+        // destroyed: joining such a match took 25 seconds.
         ApplyColliderSettings();
-        IgnoreTargetCollisions();
-        IgnorePlayerCollisions();
         SetHelmetAttachedState();
     }
 
@@ -95,13 +97,14 @@ public class HelmetPopOff : MonoBehaviour
         helmet.gameObject.layer = SoldierRagdoll.Layer;
 
         ApplyColliderSettings();
-        IgnoreTargetCollisions();
-        IgnorePlayerCollisions();
 
         if (helmetCollider != null)
         {
             helmetCollider.enabled = true;
         }
+
+        IgnoreTargetCollisions();
+        IgnorePlayerCollisions();
 
         helmetRigidbody.isKinematic = false;
         helmetRigidbody.useGravity = true;
@@ -254,7 +257,8 @@ public class HelmetPopOff : MonoBehaviour
 
             foreach (Collider playerCollider in playerColliders)
             {
-                if (playerCollider == null || playerCollider == helmetCollider)
+                // Only what is solid and there: nothing else can be shoved.
+                if (playerCollider == null || playerCollider == helmetCollider || playerCollider.isTrigger || !playerCollider.enabled)
                 {
                     continue;
                 }

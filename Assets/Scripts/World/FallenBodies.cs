@@ -445,6 +445,6 @@ public class FallenBodies : MonoBehaviour
 
     private float Ground(Vector3 at)
     {
-        return terrain != null ? terrain.SampleHeight(at) + terrain.transform.position.y : at.y;
+        return FortificationManager.InADugout(at + Vector3.up * 0.3f, out float floor) ? floor : terrain != null ? terrain.SampleHeight(at) + terrain.transform.position.y : at.y;
     }
 }

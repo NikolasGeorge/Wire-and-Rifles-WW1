@@ -8,10 +8,10 @@ public partial class PlayerController
 {
     [Header("Ladders")]
     [Tooltip("Metres a second up and down a ladder.")]
-    public float climbSpeed = 2.4f;
+    public float climbSpeed = 4.8f;
 
     private const float FeetOffTheRungs = 0.22f;
-    private const float OverTheTopSpeed = 2.4f;
+    private const float OverTheTopSpeed = 4.8f;
 
     private LadderClimbZone ladder;       // the one he is on
     private LadderClimbZone passing;      // the one he goes through instead of getting caught on
@@ -21,6 +21,7 @@ public partial class PlayerController
     private float ladderPushUntil;
 
     public bool IsOnLadder => ladder != null;
+    public LadderClimbZone Ladder => ladder;
 
     // Off it: for good measure not straight back on.
     private void LeaveLadder(float seconds)
@@ -111,7 +112,7 @@ public partial class PlayerController
                 return false;
             }
 
-            velocity = ahead * OverTheTopSpeed + Vector3.up * (on.z < 0.25f ? 1.6f : -1.5f);
+            velocity = ahead * OverTheTopSpeed + Vector3.up * (on.z < 0.25f ? 3.2f : -3f);
             verticalVelocity.y = 0f;
             return true;
         }
