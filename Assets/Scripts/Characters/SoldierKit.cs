@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 // What soldiers wear and carry, per side (Resources/SoldierKit, built by
@@ -38,8 +39,17 @@ public class SoldierKit : ScriptableObject
         [Tooltip("Sits where the helmet sits: same pivot on the head.")]
         public GameObject cap;
 
+        [Tooltip("The sniper's, for a helmet: on the head itself (it stays on), same pivot as the helmet.")]
+        public GameObject hood;
+
+        [Tooltip("The sniper's, under his hood: a woollen cap in his uniform's cloth. A headshot knocks it off like a helmet.")]
+        public GameObject hat;
+
         [Tooltip("On his face when he has it on: same pivot as the helmet.")]
         public GameObject gasMask;
+
+        [Tooltip("The same in his own two hands: without the strap round the back of the head, which would be in his eyes. Made by Set Up Soldier Kit.")]
+        public Mesh gasMaskInHands;
 
         public GameObject pack;
 
@@ -85,7 +95,7 @@ public class SoldierKit : ScriptableObject
 
     // Before the enemy colour boost is put on, so it covers the kit too.
     // helmet: what a headshot knocks off; a cap goes in its place and flies
-    // off the same way.
+    // off the same way. A hood is tied on; the cap under it flies.
     public static void Dress(GameObject soldier, Animator animator, Transform helmet, Team team, SoldierLooks looks,
         SoldierAnimationDriver driver)
     {
@@ -103,7 +113,9 @@ public class SoldierKit : ScriptableObject
             return;
         }
 
-        if (helmet != null && looks.Cap && side.cap != null)
+        bool hood = looks.Hood && side.hood != null;
+
+        if (helmet != null && helmet.parent != null && (hood || (looks.Cap && side.cap != null)))
         {
             foreach (Renderer part in helmet.GetComponentsInChildren<Renderer>(true))
             {
@@ -119,7 +131,21 @@ public class SoldierKit : ScriptableObject
                 }
             }
 
-            Add(side.cap, helmet);
+            if (hood)
+            {
+                Transform on = Add(side.hood, helmet.parent);
+                on.SetLocalPositionAndRotation(helmet.localPosition, helmet.localRotation);
+                on.localScale = helmet.localScale;
+
+                if (side.hat != null)
+                {
+                    Add(side.hat, helmet);
+                }
+            }
+            else
+            {
+                Add(side.cap, helmet);
+            }
         }
 
         if (animator != null && animator.isHuman)
@@ -151,6 +177,68 @@ public class SoldierKit : ScriptableObject
         on.mask = mask.gameObject;
         on.wearer = wearer;
         on.worn = worn;
+        on.Fitted();
+    }
+
+    // The one in his own two hands as he puts it on (FirstPersonView): seen from
+    // behind too, so with both sides drawn.
+    public static Transform MaskInHands(Team team, Transform parent)
+    {
+        SoldierKit kit = Load();
+        Side side = kit != null ? kit.Get(team) : null;
+
+        if (side == null || side.gasMask == null)
+        {
+            return null;
+        }
+
+        Transform mask = Add(side.gasMask, parent);
+        mask.name = "GasMaskInHands";
+        LODGroup levels = mask.GetComponentInChildren<LODGroup>();
+
+        if (levels != null)
+        {
+            levels.ForceLOD(0);
+
+            if (side.gasMaskInHands != null)
+            {
+                levels.GetLODs()[0].renderers[0].GetComponent<MeshFilter>().sharedMesh = side.gasMaskInHands;
+            }
+        }
+
+        foreach (Renderer part in mask.GetComponentsInChildren<Renderer>(true))
+        {
+            part.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            Material[] own = part.sharedMaterials;
+
+            for (int i = 0; i < own.Length; i++)
+            {
+                own[i] = BothSides(own[i]);
+            }
+
+            part.sharedMaterials = own;
+        }
+
+        return mask;
+    }
+
+    private static readonly Dictionary<Material, Material> bothSides = new Dictionary<Material, Material>();
+
+    private static Material BothSides(Material of)
+    {
+        if (of == null)
+        {
+            return null;
+        }
+
+        if (!bothSides.TryGetValue(of, out Material made) || made == null)
+        {
+            made = new Material(of) { name = of.name + " both sides", doubleSidedGI = false };
+            made.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
+            bothSides[of] = made;
+        }
+
+        return made;
     }
 
     private static void HangItems(Animator animator, Side side, SoldierLooks looks, SoldierAnimationDriver driver)

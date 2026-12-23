@@ -103,7 +103,7 @@ public static class PlayerClasses
             weaponOptions = new[] { WeaponId.Lmg },
             grenade = "Stick Grenade",
             equipmentSlot1 = "Ammo Crate",
-            equipmentSlot2 = "Trench Shovel",
+            equipmentSlot2 = "Bandages",
             customizableLoadout = false
         },
         new PlayerClassDefinition
@@ -145,7 +145,7 @@ public static class PlayerClasses
         new PlayerClassDefinition
         {
             displayName = "Officer",
-            description = "Calls in howitzers and mortars (B), marked through binoculars.",
+            description = "Calls in shells, smoke, gas and flares (B), marked through binoculars.",
             maxHealth = 100f,
             reserveAmmo = 300,
             moveSpeedMultiplier = 1f,

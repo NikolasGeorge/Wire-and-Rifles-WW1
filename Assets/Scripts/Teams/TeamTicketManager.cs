@@ -45,7 +45,10 @@ public partial class TeamTicketManager : NetworkBehaviour
     private readonly SyncVar<MatchState> syncMatchState = new SyncVar<MatchState>();
     private MatchState matchState = MatchState.InProgress;
 
-    public MatchState CurrentMatchState => matchState;
+    // Read where it is synced, never from a copy: a value that is still at its
+    // default is not sent to a player who joins, and a copy would keep what the
+    // server he was on before had last said.
+    public MatchState CurrentMatchState => IsRemoteClientOnly ? syncMatchState.Value : matchState;
 
     private float bleedTimer;
     private float objectivesRefreshTimer;
@@ -58,7 +61,7 @@ public partial class TeamTicketManager : NetworkBehaviour
     private void RefreshObjectivesList()
     {
         List<ObjectiveCaptureZone> found = new List<ObjectiveCaptureZone>(
-            FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include, FindObjectsSortMode.None));
+            FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include));
 
         if (found.Count > 0)
         {
@@ -299,12 +302,12 @@ public partial class TeamTicketManager : NetworkBehaviour
     {
         if (team == Team.AlliedPowers)
         {
-            return alliedPowersTickets;
+            return IsRemoteClientOnly ? syncAlliedTickets.Value : alliedPowersTickets;
         }
 
         if (team == Team.CentralPowers)
         {
-            return centralPowersTickets;
+            return IsRemoteClientOnly ? syncCentralTickets.Value : centralPowersTickets;
         }
 
         return 0;

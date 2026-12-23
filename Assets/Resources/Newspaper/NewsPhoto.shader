@@ -12,6 +12,7 @@ Shader "Hidden/Wire and Warfare/News Photo"
         _Dot ("Dot spacing in pixels", Float) = 4.2
         _Scope ("Scope circle, share of the height (0 = none)", Float) = 0
         _Light ("Light", Float) = 1
+        _Hard ("Harder print, for a picture all of one tone", Float) = 0
         _Flash ("Flash (1 = white)", Float) = 0
     }
 
@@ -28,7 +29,7 @@ Shader "Hidden/Wire and Warfare/News Photo"
 
             sampler2D _MainTex;
             float4 _Crop, _Size, _Paper, _Ink;
-            float _Dot, _Scope, _Light, _Flash;
+            float _Dot, _Scope, _Light, _Flash, _Hard;
 
             fixed4 frag(v2f_img i) : SV_Target
             {
@@ -37,6 +38,7 @@ Shader "Hidden/Wire and Warfare/News Photo"
                 photo = LinearToGammaSpace(photo);
                 #endif
                 float grey = dot(photo, float3(0.3, 0.59, 0.11));
+                grey = lerp(grey, saturate((grey - 0.42) * 2.4 + 0.38), _Hard);
                 grey = pow(smoothstep(0.0, 0.92, grey * _Light), 0.6);
 
                 // Through a scope: ScopeView's circle, crosshair and post.

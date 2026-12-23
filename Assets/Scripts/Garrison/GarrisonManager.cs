@@ -83,6 +83,7 @@ public class GarrisonManager : NetworkBehaviour
 
     private void Awake()
     {
+        useGUILayout = false; // fixed rects only: the layout pass would be garbage every frame
         Instance = this;
         posts = GetComponentsInChildren<GarrisonPost>(true);
 
@@ -685,66 +686,18 @@ public class GarrisonManager : NetworkBehaviour
         return false;
     }
 
-    // Smoke that has gone off (grenades and the Officer's shells), while its
-    // cloud stands.
-    private readonly List<(Vector3 centre, float at, SmokeSize size)> smokes = new List<(Vector3, float, SmokeSize)>();
-
-    public void ServerSmoke(Vector3 centre, SmokeSize size)
-    {
-        smokes.Add((centre, Time.time, size));
-    }
-
-    public void ServerClearSmoke()
-    {
-        smokes.Clear();
-    }
-
-    private bool ThroughSmoke(Vector3 from, Vector3 to)
-    {
-        for (int i = smokes.Count - 1; i >= 0; i--)
-        {
-            float age = Time.time - smokes[i].at;
-
-            if (age >= smokes[i].size.Seconds)
-            {
-                smokes.RemoveAt(i);
-                continue;
-            }
-
-            Vector3 a = from - smokes[i].centre, b = to - smokes[i].centre;
-
-            if (SmokeRules.Crosses(a.x, a.y, a.z, b.x, b.y, b.z, SmokeRules.RadiusAt(age, smokes[i].size)))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private void ServerFire(int i, GarrisonPost post, ServerPost s, Vector3 aimPoint)
     {
         Vector3 eye = post.Eye;
         Vector3 feet = s.target.transform.position;
-
-        // Now and then he goes for the head, if it shows.
-        if (Random.value < GarrisonRules.HeadAimChance)
-        {
-            Vector3 head = feet + Vector3.up * GarrisonRules.HeadHeight;
-
-            if (ServerValidation.HasLineOfSight(eye, head))
-            {
-                aimPoint = head;
-            }
-        }
 
         float distance = Vector3.Distance(eye, aimPoint);
         float spread = GarrisonRules.SuppressedSpread(
             GarrisonRules.AimSpreadMetres(post.role, distance, s.targetSpeed, s.shotsAtTarget, accuracyScale), s.suppression);
         Vector2 offset = Random.insideUnitCircle * spread;
 
-        // Through smoke, or out of or into gas.
-        if (ThroughSmoke(eye, aimPoint) || GasField.At(post.transform.position) > 0.25f || GasField.At(feet) > 0.25f)
+        // Through smoke or gas, out of it or into it.
+        if (SmokeField.Crosses(eye, aimPoint) || GasField.Crosses(eye, aimPoint))
         {
             float aside = GarrisonRules.SmokeAimOff(Random.value, Random.value);
             offset.x = aside != 0f ? aside : offset.x;
@@ -760,8 +713,6 @@ public class GarrisonManager : NetworkBehaviour
         System.Array.Sort(shotHits, 0, count, HitDistanceComparer.Instance);
 
         PlayerNetworkHealth victim = null;
-        float multiplier = 1f;
-        bool headshot = false;
         bool hitWorld = false;
         Vector3 end = eye + direction * range;
         Vector3 normal = Vector3.zero;
@@ -788,14 +739,6 @@ public class GarrisonManager : NetworkBehaviour
 
                 victim = health;
                 end = shotHits[h].point;
-                HitboxDamageZone zone = hitCollider.GetComponentInParent<HitboxDamageZone>();
-
-                if (zone != null)
-                {
-                    multiplier = zone.damageMultiplier;
-                    headshot = zone.countsAsHeadshot;
-                }
-
                 break;
             }
 
@@ -812,14 +755,15 @@ public class GarrisonManager : NetworkBehaviour
 
         GarrisonRole role = post.role;
         float shotDistance = Vector3.Distance(eye, end);
-        PlayerSuppression.ServerApplyShotSuppression(d => GarrisonRules.Damage(role, d, false) * damageScale,
+        PlayerSuppression.ServerApplyShotSuppression(d => GarrisonRules.Damage(role, d) * damageScale,
             eye, end, post.team, SuppressionId(i), victim != null ? victim.NetworkObject : null);
 
         if (victim != null)
         {
-            float damage = GarrisonRules.Damage(role, shotDistance, headshot) * multiplier * damageScale;
+            // Wherever it strikes him: the garrison scores no headshots.
+            float damage = GarrisonRules.Damage(role, shotDistance) * damageScale;
             float travel = shotDistance / Mathf.Max(50f, GarrisonRules.MuzzleVelocity(role));
-            StartCoroutine(ServerHitAfterTravel(victim, damage, eye, direction, headshot, travel,
+            StartCoroutine(ServerHitAfterTravel(victim, damage, eye, direction, travel,
                 role == GarrisonRole.Lmg ? "Garrison LMG" : "Garrison rifle"));
         }
 
@@ -847,7 +791,7 @@ public class GarrisonManager : NetworkBehaviour
     private static int SuppressionId(int post) => -1000 - post;
 
     private IEnumerator ServerHitAfterTravel(PlayerNetworkHealth victim, float damage, Vector3 origin, Vector3 direction,
-        bool headshot, float travel, string label)
+        float travel, string label)
     {
         if (travel > 0f)
         {
@@ -859,22 +803,8 @@ public class GarrisonManager : NetworkBehaviour
             yield break;
         }
 
-        bool killed = victim.ServerTakeGarrisonDamage(damage, origin, label);
-
-        if (killed && headshot)
-        {
-            PlayerSuppression.ServerApplyHeadshotKillEffect(victim.NetworkObject);
-        }
-
-        if (PlayerNetworkSetup.HelmetComesOff(headshot, true, killed, victim.State))
-        {
-            PlayerNetworkSetup victimSetup = victim.GetComponent<PlayerNetworkSetup>();
-
-            if (victimSetup != null)
-            {
-                victimSetup.ServerNotifyHelmetPop(direction);
-            }
-        }
+        victim.ServerNotePush(SoldierRagdoll.PushFor(RagdollCause.Bullet, direction), false);
+        victim.ServerTakeGarrisonDamage(damage, origin, label);
     }
 
     // A soldier killed by a headshot loses his helmet (clients; it goes back
@@ -895,6 +825,15 @@ public class GarrisonManager : NetworkBehaviour
         if (views != null && post < views.Length && views[post] != null)
         {
             views[post].PlayHit();
+        }
+    }
+
+    [ObserversRpc]
+    private void ObserversKilled(byte post, Vector3 push, bool head, ushort body)
+    {
+        if (views != null && post < views.Length && views[post] != null)
+        {
+            views[post].Push(push, head, body);
         }
     }
 
@@ -940,7 +879,10 @@ public class GarrisonManager : NetworkBehaviour
     // Applies damage from a player of attackerTeam. Returns whether it
     // landed (a garrison takes no damage from its own side); killed says
     // whether it was the last of him.
-    public bool ServerDamagePost(int post, float damage, Team attackerTeam, out bool killed)
+    public Vector3 PostPosition(int post) => posts != null && post >= 0 && post < posts.Length ? posts[post].transform.position : Vector3.zero;
+
+    // push: how his body is thrown if this kills him (SoldierRagdoll.PushFor).
+    public bool ServerDamagePost(int post, float damage, Team attackerTeam, out bool killed, Vector3 push = default, bool head = false)
     {
         killed = false;
 
@@ -966,6 +908,7 @@ public class GarrisonManager : NetworkBehaviour
         }
 
         killed = true;
+        ObserversKilled((byte)post, push, head, BodySync.NextBody());
         ServerSetTarget(post, null);
         ServerSetState(post, PostState.Dead);
         Debug.Log("[Garrison] Post " + post + " (" + posts[post].team + " " + posts[post].role + ") killed.");
@@ -1036,7 +979,7 @@ public class GarrisonManager : NetworkBehaviour
 
     // An incendiary's fire (PlayerNetworkSetup.ServerFireCreep, twice a
     // second): whoever it touches burns on after it, by the players' rule.
-    public void ServerIgniteNear(Vector3 fire, float radius, float maxHeight, float damagePerSecond, float seconds,
+    public void ServerIgniteNear(FireField fire, float maxHeight, float damagePerSecond, float seconds,
         Team throwerTeam, System.Action<float, bool> report)
     {
         if (!IsServerInitialized || posts == null || server == null)
@@ -1051,11 +994,7 @@ public class GarrisonManager : NetworkBehaviour
                 continue;
             }
 
-            Vector3 flat = posts[i].transform.position - fire;
-            float height = Mathf.Abs(flat.y);
-            flat.y = 0f;
-
-            if (flat.magnitude > radius || height > maxHeight)
+            if (!fire.Burns(posts[i].transform.position, maxHeight))
             {
                 continue;
             }
@@ -1100,7 +1039,7 @@ public class GarrisonManager : NetworkBehaviour
     // (damage, killed) per soldier hit, for the thrower's hit marker.
     // damageAt: what it does to a man standing there.
     public void ServerBlast(Vector3 position, float radius, Team throwerTeam,
-        System.Func<Vector3, float> damageAt, System.Action<float, bool> report)
+        System.Func<Vector3, float> damageAt, System.Func<Vector3, Vector3> pushAt, System.Action<float, bool> report)
     {
         if (!IsServerInitialized || posts == null)
         {
@@ -1127,7 +1066,7 @@ public class GarrisonManager : NetworkBehaviour
 
             float damage = damageAt(feet);
 
-            if (damage > 0f && ServerDamagePost(i, damage, throwerTeam, out bool killed))
+            if (damage > 0f && ServerDamagePost(i, damage, throwerTeam, out bool killed, pushAt(feet)))
             {
                 report?.Invoke(damage, killed);
             }
@@ -1215,6 +1154,7 @@ public class GarrisonManager : NetworkBehaviour
     public override void OnStartClient()
     {
         base.OnStartClient();
+        SpotMarks.Gather += ShowSpotMarks;
 
         if (FrontAmbience.Headless || views != null)
         {
@@ -1234,6 +1174,7 @@ public class GarrisonManager : NetworkBehaviour
     public override void OnStopClient()
     {
         base.OnStopClient();
+        SpotMarks.Gather -= ShowSpotMarks;
 
         if (viewRoot != null)
         {
@@ -1295,45 +1236,32 @@ public class GarrisonManager : NetworkBehaviour
     }
 
     // Sound, flash and the strike, from GarrisonSoldierView.
-    public void PlayShotEffects(GarrisonRole role, Vector3 muzzle, Vector3 end, bool hitWorld, Vector3 normal)
+    // gun: what he holds, for the flash to hang on.
+    public void PlayShotEffects(GarrisonRole role, Transform gun, Vector3 muzzle, Vector3 end, bool hitWorld, Vector3 normal)
     {
         // Heard as the gun he is seen with (his rifle does the semi-auto's
         // damage but is a bolt-action to look at).
         WeaponSounds.PlayShotAt(role == GarrisonRole.Lmg ? WeaponId.Lmg : WeaponId.BoltAction, fireSound, muzzle,
             fireSoundVolume * (role == GarrisonRole.Lmg ? 0.85f : 1f) * GameSettings.Volume(SoundCategory.Weapons));
 
-        if (muzzleFlashPrefab != null)
-        {
-            Vector3 direction = end - muzzle;
-            GameObject flash = Instantiate(muzzleFlashPrefab, muzzle,
-                direction.sqrMagnitude > 0.001f ? Quaternion.LookRotation(direction) : Quaternion.identity);
-            PlayOnce(flash);
-            Destroy(flash, 0.25f);
-        }
+        MuzzleFlash.Show(muzzleFlashPrefab, gun, muzzle, end - muzzle);
 
-        if (hitWorld)
-        {
-            float travel = Vector3.Distance(muzzle, end) / Mathf.Max(50f, GarrisonRules.MuzzleVelocity(role));
-            StartCoroutine(ImpactAfter(end, normal, travel));
-        }
+        float travel = Vector3.Distance(muzzle, end) / Mathf.Max(50f, GarrisonRules.MuzzleVelocity(role));
+        StartCoroutine(ImpactAfter(muzzle, end, hitWorld, normal, travel));
     }
 
-    private IEnumerator ImpactAfter(Vector3 point, Vector3 normal, float delay)
+    private IEnumerator ImpactAfter(Vector3 from, Vector3 point, bool hitWorld, Vector3 normal, float delay)
     {
         yield return new WaitForSeconds(delay);
 
-        ImpactEffects.Play(point, normal, null, ImpactSurface.Dirt, bulletImpactPrefab, 2f);
-    }
+        SoldierRagdoll.Shot(from, point);
 
-    private static void PlayOnce(GameObject effect)
-    {
-        foreach (ParticleSystem particles in effect.GetComponentsInChildren<ParticleSystem>())
+        if (!hitWorld)
         {
-            ParticleSystem.MainModule main = particles.main;
-            main.loop = false;
-            particles.Clear();
-            particles.Play();
+            yield break;
         }
+
+        ImpactEffects.Play(point, normal, null, ImpactSurface.Dirt, bulletImpactPrefab, 2f);
     }
 
     // ---- The local player: manning prompt ----
@@ -1452,7 +1380,8 @@ public class GarrisonManager : NetworkBehaviour
 
         promptText = "HOLD " + key + " TO MAN " + what + (cost > 0 ? "  ·  " + cost + " SUPPLIES" : "");
 
-        if (!held || waitForRelease)
+        // Nor with a man to revive before him, or his hands at his mask.
+        if (!held || waitForRelease || ReviveInteractor.HasTarget || GasMask.HandsBusy)
         {
             holdingPost = -1;
             return;
@@ -1477,21 +1406,25 @@ public class GarrisonManager : NetworkBehaviour
 
     private GUIStyle promptStyle;
 
-    private void OnGUI()
+    // Spotted soldiers: the players' mark, for the team that spotted them.
+    private void ShowSpotMarks()
     {
-        // Spotted soldiers: the players' marker, for the team that spotted
-        // them (drawn in screen pixels, before the HUD scale).
-        if (views != null && Event.current.type == EventType.Repaint)
+        if (views == null)
         {
-            foreach (GarrisonSoldierView view in views)
-            {
-                if (view != null && view.IsSpottedFor(ClassSelectHud.LastKnownTeam))
-                {
-                    PlayerNetworkSetup.DrawSpotMarker(view.Post.transform.position);
-                }
-            }
+            return;
         }
 
+        foreach (GarrisonSoldierView view in views)
+        {
+            if (view != null && view.IsSpottedFor(ClassSelectHud.LastKnownTeam))
+            {
+                SpotMarks.Show(view.Post.transform.position);
+            }
+        }
+    }
+
+    private void OnGUI()
+    {
         if (string.IsNullOrEmpty(promptText))
         {
             return;

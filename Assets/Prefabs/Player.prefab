@@ -299,7 +299,7 @@ MonoBehaviour:
   mouseSensitivity: 0.1
   minPitch: -90
   maxPitch: 90
-  climbSpeed: 3
+  climbSpeed: 2.4
 --- !u!114 &8411488464799664361
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -561,7 +561,7 @@ MonoBehaviour:
   - {fileID: 7955301654817707168}
   - {fileID: 8411488464799664361}
   remoteBody: {fileID: 696899832386356115}
-  fireCreepRadius: 4
+  fireCreepRadius: 4.47
   fireCreepDuration: 10
   fireCreepDamagePerSecond: 10
   burnDebuffDuration: 5

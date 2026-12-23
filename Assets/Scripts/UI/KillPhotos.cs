@@ -29,6 +29,7 @@ public class KillPhotos : MonoBehaviour
         public string Fallen;
         public string By;
         public bool ThroughScope;
+        public bool InGas; // all one tone: printed harder
         public KillClip Film; // how it came to it; null = the picture alone
         public int Number; // a new one with every picture
     }
@@ -60,6 +61,7 @@ public class KillPhotos : MonoBehaviour
     {
         public bool eyes; // the killer's: his helmet is not in the way
         public bool followed; // where the camera behind a grenade or shell pulls up
+        public bool close; // on a man the gas killed
         public Vector3 position;
         public Vector3 direction;
         public float fieldOfView;
@@ -83,6 +85,16 @@ public class KillPhotos : MonoBehaviour
     private void Awake()
     {
         instance = this;
+    }
+
+    // Off the server: nothing of its last round belongs on the next one's page.
+    private void OnDisable()
+    {
+        foreach (Shot shot in shots.Values)
+        {
+            shot.taken = false;
+            shot.hitAt = -1f;
+        }
     }
 
     private void OnDestroy()
@@ -141,7 +153,7 @@ public class KillPhotos : MonoBehaviour
     }
 
     // killer null: a garrison soldier at window, or gone already.
-    public static void Report(PlayerNetworkHealth victim, Team side, PlayerNetworkSetup killer, Vector3? window, KillCause cause, Vector3 from)
+    public static void Report(PlayerNetworkHealth victim, Team side, PlayerNetworkSetup killer, string killerName, Vector3? window, KillCause cause, Vector3 from)
     {
         if (instance == null || victim == null || !instance.shots.TryGetValue(side, out Shot shot))
         {
@@ -151,7 +163,7 @@ public class KillPhotos : MonoBehaviour
         shot.victim = victim;
         shot.killer = killer;
         shot.victimName = victim.TryGetComponent(out PlayerNetworkSetup fallen) ? NameOf(fallen) : null;
-        shot.killerName = killer != null ? NameOf(killer) : null;
+        shot.killerName = killerName; // he may be gone himself by now
         shot.window = window;
         shot.cause = cause;
         shot.blast = from;
@@ -217,9 +229,31 @@ public class KillPhotos : MonoBehaviour
 
             // A blast is photographed from where the camera that followed the
             // thing pulled up, once it is known.
-            if (shot.cause != KillCause.Shot && shot.flight == null && shot.victim != null)
+            if (shot.cause == KillCause.Gas && shot.victim != null)
+            {
+                if (!shot.view.close && FallenView(shot, out View near))
+                {
+                    near.close = true;
+                    shot.view = near;
+                }
+
+                if (shot.view.close)
+                {
+                    KeepOnHim(shot, 0.35f);
+                }
+            }
+            else if (shot.flight != null && shot.victim != null)
+            {
+                KeepOnHim(shot, shot.flight.IsShell ? 0.5f : 0f);
+            }
+            else if (shot.cause != KillCause.Shot && shot.victim != null)
             {
                 FlightTrack flight = SoldierTracks.FindFlight(shot.cause, shot.blast, shot.wasHitAt);
+
+                if (flight != null && !flight.IsShell)
+                {
+                    flight.LeadTo(shot.blast);
+                }
 
                 if (flight != null && BlastView(shot, flight, out View view))
                 {
@@ -228,10 +262,10 @@ public class KillPhotos : MonoBehaviour
                 }
             }
 
-            bool seen = shot.flight != null || (shot.victim != null && EyeView(shot, out shot.view)) || shot.cause != KillCause.Shot;
+            bool seen = shot.flight != null || shot.view.close || (shot.victim != null && EyeView(shot, out shot.view)) || shot.cause != KillCause.Shot;
             bool shoot = KillPhotoRules.TimeToShoot(Time.time - (shot.flight != null ? Mathf.Max(shot.hitAt, shot.flight.EndedAt) : shot.hitAt),
-                KillPhotoRules.Shutter(shot.scoped, shot.flight != null), shot.seen, seen);
-            shot.seen |= seen && (shot.flight != null || shot.view.eyes);
+                shot.view.close ? KillPhotoRules.GasShutterSeconds : KillPhotoRules.Shutter(shot.scoped, shot.flight != null), shot.seen, seen);
+            shot.seen |= seen && (shot.flight != null || shot.view.close || shot.view.eyes);
 
             if (shoot)
             {
@@ -257,11 +291,21 @@ public class KillPhotos : MonoBehaviour
     // to be in his pose by then, but drawn for the picture alone.
     private void ShowOwnBody(PlayerNetworkSetup wanted)
     {
+        // Dead he sees it himself: nothing to switch on or hide.
+        if (DeathView.Of(wanted))
+        {
+            wanted = null;
+        }
+
         if (wanted != ownBody)
         {
             if (ownBody != null)
             {
-                ownBody.ShowOwnBody(false);
+                if (!DeathView.Of(ownBody))
+                {
+                    ownBody.ShowOwnBody(false);
+                }
+
                 Draw(ownBody, true);
             }
 
@@ -362,7 +406,9 @@ public class KillPhotos : MonoBehaviour
 
         float fog = RenderSettings.fogDensity;
         RenderSettings.fogDensity = KillPhotoRules.FogDensity(fog, view.direction.magnitude);
+        DeathView.WithHead(true);
         lens.Render();
+        DeathView.WithHead(false);
         RenderSettings.fogDensity = fog;
 
         foreach (Renderer part in hidden)
@@ -386,23 +432,24 @@ public class KillPhotos : MonoBehaviour
             Fallen = shot.victimName,
             By = shot.killerName,
             ThroughScope = view.eyes && shot.scoped,
-            Film = view.eyes || view.followed ? CutFilm(shot, view) : null,
+            InGas = view.close,
+            Film = view.eyes || view.followed || view.close ? CutFilm(shot, view) : null,
             Number = ++count
         };
         shot.taken = true;
-        { SoldierTrack k = shot.killer != null ? SoldierTracks.Of(shot.killer) : null, v = SoldierTracks.Of(shot.victim.GetComponent<PlayerNetworkSetup>()); Debug.Log("[Preview] photo eyes " + view.eyes + " scoped " + shot.scoped + " cause " + shot.cause + " flight " + (shot.flight != null) + " state " + shot.victim.State + " film " + (shot.photo.Film != null) + " eye " + view.position + " killer " + (shot.killer != null ? shot.killer.transform.position.ToString() : "-") + " victim " + shot.victim.transform.position + " tracks " + (k != null ? k.Samples.Count + "/" + k.Samples[0].Alive + "/" + (k.Samples[0].Time - shot.wasHitAt) : "none") + " " + (v != null ? v.Samples.Count + "/" + v.Samples[0].Alive + "/" + (v.Samples[0].Time - shot.wasHitAt) : "none")); } //TEMP
     }
 
     private static KillClip CutFilm(Shot shot, View view)
     {
         PlayerNetworkSetup victim = shot.victim.GetComponent<PlayerNetworkSetup>();
-        KillClip clip = KillClip.Cut(shot.killer, victim, shot.flight, shot.wasHitAt);
+        KillClip clip = KillClip.Cut(view.close ? null : shot.killer, victim, shot.flight, shot.wasHitAt);
 
         if (clip != null)
         {
             clip.Eye = view.position;
             clip.Direction = view.direction;
             clip.FieldOfView = view.fieldOfView;
+            clip.CloseUp = view.close;
             clip.AddOthers(shot.killer, victim, shot.wasHitAt);
             clip.AddBlasts(shot.wasHitAt);
         }
@@ -522,6 +569,23 @@ public class KillPhotos : MonoBehaviour
         return false;
     }
 
+    // The camera stands; he is thrown about.
+    private static void KeepOnHim(Shot shot, float above)
+    {
+        if (!Bone(shot.victim, HumanBodyBones.Hips, out Transform hips))
+        {
+            return;
+        }
+
+        Vector3 at = (shot.flight != null ? Vector3.Lerp(shot.flight.End, hips.position, 0.65f) : hips.position) + Vector3.up * above;
+        shot.view.direction = at - shot.view.position;
+
+        if (shot.flight != null)
+        {
+            shot.view.fieldOfView = KillFilmRules.BlastFov(Vector3.Angle(shot.flight.End - shot.view.position, hips.position - shot.view.position));
+        }
+    }
+
     // Metres from the line between the two; far if it is behind the man.
     private static float Between(Vector3 point, Vector3 from, Vector3 to)
     {
@@ -546,6 +610,13 @@ public class KillPhotos : MonoBehaviour
     private bool FallenView(Shot shot, out View found)
     {
         Vector3 fallen = shot.victim.transform.position;
+
+        // Thrown by what killed him, he is no longer where his player stood.
+        if (Bone(shot.victim, HumanBodyBones.Hips, out Transform hips))
+        {
+            fallen = new Vector3(hips.position.x, Mathf.Min(fallen.y, hips.position.y), hips.position.z);
+        }
+
         Vector3 along = shot.killer != null ? fallen - shot.killer.transform.position : shot.victim.transform.forward;
         along.y = 0f;
         along = along.sqrMagnitude > 0.1f ? along.normalized : Vector3.forward;

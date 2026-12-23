@@ -53,6 +53,7 @@ public static partial class SoldierAnimationSetup
         kit.sides = new[] { Side(Team.AlliedPowers, AlliedSoldier, "Eng", avatar), Side(Team.CentralPowers, CentralSoldier, "Ger", avatar) };
         EditorUtility.SetDirty(kit);
         AssetDatabase.SaveAssets();
+        CutMaskStraps(new System.Text.StringBuilder());
     }
 
     private static SoldierKit.Side Side(Team team, string soldier, string tag, Avatar avatar)
@@ -80,6 +81,8 @@ public static partial class SoldierAnimationSetup
         }
 
         animator.avatar = avatar;
+        side.hat = ScoutHat(tag, side.cap);
+        side.hood = SniperHood(team, tag, man, animator, side.hat);
         Transform chest = animator.GetBoneTransform(HumanBodyBones.Chest);
         var baked = new Mesh();
         skin.BakeMesh(baked);

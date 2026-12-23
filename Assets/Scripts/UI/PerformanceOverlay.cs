@@ -52,7 +52,30 @@ public class PerformanceOverlay : MonoBehaviour
             shownFps = Mathf.RoundToInt(framesThisSample / sampleTime);
             framesThisSample = 0;
             sampleTime = 0f;
+            shown = null;
         }
+    }
+
+    // Put together once a sample, not every frame.
+    private string shown, shadow;
+    private bool shownPerformance;
+
+    private void Compose()
+    {
+        shownPerformance = GameSettings.ShowPerformance;
+        shown = "v" + Application.version;
+
+        if (shownPerformance)
+        {
+            shown += "   " + Colored(shownFps + " FPS", FpsColor(shownFps));
+
+            if (TryGetPing(out long ping, out bool isHost))
+            {
+                shown += "   " + (isHost ? "HOST" : Colored(ping + " ms", PingColor(ping)));
+            }
+        }
+
+        shadow = StripColor(shown);
     }
 
     private void OnGUI()
@@ -71,25 +94,18 @@ public class PerformanceOverlay : MonoBehaviour
             };
         }
 
-        string text = "v" + Application.version;
-
-        if (GameSettings.ShowPerformance)
+        if (shown == null || shownPerformance != GameSettings.ShowPerformance)
         {
-            text += "   " + Colored(shownFps + " FPS", FpsColor(shownFps));
-
-            if (TryGetPing(out long ping, out bool isHost))
-            {
-                text += "   " + (isHost ? "HOST" : Colored(ping + " ms", PingColor(ping)));
-            }
+            Compose();
         }
 
         Rect rect = new Rect(0f, 4f, GuiScale.Width - 8f, 18f);
 
         Color previous = GUI.color;
         GUI.color = new Color(0f, 0f, 0f, 0.7f);
-        GUI.Label(new Rect(rect.x + 1f, rect.y + 1f, rect.width, rect.height), StripColor(text), style);
+        GUI.Label(new Rect(rect.x + 1f, rect.y + 1f, rect.width, rect.height), shadow, style);
         GUI.color = new Color(1f, 1f, 1f, 0.8f);
-        GUI.Label(rect, text, style);
+        GUI.Label(rect, shown, style);
         GUI.color = previous;
     }
 

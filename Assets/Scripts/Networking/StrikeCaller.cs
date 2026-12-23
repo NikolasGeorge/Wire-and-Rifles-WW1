@@ -176,12 +176,14 @@ public class StrikeCaller : MonoBehaviour
 
     // Lies on the ground round where it will fall, about as thick on the screen whatever
     // the distance and the zoom.
+    private static Material ringMaterial;
+
     private void DrawRing(bool show, StrikeType type)
     {
         if (ring == null)
         {
             ring = new GameObject("StrikeRing") { layer = KillPhotos.NotInPhotos }.AddComponent<LineRenderer>();
-            ring.material = new Material(Shader.Find("Sprites/Default"));
+            ring.sharedMaterial = ringMaterial != null ? ringMaterial : ringMaterial = new Material(Shader.Find("Sprites/Default"));
             ring.loop = true;
             ring.positionCount = RingPoints;
             ring.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -344,7 +346,7 @@ public class StrikeCaller : MonoBehaviour
     private static void DrawPattern(StrikeType type, Vector2 centre, float alpha)
     {
         StrikeStats stats = StrikeRules.Get(type);
-        bool round = stats.Lie == StrikeLie.Round;
+        bool round = stats.IsCircle;
         float wide = round ? stats.Radius : stats.HalfWidth;
         float deep = round ? stats.Radius : (stats.Behind + stats.Beyond) * 0.5f;
         float pixelsPerMetre = Mathf.Min(1.15f, 92f / wide, 52f / deep);

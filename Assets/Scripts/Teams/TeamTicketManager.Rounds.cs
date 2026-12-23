@@ -1,3 +1,4 @@
+using FishNet.Connection;
 using FishNet.Object.Synchronizing;
 using UnityEngine;
 
@@ -105,12 +106,29 @@ public partial class TeamTicketManager
         ServerSetPhase(RoundPhase.Warmup, 0f);
     }
 
+    // Not those still at the door: one with another version or the wrong
+    // password is about to be turned away.
+    private int CountLetIn()
+    {
+        int count = 0;
+
+        foreach (NetworkConnection client in ServerManager.Clients.Values)
+        {
+            if (client.IsAuthenticated)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
     private void ServerTickRoundFlow()
     {
         switch (phase)
         {
             case RoundPhase.Warmup:
-                connectedPlayers = ServerManager.Clients.Count;
+                connectedPlayers = CountLetIn();
                 syncConnectedPlayers.Value = connectedPlayers;
                 ServerTickFrontWarmup();
 
@@ -347,7 +365,7 @@ public partial class TeamTicketManager
     // uses) and every piece of round state returns to its starting value.
     private void ServerResetWorld()
     {
-        foreach (PlayerNetworkHealth player in FindObjectsByType<PlayerNetworkHealth>(FindObjectsSortMode.None))
+        foreach (PlayerNetworkHealth player in FindObjectsByType<PlayerNetworkHealth>())
         {
             if (player.IsSpawned)
             {
@@ -355,7 +373,7 @@ public partial class TeamTicketManager
             }
         }
 
-        foreach (ObjectiveCaptureZone zone in FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (ObjectiveCaptureZone zone in FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include))
         {
             zone.ServerResetForNewMatch();
         }

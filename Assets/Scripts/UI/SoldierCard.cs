@@ -76,6 +76,9 @@ public class SoldierCard : MonoBehaviour
 
     private void OnGUI()
     {
+        // His name over the fade to black (it counts in the layout event).
+        GUI.depth = diedAt >= 0f ? -20 : 0;
+
         if (!known || Event.current.type != EventType.Repaint)
         {
             return;
@@ -91,7 +94,11 @@ public class SoldierCard : MonoBehaviour
 
         if (diedAt >= 0f)
         {
-            DrawDeath();
+            // Not across the result at the end of a round.
+            if (TeamTicketManager.Instance == null || !RoundRules.IsRoundDecided(TeamTicketManager.Instance.CurrentPhase))
+            {
+                DrawDeath();
+            }
         }
         else if (health == null || health.State == PlayerLifeState.Alive)
         {
@@ -126,7 +133,6 @@ public class SoldierCard : MonoBehaviour
     // Over the fade to black.
     private void DrawDeath()
     {
-        GUI.depth = -20;
         float alpha = Mathf.Clamp01((Time.time - diedAt - 0.3f) / 0.5f);
         float y = GuiScale.Height * 0.42f;
         nameStyle.alignment = TextAnchor.MiddleCenter;

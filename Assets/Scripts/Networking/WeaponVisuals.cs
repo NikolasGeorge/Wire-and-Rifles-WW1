@@ -52,6 +52,36 @@ public class WeaponVisuals : ScriptableObject
     // from the soldier's own aim pose, for the first-person models and the
     // third-person ones alike.
     [System.Serializable]
+    public class MovingPart
+    {
+        [Tooltip("The part's whole name (without _LOD0).")]
+        public string name = "";
+        public PartMove move;
+
+        [Tooltip("How far back it goes, in the model's own units.")]
+        public float back;
+
+        [Tooltip("How far it turns.")]
+        public float degrees;
+
+        [Tooltip("Hinge, in model space. A pistol's toggle: where it is fixed at the back, its knee, and the breech block.")]
+        public Vector3 pivot;
+        public Vector3 knee;
+        public Vector3 block;
+    }
+
+    public enum PartMove : byte
+    {
+        Trigger,    // pulled for every shot
+        Slide,      // back and home with every shot, held back while a magazine is out
+        ToggleKnob, // the three parts of a pistol's toggle, the same
+        ToggleLink,
+        ToggleBlock,
+        Cover,      // up while the gun is loaded
+        Leg         // down while a machine gun is aimed
+    }
+
+    [System.Serializable]
     public class HandGrips
     {
         public bool valid;
@@ -81,6 +111,49 @@ public class WeaponVisuals : ScriptableObject
         public Vector3 loadOffset;
         public Vector3 loadEuler;
         public Vector3 loadPush = Vector3.down;
+
+        [Tooltip("How the gun is moved (m) and turned (pitch up, yaw, roll to the right, degrees) about the right hand while it is loaded.")]
+        public Vector3 cantMove = new Vector3(-0.05f, -0.035f, -0.03f);
+        public Vector3 cantTurn = new Vector3(12f, 0f, -24f);
+
+        [Tooltip("Parts of the model that move: how their names begin, empty = none. A gun whose magazine comes out is reloaded that way.")]
+        public string boltPart = "";
+        public string magPart = "";
+        [Tooltip("A pump shotgun's: the left hand holds it and works it after every shot.")]
+        public string pumpPart = "";
+        public Vector3 boltAxis; // a point on the line the bolt turns about
+
+        [Tooltip("What the left hand brings up (clip, shell): from the loading point in the gun's own frame, in metres.")]
+        public GameObject round;
+        public Vector3 roundOffset;
+        public Vector3 roundEuler;
+        public float roundScale = 1f;
+
+        public HeldPose Canted(HeldPose pose)
+        {
+            pose.x += cantMove.x * pose.cant;
+            pose.y += cantMove.y * pose.cant;
+            pose.z += cantMove.z * pose.cant;
+            pose.pitch += cantTurn.x * pose.cant;
+            pose.yaw += cantTurn.y * pose.cant;
+            pose.roll += cantTurn.z * pose.cant;
+            return pose;
+        }
+
+        [Tooltip("What else moves by itself: with every shot, while it is loaded, or as it is set up.")]
+        public MovingPart[] moving = new MovingPart[0];
+
+        public bool HasMagazine => !string.IsNullOrEmpty(magPart);
+        public bool HasPump => !string.IsNullOrEmpty(pumpPart);
+        public bool HasLegs => moving != null && System.Array.Exists(moving, part => part.move == PartMove.Leg);
+
+        // How far the pump and the hand on it have come back, in the world.
+        public Vector3 PumpShift(HeldPose pose, Quaternion modelRotation)
+        {
+            return HasPump && pose.pump > 0f ? Frame(modelRotation) * (Vector3.back * (PumpTravel * pose.pump)) : Vector3.zero;
+        }
+
+        private const float PumpTravel = 0.085f;
 
         // The held thing's own frame (x right, y up, z forward) in the world,
         // for a model at this pose.
@@ -187,6 +260,9 @@ public class WeaponVisuals : ScriptableObject
     [System.Serializable]
     public class WorldItem
     {
+        // Strikes with the edge, not the flat.
+        public bool Edged => id == "Axe" || id == "Pickaxe";
+
         [Tooltip("Shovel, Pickaxe, Axe, FlareGun, AmmoCrate, MedicalKit, Toolbox, Bandages(.Medic), Binoculars.<side>, or Grenade.<type>.")]
         public string id;
         public GameObject model;

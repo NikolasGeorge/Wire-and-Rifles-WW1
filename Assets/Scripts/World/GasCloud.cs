@@ -1,35 +1,45 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
 // What a gas barrage looks like: low, heavy puffs (Prefabs/Effects/GasCloud,
-// made by Tools > Wire and Warfare > Set Up Shelling) that well out from where
-// each shell lands until they cover the whole box, down into the trenches too.
-// Only a look, the same on every screen; GasField does the rest.
+// made by Tools > Wire and Warfare > Set Up Shelling) that creep over the ground
+// from where each shell lands to wherever its GasField goes, and fill the
+// trenches and holes on the way. Only a look, the same on every screen; GasField
+// does the rest.
 public class GasCloud : MonoBehaviour
 {
     public ParticleSystem puffs;
 
     [Tooltip("Metres between two puffs.")]
-    public float spacing = 5.5f;
+    public float spacing = 4.3f;
 
     [Tooltip("Metres across, the least and the most. Half as high.")]
     public Vector2 size = new Vector2(7f, 9f);
 
-    [Tooltip("Metres a second it spreads from a shell.")]
-    public float spreadSpeed = 5f;
+    [Tooltip("The same down in trenches and holes: small enough to fill them.")]
+    public float lowSpacing = 2.5f;
+    public Vector2 lowSize = new Vector2(4.2f, 5.6f);
+
+    [Tooltip("The least between walls.")]
+    public float tightSpacing = 1.3f;
 
     private static readonly List<GasCloud> clouds = new List<GasCloud>();
 
     private struct Puff
     {
         public float at;
+        public Vector3 from;
         public Vector3 where;
+        public float high;
         public float size;
         public float turn;
     }
 
     private readonly List<Puff> coming = new List<Puff>();
     private float start;
+    private IEnumerator planning;
+    private CloudFlow flow;
 
     public static GasCloud Show(GasCloud prefab, GasField field)
     {
@@ -40,7 +50,8 @@ public class GasCloud : MonoBehaviour
 
         GasCloud cloud = Instantiate(prefab, Vector3.zero, Quaternion.identity);
         cloud.start = field.Start;
-        cloud.Plan(field);
+        cloud.flow = field.Flow;
+        cloud.planning = cloud.Plan(field);
         clouds.Add(cloud);
         return cloud;
     }
@@ -63,40 +74,84 @@ public class GasCloud : MonoBehaviour
         clouds.Remove(this);
     }
 
-    private void Plan(GasField field)
+    // Once it is known how far it will go (CloudGround takes a few frames), and
+    // itself a little every frame: there are thousands of places to look at.
+    private IEnumerator Plan(GasField field)
     {
-        StrikeStats stats = StrikeRules.Get(field.Type);
-        StrikeShell[] shells = StrikeRules.Plan(field.Type, field.Seed);
         var random = new System.Random(field.Seed);
         float Roll(float min, float max) => min + (float)random.NextDouble() * (max - min);
-        Vector3 right = new Vector3(field.Ahead.z, 0f, -field.Ahead.x);
-        Terrain terrain = Terrain.activeTerrain;
-        int across = Mathf.Max(1, Mathf.RoundToInt(stats.HalfWidth * 2f / spacing));
-        int along = Mathf.Max(1, Mathf.RoundToInt((stats.Behind + stats.Beyond) / spacing));
+        List<FlowCell> cells = field.Flow.Cells;
+        var order = new int[cells.Count];
+        for (int i = 0; i < order.Length; i++) order[i] = i;
 
-        for (int i = 0; i < across; i++)
+        for (int i = order.Length - 1; i > 0; i--)
         {
-            for (int j = 0; j < along; j++)
+            int other = random.Next(i + 1);
+            (order[i], order[other]) = (order[other], order[i]);
+        }
+
+        var taken = new Dictionary<(int, int), List<Vector3>>();
+
+        bool Free(Vector3 at, float apart)
+        {
+            int x = Mathf.FloorToInt(at.x / spacing), z = Mathf.FloorToInt(at.z / spacing);
+
+            for (int n = 0; n < 9; n++)
             {
-                float x = -stats.HalfWidth + (i + Roll(0.1f, 0.9f)) / across * stats.HalfWidth * 2f;
-                float z = -stats.Behind + (j + Roll(0.1f, 0.9f)) / along * (stats.Behind + stats.Beyond);
-                float first = float.MaxValue;
-
-                foreach (StrikeShell shell in shells)
+                if (taken.TryGetValue((x + n % 3 - 1, z + n / 3 - 1), out List<Vector3> near) && near.Exists(other => (other - at).sqrMagnitude < apart * apart))
                 {
-                    float away = Mathf.Sqrt((shell.X - x) * (shell.X - x) + (shell.Z - z) * (shell.Z - z));
-                    first = Mathf.Min(first, shell.Time + away / spreadSpeed);
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // The low ground first, and close together.
+        foreach (bool low in new[] { true, false })
+        {
+            foreach (int i in order)
+            {
+                FlowCell cell = cells[i];
+
+                if (cell.Low > 0.4f != low || cell.Share > 0.93f)
+                {
+                    continue;
                 }
 
-                float wide = Roll(size.x, size.y);
-                Vector3 where = field.Mark + right * x + field.Ahead * z;
+                yield return null;
+                float wide = low ? Roll(lowSize.x, lowSize.y) : Roll(size.x, size.y) * Mathf.Lerp(1f, 0.7f, cell.Share);
+                float high = low ? Mathf.Max(wide * 0.6f, (cell.Low + 1f) * 1.25f) : wide * 0.5f;
+                float apart = (low ? lowSpacing : spacing) * 0.87f;
+                float shake = cell.Solid ? 0f : field.Flow.Style.Cell * (low ? 0.25f : 0.5f);
+                var where = new Vector3(cell.X + Roll(-shake, shake), cell.Floor + (low ? high * 0.32f : wide * 0.12f), cell.Z + Roll(-shake, shake));
 
-                if (terrain != null)
+                // Not through the walls round it: smaller ones there, and more.
+                if (cell.Solid && Free(where, tightSpacing))
                 {
-                    where.y = terrain.SampleHeight(where) + terrain.transform.position.y;
+                    Vector3 fitted = where;
+                    fitted.y = cell.Floor + Mathf.Min(1.2f, cell.Tall * 0.5f);
+                    float fits = CloudGround.Fit(ref fitted, wide, cell.Floor);
+
+                    if (fits < wide)
+                    {
+                        apart = Mathf.Max(tightSpacing, apart * fits / wide);
+                        high = Mathf.Min(high, Mathf.Min(fits * 1.2f, cell.Tall * 1.1f));
+                        wide = fits;
+                        where = fitted;
+                    }
                 }
 
-                coming.Add(new Puff { at = first, where = where + Vector3.up * wide * 0.12f, size = wide, turn = Roll(0f, 360f) });
+                if (!Free(where, apart))
+                {
+                    continue;
+                }
+
+                (int, int) at = (Mathf.FloorToInt(where.x / spacing), Mathf.FloorToInt(where.z / spacing));
+                if (!taken.TryGetValue(at, out List<Vector3> here)) taken[at] = here = new List<Vector3>();
+                here.Add(where);
+                Vector3 from = SmokeCloud.Back(cells, i, 6f, where);
+                coming.Add(new Puff { at = Mathf.Max(0f, cell.At - 1f), from = from, where = where, size = wide, high = high, turn = Roll(0f, 360f) });
             }
         }
 
@@ -112,6 +167,26 @@ public class GasCloud : MonoBehaviour
     // steps it by hand).
     public void StepTo(float since)
     {
+        if (planning != null)
+        {
+            if (!flow.Done)
+            {
+                return;
+            }
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            while (planning.MoveNext())
+            {
+                if (Application.isPlaying && watch.Elapsed.TotalMilliseconds > 1.0)
+                {
+                    return;
+                }
+            }
+
+            planning = null;
+        }
+
         int due = 0;
 
         while (due < coming.Count && coming[due].at <= since)
@@ -119,14 +194,13 @@ public class GasCloud : MonoBehaviour
             Puff puff = coming[due++];
 
             // All gone when the gas is, some a little before.
-            float life = GasRules.Seconds - puff.at - (puff.turn % 10f) * 0.4f;
-            Vector3 drift = Quaternion.Euler(0f, puff.turn * 7f, 0f) * Vector3.forward * 0.1f;
+            float life = Mathf.Max(0.5f, GasRules.Seconds - since - (puff.turn % 10f) * 0.4f);
             puffs.Emit(new ParticleSystem.EmitParams
             {
-                position = puff.where,
-                velocity = drift,
+                position = puff.from,
+                velocity = SmokeCloud.Speed(puff.from, puff.where, life),
                 startLifetime = life,
-                startSize3D = new Vector3(puff.size, puff.size * 0.5f, puff.size),
+                startSize3D = new Vector3(puff.size, puff.high, puff.size),
                 rotation3D = new Vector3(0f, puff.turn, 0f)
             }, 1);
         }

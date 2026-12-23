@@ -2,10 +2,12 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // The gas mask every soldier has with him: a key puts it on or off (Q, Options
-// > Keybinds). His hands are busy meanwhile (no shooting, no items), and with
-// it on he sees the world through two round glasses. Added to every owned
-// player; the others see the mask on his face (SoldierPoseRules.MaskBit), and
-// the server takes the same bit for its word when there is gas (GasField).
+// > Keybinds). His hands are busy meanwhile (no shooting, no items): he brings
+// it up to his face in both (FirstPersonView), shuts his eyes as it goes over
+// them, and sees the world through two round glasses when he opens them
+// (GasRules.MaskAt). With it on he shoots worse (AccuracyRules). Added to every
+// owned player; the others see the mask on his face (SoldierPoseRules.MaskBit),
+// and the server takes the same bit for its word when there is gas (GasField).
 [DefaultExecutionOrder(-50)]
 public class GasMask : MonoBehaviour
 {
@@ -24,12 +26,13 @@ public class GasMask : MonoBehaviour
     private PlayerNetworkHealth health;
     private PlayerItemSlots slots;
     private BoltActionRifle rifle;
-    private RawImage glasses;
-    private static Texture2D texture;
+    private RawImage glasses, upperLid, lowerLid;
+    private static Texture2D texture, lidTexture;
     private float gasSeenAt = -100f;
 
     private void Awake()
     {
+        useGUILayout = false; // fixed rects only: the layout pass would be garbage every frame
         Local = this;
         health = GetComponent<PlayerNetworkHealth>();
         rifle = GetComponentInChildren<BoltActionRifle>(true);
@@ -59,7 +62,11 @@ public class GasMask : MonoBehaviour
 
         if (!Alive)
         {
-            changing = false;
+            if (changing)
+            {
+                changing = false;
+                ShowHands(HeldAction.None);
+            }
         }
         else if (changing)
         {
@@ -72,6 +79,7 @@ public class GasMask : MonoBehaviour
             {
                 changing = false;
                 Worn = !Worn;
+                ShowHands(HeldAction.None);
             }
         }
         else if (GameSettings.Pressed(GameAction.GasMask) && !PauseMenu.IsOpen && !FortificationBuilder.MenuOpen && !SpawnSwoop.IsPlaying)
@@ -86,10 +94,25 @@ public class GasMask : MonoBehaviour
             {
                 changing = true;
                 changedAt = Time.time;
+                ShowHands(Worn ? HeldAction.Unmask : HeldAction.Mask);
             }
         }
 
         ShowGlasses();
+    }
+
+    // What his hands and eyes are doing while he puts it on or takes it off.
+    public bool Changing => changing;
+    public MaskMoment Moment => GasRules.MaskAt(Time.time - changedAt, !Worn);
+
+    // For the others, and for the film of the kill.
+    private void ShowHands(HeldAction task)
+    {
+        if (TryGetComponent(out PlayerNetworkSetup setup))
+        {
+            setup.ShowHands(task);
+            SoldierTracks.NoteHands(setup, task);
+        }
     }
 
     // How far his weapon is down out of the way: FirstPersonView.
@@ -98,45 +121,92 @@ public class GasMask : MonoBehaviour
         get
         {
             float t = (Time.time - changedAt) / GasRules.MaskSeconds;
-            return changing ? Mathf.SmoothStep(0f, 1f, Mathf.Min(t, 1f - t) / 0.2f) : 0f;
+            return changing ? Mathf.SmoothStep(0f, 1f, Mathf.Min(t, 1f - t) / 0.16f) : 0f;
         }
     }
 
     // ---- What he sees: under the HUD, over the world ----
 
-    // The mask comes up from below over the second half of putting it on.
+    // On or off at once, while his eyes are shut.
     private void ShowGlasses()
     {
-        float t = changing ? Mathf.InverseLerp(0.35f, 0.8f, (Time.time - changedAt) / GasRules.MaskSeconds) : 1f;
-        float on = Worn ? (changing ? 1f - t : 1f) : (changing ? t : 0f);
-        bool show = on > 0f && health != null && health.State != PlayerLifeState.Dead;
-
-        if (!show)
-        {
-            if (glasses != null)
-            {
-                glasses.enabled = false;
-            }
-
-            return;
-        }
+        bool sees = health == null || health.State != PlayerLifeState.Dead;
+        MaskMoment moment = changing ? Moment : new MaskMoment { Glasses = Worn };
+        bool blinks = sees && moment.Shut > 0f;
 
         if (glasses == null)
         {
+            if (!sees || (!moment.Glasses && !blinks))
+            {
+                return;
+            }
+
             var canvas = new GameObject("GasMaskGlasses").AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = -50;
-            glasses = new GameObject("Glasses").AddComponent<RawImage>();
-            glasses.transform.SetParent(canvas.transform, false);
-            glasses.texture = Glasses();
-            glasses.raycastTarget = false;
+            glasses = Picture("Glasses", canvas, Glasses());
+            upperLid = Picture("UpperLid", canvas, Lid());
+            lowerLid = Picture("LowerLid", canvas, Lid());
         }
 
-        glasses.enabled = true;
-        RectTransform rect = glasses.rectTransform;
-        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.sizeDelta = new Vector2(Mathf.Max(Screen.height * 2f, Screen.width), Screen.height) * 1.01f;
-        rect.anchoredPosition = Vector2.down * (Screen.height * (1f - Mathf.SmoothStep(0f, 1f, on)));
+        glasses.enabled = sees && moment.Glasses;
+        glasses.rectTransform.sizeDelta = new Vector2(Mathf.Max(Screen.height * 2f, Screen.width), Screen.height) * 1.01f;
+        PlaceLid(upperLid, blinks, moment.Shut, 1f);
+        PlaceLid(lowerLid, blinks, moment.Shut, -1f);
+    }
+
+    private static RawImage Picture(string name, Canvas canvas, Texture2D picture)
+    {
+        RawImage image = new GameObject(name).AddComponent<RawImage>();
+        image.transform.SetParent(canvas.transform, false);
+        image.texture = picture;
+        image.raycastTarget = false;
+        image.rectTransform.anchorMin = image.rectTransform.anchorMax = image.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+        return image;
+    }
+
+    // From out of sight to well past the middle, where the two overlap and
+    // nothing is left between them.
+    private static void PlaceLid(RawImage lid, bool show, float shut, float side)
+    {
+        lid.enabled = show;
+
+        if (show)
+        {
+            float high = Screen.height * 1.1f;
+            lid.rectTransform.sizeDelta = new Vector2(Screen.width * 1.02f, high);
+            lid.rectTransform.localScale = new Vector3(1f, side, 1f);
+            lid.rectTransform.anchoredPosition = Vector2.up * (side * (high * 0.5f + Screen.height * Mathf.Lerp(0.52f, -0.3f, shut)));
+        }
+    }
+
+    // The upper eyelid (upside down, the lower one): black, its soft edge arched
+    // like that of an eye closing.
+    private static Texture2D Lid()
+    {
+        if (lidTexture != null)
+        {
+            return lidTexture;
+        }
+
+        const int width = 64, height = 128;
+        lidTexture = new Texture2D(width, height, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var pixels = new Color32[width * height];
+
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                float aside = (x + 0.5f) / width * 2f - 1f;
+                float edge = 0.2f * (1f - aside * aside);
+                float alpha = Mathf.SmoothStep(0f, 1f, ((y + 0.5f) / height - edge) / 0.07f);
+                pixels[y * width + x] = new Color32(4, 3, 3, (byte)(alpha * 255f));
+            }
+        }
+
+        lidTexture.SetPixels32(pixels);
+        lidTexture.Apply();
+        return lidTexture;
     }
 
     // Two big round glasses that run into each other in the middle: clear,

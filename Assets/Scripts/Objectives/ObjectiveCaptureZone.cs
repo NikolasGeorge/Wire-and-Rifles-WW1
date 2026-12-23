@@ -107,8 +107,9 @@ public class ObjectiveCaptureZone : NetworkBehaviour
     public int AlliedPowerCount { get; private set; }
     public int CentralPowerCount { get; private set; }
 
-    private void Reset()
+    protected override void Reset()
     {
+        base.Reset();
         Collider zoneCollider = GetComponent<Collider>();
         zoneCollider.isTrigger = true;
     }
@@ -279,7 +280,8 @@ public class ObjectiveCaptureZone : NetworkBehaviour
 
         PlayerTeam playerTeam = other.GetComponentInParent<PlayerTeam>();
 
-        if (playerTeam == null)
+        // One arm or leg of his has left. He is off the point when his body is.
+        if (playerTeam == null || IsInside(playerTeam.transform.position + Vector3.up * 0.9f))
         {
             return;
         }
@@ -290,6 +292,11 @@ public class ObjectiveCaptureZone : NetworkBehaviour
         {
             Debug.Log(playerTeam.team + " left " + objectiveName);
         }
+    }
+
+    private bool IsInside(Vector3 point)
+    {
+        return TryGetComponent(out Collider zone) && (zone.ClosestPoint(point) - point).sqrMagnitude < 0.0001f;
     }
 
     private void UpdateContestState()

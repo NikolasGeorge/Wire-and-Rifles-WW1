@@ -68,20 +68,23 @@ public class ObjectiveMarkers : MonoBehaviour
         }
 
         nextSearch = Time.unscaledTime + 2f;
-        zones = FindObjectsByType<ObjectiveCaptureZone>(FindObjectsSortMode.None);
+        zones = FindObjectsByType<ObjectiveCaptureZone>();
         System.Array.Sort(zones, (a, b) => string.CompareOrdinal(a.objectiveLetter, b.objectiveLetter));
         areas = System.Array.ConvertAll(zones, zone => zone.GetComponent<Collider>());
     }
 
     private void OnGUI()
     {
+        // Behind the rest of the HUD and the menus. First of all: it counts
+        // in the layout event, not when it is drawn.
+        GUI.depth = 10;
+
         if (Event.current.type != EventType.Repaint || viewer == null || !viewer.isActiveAndEnabled || viewerTeam == null
             || viewerHealth == null || viewerHealth.NetworkObject == null || viewerHealth.IsDead)
         {
             return;
         }
 
-        GUI.depth = 10; // behind the rest of the HUD
         GuiScale.Begin();
         EnsureStyles();
         Vector3 eye = viewer.transform.position;

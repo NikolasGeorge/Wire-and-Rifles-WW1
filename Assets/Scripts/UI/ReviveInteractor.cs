@@ -1,16 +1,22 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+// The medic's own (PlayerNetworkSetup puts it on the player it belongs to): hold
+// the revive key on the downed teammate he looks at.
 public class ReviveInteractor : MonoBehaviour
 {
+    // A man he could revive is in front of him: the key is taken (GarrisonManager
+    // mans posts with the same one).
+    public static bool HasTarget { get; private set; }
+
     public Camera playerCamera;
     public PlayerTeam localPlayerTeam;
     public RevivePromptUI revivePromptUI;
 
     [Header("Revive")]
-    public float reviveDistance = 3f;
+    public float reviveDistance = 2f;
     public float reviveRadius = 0.35f;
-    public float reviveHoldTime = 2f;
+    public float reviveHoldTime = HeldActionRules.ReviveSeconds;
 
     [Header("Display")]
     public string reviverDisplayName = "Player";
@@ -31,7 +37,7 @@ public class ReviveInteractor : MonoBehaviour
         {
             localPlayerSetup = null;
 
-            foreach (PlayerNetworkSetup setup in FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None))
+            foreach (PlayerNetworkSetup setup in FindObjectsByType<PlayerNetworkSetup>())
             {
                 if (setup.IsOwner)
                 {
@@ -72,15 +78,48 @@ public class ReviveInteractor : MonoBehaviour
         }
     }
 
+    private PlayerNetworkHealth ownHealth;
+    private PlayerItemSlots ownSlots;
+
+    // Down himself, both hands at his mask, or a pin out.
+    private bool CannotHelp()
+    {
+        if (ownHealth == null)
+        {
+            ownHealth = GetComponent<PlayerNetworkHealth>();
+        }
+
+        if (ownSlots == null)
+        {
+            ownSlots = GetComponent<PlayerItemSlots>();
+        }
+
+        return (ownHealth != null && ownHealth.State != PlayerLifeState.Alive) || GasMask.HandsBusy
+            || (ownSlots != null && ownSlots.Cooking) || SpawnSwoop.IsPlaying;
+    }
+
+    private void OnDisable()
+    {
+        HasTarget = false;
+
+        if (revivePromptUI != null)
+        {
+            revivePromptUI.Hide();
+        }
+    }
+
     private void Update()
     {
-        if (Keyboard.current == null)
+        HasTarget = false;
+
+        if (Keyboard.current == null || CannotHelp())
         {
             HidePromptAndReset();
             return;
         }
 
         Component target = FindReviveTarget();
+        HasTarget = target != null;
 
         if (target == null)
         {
@@ -94,6 +133,7 @@ public class ReviveInteractor : MonoBehaviour
             }
 
             SnapTimerToCheckpoint();
+            ShowReviving(false);
 
             if (revivePromptUI != null)
             {
@@ -115,6 +155,7 @@ public class ReviveInteractor : MonoBehaviour
 
         if (!reviveHeld)
         {
+            ShowReviving(false);
             // Releasing keeps the last completed quarter (25/50/75%) instead
             // of resetting, so a briefly interrupted revive resumes from there.
             float checkpoint = SnapTimerToCheckpoint();
@@ -128,6 +169,7 @@ public class ReviveInteractor : MonoBehaviour
         }
 
         reviveTimer += Time.deltaTime;
+        ShowReviving(true);
 
         // Tell the downed player who is helping them, a few times a second.
         if (currentTarget is PlayerNetworkHealth heldTarget && Time.time >= nextHoldReportTime)
@@ -178,6 +220,33 @@ public class ReviveInteractor : MonoBehaviour
         }
     }
 
+    private bool showing;
+
+    // His hands on the man he revives, for himself and the others.
+    private void ShowReviving(bool now)
+    {
+        if (showing == now)
+        {
+            return;
+        }
+
+        showing = now;
+        HeldAction task = now ? HeldAction.Revive : HeldAction.None;
+        FirstPersonView view = GetComponentInParent<FirstPersonView>();
+        PlayerNetworkSetup setup = GetComponentInParent<PlayerNetworkSetup>();
+
+        if (view != null)
+        {
+            view.PlayHands(task);
+        }
+
+        if (setup != null && setup.IsOwner)
+        {
+            setup.ShowHands(task);
+            SoldierTracks.NoteHands(setup, task);
+        }
+    }
+
     private Component FindReviveTarget()
     {
         if (playerCamera == null || localPlayerTeam == null)
@@ -224,7 +293,8 @@ public class ReviveInteractor : MonoBehaviour
                 }
             }
 
-            if (candidate == null)
+            // Not through a wall.
+            if (candidate == null || !ServerValidation.CanTouch(ray.origin, hit))
             {
                 continue;
             }
@@ -266,6 +336,7 @@ public class ReviveInteractor : MonoBehaviour
 
     private void HidePromptAndReset()
     {
+        ShowReviving(false);
         currentTarget = null;
         reviveTimer = 0f;
 

@@ -31,6 +31,12 @@ public class PauseMenu : MonoBehaviour
 
     private void OnDestroy()
     {
+        // He died, or the round is over, with the menu open.
+        if (IsOpen)
+        {
+            GameSettings.Save();
+        }
+
         IsOpen = false;
     }
 
@@ -51,6 +57,10 @@ public class PauseMenu : MonoBehaviour
             else if (IsOpen && panel == Panel.Options)
             {
                 panel = Panel.Root; // back out of options first
+            }
+            else if (!IsOpen && FortificationBuilder.CloseMenuForEscape())
+            {
+                // That was for the build menu.
             }
             else
             {
@@ -105,14 +115,15 @@ public class PauseMenu : MonoBehaviour
             return;
         }
 
+        GuiScale.Begin(); // as big on every screen as at 1080p
         GUI.color = new Color(0f, 0f, 0f, 0.6f);
-        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(0f, 0f, GuiScale.Width, GuiScale.Height), Texture2D.whiteTexture);
         GUI.color = Color.white;
 
         const float width = 480f;
         const float panelHeight = 520f;
-        float x = (Screen.width - width) * 0.5f;
-        float y = (Screen.height - panelHeight) * 0.5f;
+        float x = (GuiScale.Width - width) * 0.5f;
+        float y = (GuiScale.Height - panelHeight) * 0.5f;
 
         GUILayout.BeginArea(new Rect(x, y, width, panelHeight), GUI.skin.box);
         GUILayout.Space(10f);
@@ -385,7 +396,7 @@ public class PauseMenu : MonoBehaviour
 
     private void DrawKeybinds()
     {
-        keybindScroll = GUILayout.BeginScrollView(keybindScroll, GUILayout.Height(320f));
+        keybindScroll = GUILayout.BeginScrollView(keybindScroll, GUILayout.Height(296f));
 
         foreach (GameAction action in Enum.GetValues(typeof(GameAction)))
         {

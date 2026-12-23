@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -164,54 +165,217 @@ public static class ShellingSetup
         Add("Gas shell", 1.4f, 0.25f, Some("Mortar", "Dust", 6), Some("Mortar", "Clods", 9));
         Add("Flare shell", 1.8f, 0f, Some("Shrapnel", "Puff", 4));
 
-        if (barrage.smokeShellCloud == null) barrage.smokeShellCloud = SmokeShellCloud();
-        if (barrage.gasCloud == null) barrage.gasCloud = GasCloudPrefab();
+        barrage.smokeShellCloud = SmokeShellCloud();
+        barrage.gasCloud = GasCloudPrefab();
+        if (barrage.strikeFlare == null) barrage.strikeFlare = StrikeFlarePrefab();
 
         EditorUtility.SetDirty(barrage);
         PrefabUtility.SavePrefabAsset(barrage.gameObject);
     }
 
-    // SmokeRules.Shell: 9 m round, up in 2.4 s, thinning from 24 s, gone by 30.
-    // The grenade's cloud in fewer and bigger puffs: 16 may stand at once.
+    // SmokeRules.Shell: 10 m round, up in 2.4 s, thinning from 24 s, gone by 30.
     private static GameObject SmokeShellCloud()
     {
         const string path = CloudFolder + "/SmokeShellCloud.prefab";
         GameObject cloud = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-        if (cloud != null) return cloud;
+        if (cloud != null && cloud.GetComponent<SmokeCloud>() != null) return cloud;
 
-        Material smoke = PuffMaterial();
-        Mesh puff = PuffMesh();
         var root = new GameObject("SmokeShellCloud");
-
-        void Part(string name, uint seed, int count, Vector2 speed, Vector2 size, float darkest, bool flat)
-        {
-            ParticleSystem ps = CloudPart(root.transform, name, smoke, puff, seed, count);
-            MainModule main = ps.main;
-            main.startLifetime = new MinMaxCurve(26.5f, 31f);
-            main.startSpeed = new MinMaxCurve(speed.x, speed.y);
-            main.startSize = new MinMaxCurve(size.x, size.y);
-            main.startColor = new MinMaxGradient(Color.white, new Color(darkest, darkest, darkest));
-            Point(ps, 0.4f);
-
-            if (flat)
-            {
-                ps.transform.localPosition = Vector3.up * 1.1f;
-                ShapeModule ring = ps.shape;
-                ring.shapeType = ParticleSystemShapeType.Circle;
-            }
-
-            ps.emission.SetBursts(new[] { new Burst(0f, count / 2), new Burst(0.3f, count - count / 2) });
-        }
-
-        // 1.4 m out for every metre a second (CloudPart, over this long a life).
-        Part("Cloud", 21, 26, new Vector2(0.6f, 4.2f), new Vector2(3.8f, 5.8f), 0.93f, false);
-        Part("Crust", 22, 46, new Vector2(4.6f, 5.4f), new Vector2(2.2f, 3.9f), 0.94f, false);
-        Part("Skirt", 23, 14, new Vector2(4.4f, 5.1f), new Vector2(3.6f, 4.8f), 0.88f, true);
-
+        SmokeCloud smoke = root.AddComponent<SmokeCloud>();
+        smoke.fromShell = true;
+        smoke.gone = new Vector2(26.5f, 31f);
+        smoke.puffs = FlowPuffs(root.transform, 21);
         cloud = PrefabUtility.SaveAsPrefabAsset(root, path);
         Object.DestroyImmediate(root);
         Debug.Log("[Shelling] Made " + path);
         return cloud;
+    }
+
+    // Puffs that SmokeCloud sends where they go.
+    private static ParticleSystem FlowPuffs(Transform root, uint seed)
+    {
+        ParticleSystem ps = CloudPart(root, "Cloud", PuffMaterial(), PuffMesh(), seed, 260);
+        MainModule main = ps.main;
+        main.loop = true;
+        main.startSpeed = 0f;
+        Creep(ps);
+        return ps;
+    }
+
+    // To where it goes in the first tenth of its life, and on from there at next
+    // to no speed (SmokeCloud.Speed).
+    private static void Creep(ParticleSystem ps)
+    {
+        const float moves = SmokeCloud.MovesFor, creep = SmokeCloud.CreepShare;
+        float slope = (creep - 1f) / moves;
+        VelocityOverLifetimeModule speed = ps.velocityOverLifetime;
+        speed.enabled = true;
+        speed.speedModifier = new MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 1f, 0f, slope), new Keyframe(moves, creep, slope, 0f), new Keyframe(1f, creep * 0.5f, 0f, 0f)));
+    }
+
+    // A flare strike's flare: a tin that burns at its lower end (the middle of the
+    // prefab), eight lines and a parachute of eight panels, more than life size
+    // to be seen from the ground, and a trail of the strike signal's colours in
+    // the grenade's low-poly puffs.
+    private static StrikeFlare StrikeFlarePrefab()
+    {
+        const string path = CloudFolder + "/StrikeFlare.prefab";
+        GameObject made = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        if (made != null) return made.GetComponent<StrikeFlare>();
+
+        var root = new GameObject("StrikeFlare");
+        StrikeFlare flare = root.AddComponent<StrikeFlare>();
+        flare.swing = new GameObject("Swing").transform;
+        flare.swing.SetParent(root.transform, false);
+
+        MeshRenderer model = new GameObject("Model").AddComponent<MeshRenderer>();
+        model.transform.SetParent(flare.swing, false);
+        model.gameObject.AddComponent<MeshFilter>().sharedMesh = FlareMesh();
+        model.sharedMaterials = new[] { FlareCloth("FlareSilk", new Color(0.86f, 0.83f, 0.74f), 0.16f), ShellSteel(ShellFolder()) };
+        model.shadowCastingMode = ShadowCastingMode.Off;
+
+        StrikeSignal signal = AssetDatabase.LoadAssetAtPath<GameObject>(SignalPath).GetComponent<StrikeSignal>();
+        flare.friendlySmoke = FlareSmoke(root.transform, "Smoke Cloud (friend)", signal.friendlyColour, 0.5f);
+        flare.enemySmoke = FlareSmoke(root.transform, "Smoke Cloud (enemy)", signal.enemyColour, 0.9f);
+
+        made = PrefabUtility.SaveAsPrefabAsset(root, path);
+        Object.DestroyImmediate(root);
+        Debug.Log("[Shelling] Made " + path);
+        return made.GetComponent<StrikeFlare>();
+    }
+
+    // Blown off to the side at once, or it would hide the parachute.
+    private static ParticleSystem FlareSmoke(Transform root, string name, Color colour, float opacity)
+    {
+        string path = "Assets/Data/Ambience/FlareSmoke" + (name.Contains("friend") ? "Friend" : "Enemy") + ".mat";
+        Material smoke = AssetDatabase.LoadAssetAtPath<Material>(path);
+
+        if (smoke == null)
+        {
+            smoke = new Material(Shader.Find("Wire and Warfare/Smoke Puff"));
+            smoke.SetColor("_LightColor", Color.Lerp(colour, Color.white, 0.38f));
+            smoke.SetColor("_ShadeColor", Color.Lerp(colour, Color.black, 0.22f));
+            smoke.SetColor("_InsideColor", Color.Lerp(colour, Color.white, 0.15f));
+            smoke.SetFloat("_Opacity", opacity);
+            AssetDatabase.CreateAsset(smoke, path);
+        }
+
+        ParticleSystem ps = NewSystem(root, name, smoke, 90);
+        ps.transform.localPosition = Vector3.up * 0.55f;
+        MainModule main = ps.main;
+        main.startLifetime = new MinMaxCurve(6.5f, 9f);
+        main.startSpeed = new MinMaxCurve(0.1f, 0.5f);
+        main.startSize = new MinMaxCurve(1.1f, 1.9f);
+        Point(ps, 0.12f);
+
+        EmissionModule emission = ps.emission;
+        emission.rateOverTime = 7f;
+
+        VelocityOverLifetimeModule wind = ps.velocityOverLifetime;
+        wind.enabled = true;
+        wind.space = ParticleSystemSimulationSpace.World;
+        wind.x = new MinMaxCurve(0.95f, 1.25f);
+        wind.y = new MinMaxCurve(0.15f, 0.4f);
+        wind.z = new MinMaxCurve(0.2f, 0.4f);
+
+        ParticleSystemRenderer renderer = ps.GetComponent<ParticleSystemRenderer>();
+        renderer.renderMode = ParticleSystemRenderMode.Mesh;
+        renderer.mesh = PuffMesh();
+        renderer.alignment = ParticleSystemRenderSpace.World;
+        renderer.sortMode = ParticleSystemSortMode.None;
+        SizeOverLifetimeModule size = ps.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.25f, 0f, 2.2f), new Keyframe(0.35f, 0.8f, 0.9f, 0.9f), new Keyframe(0.75f, 1f, 0f, 0f), new Keyframe(1f, 0f, -5f, 0f)));
+        return ps;
+    }
+
+    private static string ShellFolder()
+    {
+        const string folder = CloudFolder + "/Shells";
+        if (!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder(CloudFolder, "Shells");
+        return folder;
+    }
+
+    // Lit from below by what it carries, whatever the light: it glows a little.
+    private static Material FlareCloth(string name, Color colour, float glow)
+    {
+        string path = "Assets/Data/Ambience/" + name + ".mat";
+        Material cloth = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (cloth != null) return cloth;
+
+        cloth = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = colour };
+        cloth.SetFloat("_Smoothness", 0f);
+        cloth.SetFloat("_Cull", 0f);
+        cloth.doubleSidedGI = true;
+        cloth.EnableKeyword("_EMISSION");
+        cloth.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        cloth.SetColor("_EmissionColor", colour * glow);
+        AssetDatabase.CreateAsset(cloth, path);
+        return cloth;
+    }
+
+    // Part 0: parachute and lines, part 1: the tin. Flat faces.
+    private static Mesh FlareMesh()
+    {
+        const string path = "Assets/Data/Ambience/StrikeFlareMesh.asset";
+        Mesh mesh = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+        if (mesh != null) return mesh;
+
+        const int panels = 8;
+        const float rim = 1.35f, rimAt = 2.9f, top = 3.75f, tin = 0.13f, tinTop = 0.75f;
+        var corners = new System.Collections.Generic.List<Vector3>();
+        var silk = new System.Collections.Generic.List<int>();
+        var steel = new System.Collections.Generic.List<int>();
+
+        void Face(System.Collections.Generic.List<int> part, params Vector3[] at)
+        {
+            for (int i = 2; i < at.Length; i++)
+            {
+                foreach (Vector3 corner in new[] { at[0], at[i - 1], at[i] })
+                {
+                    part.Add(corners.Count);
+                    corners.Add(corner);
+                }
+            }
+        }
+
+        Vector3 Round(float turn, float radius, float up)
+        {
+            float a = turn / panels * Mathf.PI * 2f;
+            return new Vector3(Mathf.Sin(a) * radius, up, Mathf.Cos(a) * radius);
+        }
+
+        for (int i = 0; i < panels; i++)
+        {
+            // Each panel bulges a little between its lines, its hem drawn up.
+            Vector3 a0 = Round(i, rim, rimAt), a1 = Round(i, rim * 0.78f, rimAt + 0.52f), b0 = Round(i + 1, rim, rimAt), b1 = Round(i + 1, rim * 0.78f, rimAt + 0.52f);
+            Vector3 m0 = Round(i + 0.5f, rim * 1.0f, rimAt + 0.12f), m1 = Round(i + 0.5f, rim * 0.8f, rimAt + 0.58f);
+            Vector3 crown = new Vector3(0f, top, 0f);
+            Face(silk, a0, m0, m1, a1);
+            Face(silk, m0, b0, b1, m1);
+            Face(silk, a1, m1, crown);
+            Face(silk, m1, b1, crown);
+
+            // A line: two thin strips crossed.
+            Vector3 low = Vector3.up * tinTop, aside = Vector3.Cross(a0 - low, Vector3.up).normalized * 0.014f, off = Vector3.Cross(a0 - low, aside).normalized * 0.014f;
+            Face(silk, low - aside, low + aside, a0 + aside, a0 - aside);
+            Face(silk, low - off, low + off, a0 + off, a0 - off);
+
+            Vector3 t0 = Round(i, tin, 0.02f), t1 = Round(i + 1, tin, 0.02f), t2 = Round(i + 1, tin, tinTop), t3 = Round(i, tin, tinTop);
+            Face(steel, t0, t1, t2, t3);
+            Face(steel, t3, t2, Vector3.up * (tinTop + 0.06f));
+            Face(steel, t1, t0, Vector3.up * 0.02f);
+        }
+
+        mesh = new Mesh { name = "StrikeFlareMesh" };
+        mesh.SetVertices(corners);
+        mesh.subMeshCount = 2;
+        mesh.SetTriangles(silk, 0);
+        mesh.SetTriangles(steel, 1);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        AssetDatabase.CreateAsset(mesh, path);
+        return mesh;
     }
 
     private static GasCloud GasCloudPrefab()
@@ -219,7 +383,24 @@ public static class ShellingSetup
         const string path = CloudFolder + "/GasCloud.prefab";
         const string materialPath = "Assets/Data/Ambience/GasCloud.mat";
         GameObject made = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-        if (made != null) return made.GetComponent<GasCloud>();
+
+        if (made != null)
+        {
+            GasCloud old = made.GetComponent<GasCloud>();
+
+            if (!old.puffs.velocityOverLifetime.enabled || old.spacing > 5f) // from before it crept
+            {
+                MainModule more = old.puffs.main;
+                more.maxParticles = 1400;
+                old.spacing = 4.3f;
+                EditorUtility.SetDirty(old);
+                Creep(old.puffs);
+                EditorUtility.SetDirty(old.puffs);
+                PrefabUtility.SavePrefabAsset(made);
+            }
+
+            return old;
+        }
 
         Material gas = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
 
@@ -229,12 +410,12 @@ public static class ShellingSetup
             gas.SetColor("_LightColor", new Color(0.74f, 0.73f, 0.33f));
             gas.SetColor("_ShadeColor", new Color(0.5f, 0.52f, 0.2f));
             gas.SetColor("_InsideColor", new Color(0.62f, 0.63f, 0.28f));
-            gas.SetFloat("_Opacity", 0.5f);
+            gas.SetFloat("_Opacity", 0.8f);
             AssetDatabase.CreateAsset(gas, materialPath);
         }
 
         var root = new GameObject("GasCloud");
-        ParticleSystem ps = NewSystem(root.transform, "Puffs", gas, 600);
+        ParticleSystem ps = NewSystem(root.transform, "Puffs", gas, 1400);
         MainModule main = ps.main;
         main.startSize3D = true;
         main.startRotation3D = true;
@@ -250,6 +431,7 @@ public static class ShellingSetup
         turn.x = turn.z = new MinMaxCurve(0f, 0f);
         turn.y = new MinMaxCurve(-0.06f, 0.06f);
         Swell(ps, 0.08f, 0.82f);
+        Creep(ps);
         root.AddComponent<GasCloud>().puffs = ps;
         made = PrefabUtility.SaveAsPrefabAsset(root, path);
         Object.DestroyImmediate(root);
@@ -444,7 +626,7 @@ public static class ShellingSetup
         return ps;
     }
 
-    // The cloud of SmokeRules, which the garrison goes by: 4.5 m round, up in
+    // The cloud of SmokeRules, which the garrison goes by: 5 m round, up in
     // 1.2 s, thinning from 10 s, gone soon after 12. Fixed seeds, so it is
     // the same on every screen. Low-poly puffs, like the rest of the game (the
     // user found soft smoke sprites too realistic): they grow and shrink
@@ -454,60 +636,24 @@ public static class ShellingSetup
         GrenadeVisuals visuals = AssetDatabase.LoadAssetAtPath<GrenadeVisuals>("Assets/Resources/GrenadeVisuals.asset");
         GameObject cloud = AssetDatabase.LoadAssetAtPath<GameObject>(CloudPath);
 
-        if (cloud == null)
+        if (cloud == null || cloud.GetComponent<SmokeCloud>() == null)
         {
             Material smoke = PuffMaterial();
             Mesh puff = PuffMesh();
             var root = new GameObject("SmokeGrenadeCloud");
 
-            ParticleSystem body = CloudPart(root.transform, "Cloud", smoke, puff, 11, 60);
-            MainModule main = body.main;
-            main.startLifetime = new MinMaxCurve(11f, 13.2f);
-            main.startSpeed = new MinMaxCurve(1.4f, 5.2f);
-            main.startSize = new MinMaxCurve(1.7f, 2.9f);
-            main.startColor = new MinMaxGradient(Color.white, new Color(0.93f, 0.93f, 0.93f));
-            Point(body, 0.25f);
-            body.emission.SetBursts(new[] { new Burst(0f, 12), new Burst(0.12f, 8, 6, 0.14f) });
-
-            // The outside of it, knobbly.
-            ParticleSystem crust = CloudPart(root.transform, "Crust", smoke, puff, 15, 90);
-            main = crust.main;
-            main.startLifetime = new MinMaxCurve(10.4f, 13f);
-            main.startSpeed = new MinMaxCurve(5f, 6.2f);
-            main.startSize = new MinMaxCurve(0.9f, 1.9f);
-            main.startColor = new MinMaxGradient(Color.white, new Color(0.94f, 0.94f, 0.94f));
-            Point(crust, 0.25f);
-            crust.emission.SetBursts(new[] { new Burst(0.05f, 15, 6, 0.12f) });
-
-            // Wider along the ground, and a little darker.
-            ParticleSystem skirt = CloudPart(root.transform, "Skirt", smoke, puff, 12, 16);
-            skirt.transform.localPosition = Vector3.up * 0.5f;
-            main = skirt.main;
-            main.startLifetime = new MinMaxCurve(10.6f, 12.6f);
-            main.startSpeed = new MinMaxCurve(4.8f, 6f);
-            main.startSize = new MinMaxCurve(1.7f, 2.5f);
-            main.startColor = new MinMaxGradient(new Color(0.95f, 0.95f, 0.95f), new Color(0.88f, 0.88f, 0.88f));
-            ShapeModule ring = skirt.shape;
-            ring.enabled = true;
-            ring.shapeType = ParticleSystemShapeType.Circle;
-            ring.radius = 0.2f;
-            skirt.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
-            skirt.emission.SetBursts(new[] { new Burst(0.05f, 16) });
+            SmokeCloud flow = root.AddComponent<SmokeCloud>();
+            flow.puffs = FlowPuffs(root.transform, 11);
 
             // Small ones bubbling off the outside, so it is never still.
             ParticleSystem loose = CloudPart(root.transform, "Loose", smoke, puff, 13, 40);
-            main = loose.main;
-            main.duration = 9.5f;
-            main.startDelay = 0.7f;
+            flow.loose = loose;
+            MainModule main = loose.main;
+            main.loop = true;
             main.startLifetime = new MinMaxCurve(1.6f, 2.8f);
             main.startSpeed = 0f;
             main.startSize = new MinMaxCurve(0.7f, 1.4f);
             main.startColor = new MinMaxGradient(Color.white, new Color(0.94f, 0.94f, 0.94f));
-            Point(loose, 3.6f);
-            ShapeModule outside = loose.shape;
-            outside.radiusThickness = 0.15f;
-            EmissionModule emission = loose.emission;
-            emission.rateOverTime = 12f;
             VelocityOverLifetimeModule drift = loose.velocityOverLifetime;
             drift.speedModifier = 1f;
             drift.space = ParticleSystemSimulationSpace.World;
@@ -524,7 +670,7 @@ public static class ShellingSetup
             main.startSpeed = new MinMaxCurve(3.5f, 6f);
             main.startSize = new MinMaxCurve(0.35f, 0.75f);
             Cone(jet, 28f, 0.04f);
-            emission = jet.emission;
+            EmissionModule emission = jet.emission;
             emission.rateOverTime = 26f;
             VelocityOverLifetimeModule flight = jet.velocityOverLifetime;
             flight.enabled = false;
@@ -541,7 +687,7 @@ public static class ShellingSetup
             Debug.Log("[Shelling] " + CloudPath + " is there; delete it to have it made again.");
         }
 
-        if (visuals != null && visuals.smokeFx == null)
+        if (visuals != null && visuals.smokeFx != cloud && (visuals.smokeFx == null || visuals.smokeFx.name == cloud.name))
         {
             visuals.smokeFx = cloud;
             EditorUtility.SetDirty(visuals);
@@ -1049,6 +1195,7 @@ public static class ShellingSetup
         SignalShot(folder + "/strike-signals.png", Ground);
         GrenadeSmokeShots(folder, Ground);
         FlyingShellShot(folder + "/strike-shells.png", Ground);
+        StrikeFlareShot(folder + "/strike-flares.png", Ground);
         StrikeCloudShots(folder, Ground);
 
         var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
@@ -1115,6 +1262,388 @@ public static class ShellingSetup
         made.ForEach(Object.DestroyImmediate);
     }
 
+    // The Officer's work of late, looked at in one go. Batch: ShellingSetup.
+    // CloudsFromCommandLine.
+    public static void CloudsFromCommandLine()
+    {
+        SetUpGrenadeSmoke();
+        SetUpStrikeKinds();
+        AssetDatabase.SaveAssets();
+        EditorSceneManager.OpenScene("Assets/Test Area.unity");
+        string folder = Path.GetFullPath("Builds/effect-shots");
+        Directory.CreateDirectory(folder);
+        Terrain terrain = Object.FindAnyObjectByType<Terrain>();
+        Vector3 Ground(float x, float z) => new Vector3(x, terrain.SampleHeight(new Vector3(x, 0f, z)) + terrain.transform.position.y, z);
+        Physics.SyncTransforms();
+        GrenadeSmokeShots(folder, Ground);
+        FlowShots(folder, Ground);
+        StrikeCloudShots(folder, Ground);
+        BunkerCheck(folder);
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene); // nothing saved
+    }
+
+    // Only the bunkers: is there a safe spot in one?
+    public static void BunkersFromCommandLine()
+    {
+        EditorSceneManager.OpenScene("Assets/Test Area.unity");
+        string folder = Path.GetFullPath("Builds/effect-shots");
+        Directory.CreateDirectory(folder);
+        Physics.SyncTransforms();
+        BunkerCheck(folder);
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
+    }
+
+    // Every manned bunker: of the floor a man can stand on, how much is reached by
+    // what is thrown in, or lands outside its door; and is anything reached
+    // outside through its walls that has no way round?
+    private static void BunkerCheck(string folder)
+    {
+        var bunkers = Object.FindObjectsByType<GarrisonPost>().GroupBy(BunkerOf).ToArray();
+        var worst = new System.Collections.Generic.Dictionary<string, (float share, Vector3 at, string where)>();
+        var sum = new System.Collections.Generic.Dictionary<string, float>();
+        double slowest = 0;
+        int rooms = 0;
+
+        foreach (var bunker in bunkers)
+        {
+            Vector3 middle = bunker.Aggregate(Vector3.zero, (all, post) => all + post.transform.position) / bunker.Count();
+            var floor = new System.Collections.Generic.List<Vector3>();
+            const float apart = 0.3f;
+            var seen = new System.Collections.Generic.HashSet<(int, int)> { (0, 0) };
+            var next = new System.Collections.Generic.Queue<(int, int)>();
+            next.Enqueue((0, 0));
+            Vector3 Spot((int x, int z) cell) => new Vector3(middle.x + cell.x * apart, middle.y + 1.1f, middle.z + cell.z * apart);
+
+            // From the middle of the room as far as there is a way and a roof.
+            while (next.Count > 0 && floor.Count < 2000)
+            {
+                (int x, int z) = next.Dequeue();
+                Vector3 here = Spot((x, z));
+
+                if (CloudGround.Clear(here, here + Vector3.up * 6f))
+                {
+                    continue;
+                }
+
+                floor.Add(new Vector3(here.x, CloudGround.FloorUnder(here), here.z));
+
+                foreach ((int dx, int dz) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                {
+                    if (!seen.Contains((x + dx, z + dz)) && CloudGround.Clear(here, Spot((x + dx, z + dz))))
+                    {
+                        seen.Add((x + dx, z + dz));
+                        next.Enqueue((x + dx, z + dz));
+                    }
+                }
+            }
+
+            if (floor.Count < 20)
+            {
+                Debug.Log("[Shelling] BUNKER at " + middle + ": no room found (" + floor.Count + ")");
+                continue;
+            }
+
+            rooms++;
+            Vector3 centre = floor.Aggregate(Vector3.zero, (a, b) => a + b) / floor.Count;
+            Vector3 corner = floor.OrderByDescending(spot => (spot - centre).sqrMagnitude).First();
+
+            foreach ((string what, FlowStyle style, Vector3 from) in new[]
+            {
+                ("smoke grenade in the middle", SmokeRules.Grenade.Flow, middle), ("smoke grenade in a corner", SmokeRules.Grenade.Flow, corner),
+                ("fire in the middle", FireRules.Flow(4.47f), middle), ("fire in a corner", FireRules.Flow(4.47f), corner), ("gas in the middle", GasRules.Flow, middle)
+            })
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var flow = new CloudFlow(CloudGround.Here, style, 7);
+                flow.Let(from.x, CloudGround.FloorUnder(from + Vector3.up * 0.3f), from.z, 0f);
+                flow.Finish();
+                slowest = System.Math.Max(slowest, watch.Elapsed.TotalMilliseconds);
+                Vector3[] safe = floor.Where(spot => !flow.TryReach(spot.x, spot.y, spot.z, out FlowCell _)).ToArray();
+                float share = 1f - safe.Length / (float)floor.Count;
+                sum[what] = (sum.TryGetValue(what, out float had) ? had : 0f) + share;
+
+                if (!worst.TryGetValue(what, out var least) || share < least.share)
+                {
+                    worst[what] = (share, middle, safe.Length == 0 ? "-" : (safe[0] - middle).ToString("0.0") + ", let out at " + (from - middle).ToString("0.0"));
+                }
+            }
+        }
+
+        foreach (var pair in worst)
+        {
+            Debug.Log("[Shelling] BUNKERS " + pair.Key + ": on average " + (sum[pair.Key] / rooms * 100f).ToString("0.0") + "% of the floor of " + rooms + ", the least " + (pair.Value.share * 100f).ToString("0.0")
+                + "% at " + pair.Value.at.ToString("0") + ", safe there: " + pair.Value.where);
+        }
+
+        Debug.Log("[Shelling] BUNKERS slowest flow " + slowest.ToString("0.0") + " ms");
+        BridgeCheck();
+    }
+
+    // Under a bridge and on it: how far along it goes there, against open ground,
+    // and whether anyone on the other side of the deck gets any of it.
+    private static void BridgeCheck()
+    {
+        foreach (Transform bridge in Object.FindObjectsByType<Transform>().Where(t => t.name.StartsWith("Bld_Bridge_0") && !t.name.Contains("LOD")
+            && t.parent != null && !t.parent.name.StartsWith("Bld_Bridge") && t.gameObject.activeInHierarchy).OrderBy(t => t.position.x * 1000f + Mathf.Abs(t.position.z)).GroupBy(t => Mathf.RoundToInt(t.position.x)).Select(g => g.First()))
+        {
+            Vector3 at = bridge.position;
+            Physics.SyncTransforms();
+            float deck = CloudGround.FloorUnder(new Vector3(at.x, at.y + 12f, at.z));
+            Terrain terrain = Terrain.activeTerrain;
+            float bed = terrain.SampleHeight(at) + terrain.transform.position.y;
+            var log = new System.Text.StringBuilder("[Shelling] BRIDGE at " + at.ToString("0") + ", deck " + (deck - bed).ToString("0.0") + " m over the ground:");
+
+            foreach ((string what, FlowStyle style) in new[] { ("smoke", SmokeRules.Grenade.Flow), ("fire", FireRules.Flow(4.47f)), ("gas", GasRules.Flow) })
+            {
+                foreach (bool under in new[] { true, false })
+                {
+                    var flow = new CloudFlow(CloudGround.Here, style, 7);
+                    var from = new Vector3(at.x, under ? bed : deck, at.z);
+                    flow.Let(from.x, from.y, from.z, 0f);
+                    flow.Finish();
+                    int through = 0, asked = 0, onDeck = 0;
+
+                    // A man on the deck above it, or on the ground below it, 1.5 m about.
+                    for (int i = 0; i < 9; i++)
+                    {
+                        var man = new Vector3(at.x + (i % 3 - 1) * 1.2f, 0f, at.z + (i / 3 - 1) * 1.2f);
+                        man.y = under ? CloudGround.FloorUnder(new Vector3(man.x, deck + 1f, man.z)) : terrain.SampleHeight(man) + terrain.transform.position.y;
+                        asked++;
+                        if (flow.TryReach(man.x, man.y, man.z, out FlowCell cell) && Mathf.Abs(cell.Floor - man.y) > 1.5f) through++;
+                        else if (flow.TryReach(man.x, man.y, man.z, out _)) onDeck++;
+                    }
+
+                    log.Append("\n   ").Append(what).Append(under ? " under it: furthest " : " on it: furthest ").Append(flow.Cells.Max(c => new Vector2(c.X - at.x, c.Z - at.z).magnitude).ToString("0.0"))
+                        .Append(" m, floors ").Append(flow.Cells.Min(c => c.Floor - bed).ToString("0.0")).Append(" to ").Append(flow.Cells.Max(c => c.Floor - bed).ToString("0.0")).Append(" m; of 9 men on the other side ")
+                        .Append(through).Append(" get it through the deck, ").Append(onDeck).Append(" because it came round to them");
+                }
+            }
+
+            Debug.Log(log.ToString());
+        }
+    }
+
+    // The men of one bunker stand close together.
+    private static int BunkerOf(GarrisonPost post)
+    {
+        GarrisonPost[] all = Object.FindObjectsByType<GarrisonPost>().OrderBy(other => other.transform.GetSiblingIndex()).ToArray();
+        return System.Array.FindIndex(all, other => (other.transform.position - post.transform.position).sqrMagnitude < 49f);
+    }
+
+    // As it stands after so many seconds.
+    private static SmokeCloud ShowCloud(GameObject prefab, Vector3 at, float seconds)
+    {
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+        go.transform.position = at;
+        SmokeCloud cloud = go.GetComponent<SmokeCloud>();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        SmokeField field = SmokeField.Add(at, cloud.Size);
+        double flow = watch.Elapsed.TotalMilliseconds;
+        cloud.Plan();
+        Debug.Log("[Shelling] smoke at " + at.ToString("0.0") + ": " + field.Flow.Cells.Count + " cells in " + flow.ToString("0.0") + " ms, " + cloud.Puffs
+            + " puffs in " + (watch.Elapsed.TotalMilliseconds - flow).ToString("0.0") + " ms, furthest " + field.Flow.Cells.Max(c => c.Run).ToString("0") + " m, last at " + field.Flow.Cells.Max(c => c.At).ToString("0.0") + " s");
+        const float step = 0.1f;
+
+        for (float t = 0f; t < seconds; t += step)
+        {
+            cloud.StepTo(t);
+
+            foreach (ParticleSystem system in go.GetComponentsInChildren<ParticleSystem>())
+            {
+                system.Simulate(Mathf.Min(step, seconds - t), false, t == 0f, false);
+            }
+        }
+
+        return cloud;
+    }
+
+    // Where the ground is not level and open: a grenade beside a house and in a
+    // bunker's door, a grenade and a shell in the front trench.
+    private static void FlowShots(string folder, System.Func<float, float, Vector3> ground)
+    {
+        GameObject grenade = AssetDatabase.LoadAssetAtPath<GameObject>(CloudPath);
+        GameObject shell = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath).GetComponent<ShellBarrage>().smokeShellCloud;
+        Vector3 trench = ground(40f, 144f);
+
+        for (float x = 36f; x < 48f; x += 0.5f)
+        {
+            for (float z = 138f; z < 150f; z += 0.5f)
+            {
+                if (ground(x, z).y < trench.y - 0.02f) trench = ground(x, z);
+            }
+        }
+
+        foreach ((string name, GameObject prefab, float seconds) in new[] { ("grenade", grenade, 6f), ("shell", shell, 14f) })
+        {
+            SmokeField.ClearAll();
+            SmokeCloud cloud = ShowCloud(prefab, trench, seconds);
+            Shoot(folder + "/flow-trench-" + name + ".png", trench + new Vector3(0f, name == "shell" ? 38f : 20f, name == "shell" ? 30f : 15f), Quaternion.Euler(52f, 180f, 0f));
+            Object.DestroyImmediate(cloud.gameObject);
+        }
+
+        WallCheck(grenade, shell, ground);
+
+        // The nearest house and bunker with a man's room inside.
+        foreach (string kind in new[] { "Bld_Bunker_01", "Bld_House" })
+        {
+            Transform building = Object.FindObjectsByType<MeshCollider>().Select(c => c.transform)
+                .Where(t => t.name.StartsWith(kind) || t.parent != null && t.parent.name.StartsWith(kind))
+                .Where(t => kind != "Bld_Bunker_01" || t.position.z > 140f && t.position.z < 200f)
+                .OrderBy(t => (t.position - ground(45f, 30f)).sqrMagnitude).FirstOrDefault();
+
+            if (building == null)
+            {
+                Debug.Log("[Shelling] no " + kind);
+                continue;
+            }
+
+            Bounds box = building.GetComponent<Collider>().bounds;
+            Debug.Log("[Shelling] " + building.name + " " + box);
+            Vector3 beside = ground(box.center.x, box.max.z + 1f);
+            Vector3 inside = ground(box.center.x, box.center.z);
+
+            foreach ((string where, Vector3 at) in new[] { ("beside", beside), ("inside", inside) })
+            {
+                SmokeField.ClearAll();
+                SmokeCloud cloud = ShowCloud(grenade, at, 6f);
+                int indoors = SmokeField.Add(at, SmokeRules.Grenade).Flow.Cells.Count(c => box.Contains(new Vector3(c.X, box.center.y, c.Z)) && c.Floor < box.center.y);
+                Debug.Log("[Shelling] " + where + " " + building.name + ": " + indoors + " cells indoors");
+                string file = folder + "/flow-" + (kind == "Bld_House" ? "house-" : "bunker-") + where;
+                Shoot(file + "-out.png", box.center + new Vector3(box.extents.x + 7f, 6f, box.extents.z + 7f), Quaternion.LookRotation(new Vector3(-7f - box.extents.x, -6f, -7f - box.extents.z)));
+                Shoot(file + "-in.png", inside + Vector3.up * 1.6f, Quaternion.Euler(0f, where == "beside" ? 0f : 90f, 0f));
+                Object.DestroyImmediate(cloud.gameObject);
+            }
+        }
+
+        SmokeField.ClearAll();
+    }
+
+    // A flare strike ten seconds on, as the enemy sees it (red) and as his own
+    // side does (blue), the nearest close up.
+    private static void StrikeFlareShot(string path, System.Func<float, float, Vector3> ground)
+    {
+        ShellBarrage barrage = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath).GetComponent<ShellBarrage>();
+        const float seconds = 10f, fall = 0.9f;
+
+        foreach (bool enemy in new[] { true, false })
+        {
+            var made = new System.Collections.Generic.List<GameObject>();
+            Vector3 mark = ground(45f, 90f);
+
+            foreach (StrikeShell shell in StrikeRules.Plan(StrikeType.Flare, 7))
+            {
+                var flare = (GameObject)PrefabUtility.InstantiatePrefab(barrage.strikeFlare.gameObject);
+                made.Add(flare);
+                Vector3 burst = ground(mark.x + shell.X, mark.z + shell.Z) + Vector3.up * StrikeRules.Get(StrikeType.Flare).BurstHeight;
+                flare.transform.position = burst;
+                flare.GetComponent<StrikeFlare>().Colour(enemy);
+                GameObject burning = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                burning.transform.SetParent(flare.transform, false);
+                burning.transform.localScale = Vector3.one * 0.35f;
+                burning.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("Sprites/Default")) { color = enemy ? new Color(1f, 0.24f, 0.05f) : new Color(1f, 0.55f, 0.2f, 0.5f) };
+                ParticleSystem smoke = enemy ? flare.GetComponent<StrikeFlare>().enemySmoke : flare.GetComponent<StrikeFlare>().friendlySmoke;
+
+                for (float t = 0f; t < seconds; t += 0.1f)
+                {
+                    flare.transform.position = burst + Vector3.down * (fall * t);
+                    smoke.Simulate(0.1f, false, t == 0f, false);
+                }
+            }
+
+            Shoot(path.Replace(".png", enemy ? "-enemy.png" : "-friend.png"), ground(45f, 146f) + Vector3.up * 1.7f, Quaternion.Euler(-14f, 180f, 0f));
+
+            if (enemy)
+            {
+                Vector3 near = made[0].transform.position;
+                Shoot(path.Replace(".png", "-close.png"), near + new Vector3(-2f, 0.5f, 9f), Quaternion.LookRotation(new Vector3(3f, 1.4f, -9f)));
+            }
+
+            made.ForEach(Object.DestroyImmediate);
+        }
+    }
+
+    // A wall 12 m long and a closed room with one door on open ground: how many
+    // puffs stick through, or are where they could not get.
+    private static void WallCheck(GameObject grenade, GameObject shell, System.Func<float, float, Vector3> ground)
+    {
+        Vector3 at = ground(45f, 90f);
+        var made = new System.Collections.Generic.List<GameObject>();
+
+        void Block(Vector3 middle, Vector3 size)
+        {
+            GameObject block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            block.transform.position = at + middle;
+            block.transform.localScale = size;
+            made.Add(block);
+        }
+
+        // Of the puffs at their full size: those whose ball reaches `into` a box.
+        int Reaching(SmokeCloud cloud, Bounds box, out int all)
+        {
+            var puffs = new ParticleSystem.Particle[400];
+            all = cloud.puffs.GetParticles(puffs);
+            return puffs.Take(all).Count(p => Mathf.Sqrt(box.SqrDistance(p.position)) < p.GetCurrentSize(cloud.puffs) * 0.48f);
+        }
+
+        Block(new Vector3(0f, 5f, -1.5f), new Vector3(12f, 12f, 0.3f));
+        Physics.SyncTransforms();
+
+        foreach (GameObject prefab in new[] { grenade, shell })
+        {
+            SmokeField.ClearAll();
+            SmokeCloud cloud = ShowCloud(prefab, at, prefab == shell ? 14f : 6f);
+            int reach = Reaching(cloud, new Bounds(at + new Vector3(0f, 5f, -3.3f), new Vector3(6f, 12f, 3f)), out int all);
+            Debug.Log("[Shelling] WALL " + prefab.name + ": " + reach + " of " + all + " puffs reach behind the middle of it; garrison sees through to there: "
+                + !SmokeField.Crosses(at + new Vector3(0f, 1.5f, -2f), at + new Vector3(0f, 1.5f, -4f)));
+            Object.DestroyImmediate(cloud.gameObject);
+        }
+
+        made.ForEach(Object.DestroyImmediate);
+        made.Clear();
+
+        // 5 x 5 m, 2.8 m high, a door 1 m wide to the south.
+        Block(new Vector3(0f, 1.2f, 2.5f), new Vector3(5.3f, 3.6f, 0.3f));
+        Block(new Vector3(2.5f, 1.2f, 0f), new Vector3(0.3f, 3.6f, 5.3f));
+        Block(new Vector3(-2.5f, 1.2f, 0f), new Vector3(0.3f, 3.6f, 5.3f));
+        Block(new Vector3(1.55f, 1.2f, -2.5f), new Vector3(2.1f, 3.6f, 0.3f));
+        Block(new Vector3(-1.55f, 1.2f, -2.5f), new Vector3(2.1f, 3.6f, 0.3f));
+        Block(new Vector3(0f, 2.9f, 0f), new Vector3(5.3f, 0.3f, 5.3f));
+        Physics.SyncTransforms();
+
+        foreach (GameObject prefab in new[] { grenade, shell })
+        {
+            SmokeField.ClearAll();
+            SmokeCloud cloud = ShowCloud(prefab, at, prefab == shell ? 14f : 6f);
+            int behind = Reaching(cloud, new Bounds(at + new Vector3(0f, 1.5f, 4.3f), new Vector3(5f, 3f, 3f)), out int all);
+            int above = Reaching(cloud, new Bounds(at + new Vector3(0f, 4.7f, 0.5f), new Vector3(5f, 3f, 4f)), out _);
+            int door = Reaching(cloud, new Bounds(at + new Vector3(0f, 1.2f, -4f), new Vector3(3f, 2f, 2f)), out _);
+            Debug.Log("[Shelling] ROOM " + prefab.name + ": of " + all + " puffs " + behind + " reach out behind it, " + above + " through its roof, " + door + " out of its door");
+            Object.DestroyImmediate(cloud.gameObject);
+
+            SmokeField.ClearAll();
+            cloud = ShowCloud(prefab, at + Vector3.forward * 4f, prefab == shell ? 14f : 6f);
+            int inside = Reaching(cloud, new Bounds(at + new Vector3(0f, 1.3f, 0.6f), new Vector3(4.2f, 2.4f, 3f)), out all);
+            Debug.Log("[Shelling] ROOM " + prefab.name + " from behind: " + inside + " of " + all + " puffs get in, round by the door");
+            Object.DestroyImmediate(cloud.gameObject);
+        }
+
+        Block(new Vector3(0f, 1.2f, -2.5f), new Vector3(1.2f, 3.6f, 0.3f));
+        Physics.SyncTransforms();
+
+        foreach (Vector3 from in new[] { Vector3.forward * 4f, Vector3.back * 4f, Vector3.zero })
+        {
+            SmokeField.ClearAll();
+            SmokeCloud cloud = ShowCloud(shell, at + from, 14f);
+            int inside = Reaching(cloud, new Bounds(at + new Vector3(0f, 1.3f, 0f), new Vector3(4.2f, 2.4f, 4.2f)), out int all);
+            Debug.Log("[Shelling] SHUT, let out " + (from == Vector3.zero ? "inside: " : "outside: ") + inside + " of " + all + " puffs are inside");
+            Object.DestroyImmediate(cloud.gameObject);
+        }
+
+        SmokeField.ClearAll();
+        made.ForEach(Object.DestroyImmediate);
+        Physics.SyncTransforms();
+    }
+
     // A smoke barrage on no man's land from the Allied trench; then gas on the
     // Allied front trench from behind it, from inside it, and from above.
     private static void StrikeCloudShots(string folder, System.Func<float, float, Vector3> ground)
@@ -1125,14 +1654,7 @@ public static class ShellingSetup
 
         foreach (StrikeShell shell in StrikeRules.Plan(StrikeType.Smoke, 7))
         {
-            var cloud = (GameObject)PrefabUtility.InstantiatePrefab(barrage.smokeShellCloud);
-            cloud.transform.position = ground(mark.x + shell.X, mark.z + shell.Z);
-            made.Add(cloud);
-
-            foreach (ParticleSystem system in cloud.GetComponentsInChildren<ParticleSystem>())
-            {
-                system.Simulate(12f, false, true, true);
-            }
+            made.Add(ShowCloud(barrage.smokeShellCloud, ground(mark.x + shell.X, mark.z + shell.Z), 12f).gameObject);
         }
 
         Shoot(folder + "/strike-smoke.png", ground(45f, 146f) + Vector3.up * 1.7f, Quaternion.Euler(0f, 180f, 0f));
@@ -1141,9 +1663,15 @@ public static class ShellingSetup
         made.Clear();
 
         GasField.ClearAll();
-        GasCloud gas = GasCloud.Show(barrage.gasCloud, GasField.Add(StrikeType.Gas, ground(45f, 144f), Vector3.forward, 7, 0f));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        GasField field = GasField.Add(StrikeType.Gas, ground(45f, 144f), Vector3.forward, 7, 0f);
+        Debug.Log("[Shelling] gas: " + field.Flow.Cells.Count + " cells in " + watch.ElapsedMilliseconds + " ms, furthest " + field.Flow.Cells.Max(c => c.Run).ToString("0") + " m, last at " + field.Flow.Cells.Max(c => c.At).ToString("0.0") + " s");
+        watch.Restart();
+        GasCloud gas = GasCloud.Show(barrage.gasCloud, field);
+        gas.StepTo(-1f);
+        Debug.Log("[Shelling] gas puffs planned in " + watch.ElapsedMilliseconds + " ms");
 
-        for (float t = 0f; t < 20f; t += 0.5f)
+        for (float t = 0f; t < 28f; t += 0.5f)
         {
             gas.StepTo(t);
             gas.puffs.Simulate(0.5f, false, false, false);
@@ -1208,14 +1736,7 @@ public static class ShellingSetup
 
         foreach (float age in new[] { 0.4f, 1.2f, 5f, 11f, 5.01f })
         {
-            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
-            go.transform.position = at;
-
-            foreach (ParticleSystem system in go.GetComponentsInChildren<ParticleSystem>())
-            {
-                system.Simulate(age, false, true, true);
-            }
-
+            GameObject go = ShowCloud(prefab, at, age).gameObject;
             bool inside = age == 5.01f;
             Shoot(folder + "/smoke-grenade-" + (inside ? "inside" : age.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)) + ".png",
                 (inside ? at + Vector3.forward * 1f : ground(at.x, at.z + 14f)) + Vector3.up * 1.7f, Quaternion.Euler(inside ? 0f : 2f, 180f, 0f));

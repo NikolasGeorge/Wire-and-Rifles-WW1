@@ -216,7 +216,7 @@ public class FrontAmbience : MonoBehaviour
             nextListenerLookup = Time.time + 1f;
             listener = null;
 
-            foreach (AudioListener candidate in FindObjectsByType<AudioListener>(FindObjectsSortMode.None))
+            foreach (AudioListener candidate in FindObjectsByType<AudioListener>())
             {
                 if (candidate.isActiveAndEnabled)
                 {

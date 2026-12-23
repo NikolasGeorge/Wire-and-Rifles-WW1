@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// The gas of one gas barrage: where it lies and how thick it is by now
-// (GasRules). Kept by the server for the damage and by every client for the
+// The gas of one gas barrage: where it has spread to (CloudFlow) and how thick
+// it is there by now (GasRules). Kept by the server for the damage and by every client for the
 // warning and the masks; a host has it once.
 public sealed class GasField
 {
@@ -13,6 +13,7 @@ public sealed class GasField
     public readonly Vector3 Mark;
     public readonly Vector3 Ahead;
     public readonly float Start;
+    public readonly CloudFlow Flow;
 
     private GasField(StrikeType type, Vector3 mark, Vector3 ahead, int seed, float start)
     {
@@ -21,6 +22,15 @@ public sealed class GasField
         Ahead = ahead;
         Seed = seed;
         Start = start;
+        Flow = new CloudFlow(CloudGround.Here, GasRules.Flow, seed);
+
+        foreach (StrikeShell shell in StrikeRules.Plan(type, seed))
+        {
+            Vector3 at = FortificationManager.StrikeSpot(mark, ahead, shell.X, shell.Z);
+            Flow.Let(at.x, ShellBarrage.SurfaceY(at), at.z, shell.Time);
+        }
+
+        CloudGround.Run(Flow);
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -46,15 +56,56 @@ public sealed class GasField
     // 0 (none) to 1 for a man standing there.
     public float ThicknessAt(Vector3 feet)
     {
-        Vector3 off = feet - Mark;
-
-        if (Time.time < Start || Mathf.Abs(off.y) > GasRules.Height)
+        if (Time.time < Start || !Flow.TryReach(feet.x, feet.y, feet.z, out FlowCell cell) || feet.y > cell.Floor + GasRules.Height)
         {
             return 0f;
         }
 
-        Vector3 right = new Vector3(Ahead.z, 0f, -Ahead.x);
-        return GasRules.Thickness(Time.time - Start, StrikeRules.DistanceTo(Type, Vector3.Dot(off, right), Vector3.Dot(off, Ahead)));
+        return GasRules.Thickness(Time.time - Start, cell.At, cell.Share);
+    }
+
+    // Whether a shot from one spot to the other goes into it, out of it or through it.
+    public static bool Crosses(Vector3 from, Vector3 to)
+    {
+        foreach (GasField field in fields)
+        {
+            float since = Time.time - field.Start;
+
+            if (since < GasRules.Seconds - GasRules.ThinSeconds * 0.5f && field.Flow.Crosses(from.x, from.y, from.z, to.x, to.y, to.z, since))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Lying so near to there, or about to: time for a mask.
+    public static bool Near(Vector3 at, float metres)
+    {
+        foreach (GasField field in fields)
+        {
+            float since = Time.time - field.Start;
+
+            if (since < GasRules.Seconds && field.Flow.Near(at.x, at.z, metres, since + GasRules.WarnSeconds))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Those still lying there (or about to), for a player who joins now.
+    public static IEnumerable<GasField> Lying()
+    {
+        foreach (GasField field in fields)
+        {
+            if (Time.time < field.Start + GasRules.Seconds)
+            {
+                yield return field;
+            }
+        }
     }
 
     public static float At(Vector3 feet)

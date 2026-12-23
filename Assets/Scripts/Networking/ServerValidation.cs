@@ -84,6 +84,13 @@ public static class ServerValidation
             BodyBottomHeight, BodyTopHeight);
     }
 
+    // What a sphere cast struck, with nothing solid between it and the eye.
+    public static bool CanTouch(Vector3 eye, RaycastHit hit)
+    {
+        // Touching it from the start, a cast has no point to give.
+        return HasLineOfSight(eye, hit.distance > 0f ? hit.point : hit.collider.bounds.center);
+    }
+
     // True when no world geometry sits between the two points. Players and
     // practice dummies never block: they move (or differ per client) between
     // the client's raycast and this check, and the shooter's own colliders

@@ -98,6 +98,11 @@ public class GarrisonSoldierView : MonoBehaviour
             DestroyImmediate(marker.gameObject);
         }
 
+        foreach (ReviveInteractor leftOver in clone.GetComponentsInChildren<ReviveInteractor>(true))
+        {
+            DestroyImmediate(leftOver);
+        }
+
         helmet = clone.GetComponentInChildren<HelmetPopOff>(true);
 
         if (helmet != null)
@@ -187,7 +192,7 @@ public class GarrisonSoldierView : MonoBehaviour
             // Quick with their masks: gas does not clear a bunker, it only
             // spoils their aim (GarrisonManager).
             SoldierKit.FitMask(clone, helmet != null ? helmet.helmet : null, Post.team, this,
-                () => GasField.At(Post.transform.position) > 0.1f);
+                WantsMask);
             Arm();
         }
 
@@ -205,6 +210,7 @@ public class GarrisonSoldierView : MonoBehaviour
         }
 
         clone.AddComponent<GarrisonBody>().PostIndex = Index;
+        SoldierHitboxes.Fit(clone, animator);
         hitboxes = clone.GetComponentsInChildren<Collider>(true);
 
         // The hitboxes move with the bones: a kinematic body makes them one
@@ -357,6 +363,58 @@ public class GarrisonSoldierView : MonoBehaviour
         return SoldierPoseRules.Pack(Post.crouch, aiming, false, pitch, 1);
     }
 
+    // ---- Killed: he goes limp (SoldierRagdoll) ----
+
+    private SoldierRagdoll ragdoll;
+    private Vector3 push;
+    private bool pushHead;
+    private float pushedAt = -1f;
+
+    // Comes with his death, either just before it or just after.
+    public void Push(Vector3 how, bool head, ushort number)
+    {
+        push = how;
+        pushHead = head;
+        pushedAt = Time.time;
+        body = number;
+
+        if (state == GarrisonManager.PostState.Dead)
+        {
+            if (ragdoll == null)
+            {
+                StartRagdoll();
+            }
+            else if (!limpWithPush)
+            {
+                limpWithPush = true;
+                ragdoll.Hit(Vector3.zero, push, pushHead, Index);
+                BodySync.Track(ragdoll, body);
+            }
+        }
+    }
+
+    private bool StartRagdoll()
+    {
+        if (rig == null || animator == null || !gameObject.activeInHierarchy)
+        {
+            return false;
+        }
+
+        // Not heard yet what killed him: he just folds, and is thrown as it comes.
+        limpWithPush = pushedAt >= 0f && Time.time - pushedAt < 1f;
+        ragdoll = SoldierRagdoll.Go(animator, Vector3.zero, limpWithPush ? push : Vector3.zero, limpWithPush && pushHead, Index);
+
+        if (limpWithPush)
+        {
+            BodySync.Track(ragdoll, body);
+        }
+
+        return ragdoll != null;
+    }
+
+    private ushort body; // his number with BodySync
+    private bool limpWithPush;
+
     // ---- From GarrisonManager ----
 
     public void SetState(GarrisonManager.PostState next, bool instant)
@@ -372,6 +430,12 @@ public class GarrisonSoldierView : MonoBehaviour
         if (rig == null)
         {
             return;
+        }
+
+        if (ragdoll != null)
+        {
+            ragdoll.Stop();
+            ragdoll = null;
         }
 
         bool alive = next == GarrisonManager.PostState.Manned;
@@ -392,6 +456,13 @@ public class GarrisonSoldierView : MonoBehaviour
                     hitbox.enabled = alive;
                 }
             }
+        }
+
+        if (next == GarrisonManager.PostState.Dead && StartRagdoll())
+        {
+            fallClip = false;
+            fall = 1f;
+            return;
         }
 
         fallClip = next == GarrisonManager.PostState.Dead && StartFall(instant);
@@ -428,6 +499,21 @@ public class GarrisonSoldierView : MonoBehaviour
             ApplyFall();
         }
     }
+
+    // Asked every frame, looked up twice a second.
+    private bool WantsMask()
+    {
+        if (Time.time >= maskLookAt)
+        {
+            maskLookAt = Time.time + 0.5f + Index % 7 * 0.01f;
+            maskOn = GasField.Near(Post.transform.position, GasRules.NearMetres);
+        }
+
+        return maskOn;
+    }
+
+    private float maskLookAt;
+    private bool maskOn;
 
     // Most often onto his back: the wall under his window is in front of him.
     private bool StartFall(bool instant)
@@ -574,7 +660,14 @@ public class GarrisonSoldierView : MonoBehaviour
         }
 
         Vector3 muzzle = Muzzle(end);
-        manager.PlayShotEffects(Post.role, muzzle, end, hitWorld, normal);
+        GameObject gun = driver != null ? driver.HeldInstance(driver.HeldSlot) : null;
+
+        if (gun != null && gun.activeInHierarchy)
+        {
+            muzzle = MuzzleFlash.TipOf(gun, (end - muzzle).normalized, muzzle);
+        }
+
+        manager.PlayShotEffects(Post.role, gun != null ? gun.transform : rig != null ? rig : transform, muzzle, end, hitWorld, normal);
     }
 
     // Roughly where the barrel ends: ahead of the right hand along the shot.
@@ -691,7 +784,7 @@ public class GarrisonSoldierView : MonoBehaviour
     // falling itself: then this only turns him).
     private void ApplyFall()
     {
-        if (rig == null)
+        if (rig == null || ragdoll != null)
         {
             return;
         }
@@ -712,8 +805,11 @@ public class GarrisonSoldierView : MonoBehaviour
         rig.SetPositionAndRotation(feet + tip * (rigBasePosition - feet), tip * standing);
     }
 
+    // The same one on every computer: Unity lists them in no particular order.
     public static HealthComponent FindDummySource(Team team)
     {
+        HealthComponent found = null;
+
         foreach (HealthComponent dummy in FindObjectsByType<HealthComponent>(FindObjectsInactive.Include))
         {
             // includeInactive: the dummies live under the switched-off
@@ -736,9 +832,12 @@ public class GarrisonSoldierView : MonoBehaviour
                 continue;
             }
 
-            return dummy;
+            if (found == null || string.CompareOrdinal(dummy.name, found.name) < 0)
+            {
+                found = dummy;
+            }
         }
 
-        return null;
+        return found;
     }
 }

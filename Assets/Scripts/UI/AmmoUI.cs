@@ -13,8 +13,15 @@ public class AmmoUI : MonoBehaviour
 
     private void Update()
     {
-        if (rifle == null || ammoText == null)
+        if (ammoText == null)
         {
+            return;
+        }
+
+        // Nobody to count for: dead, or on the deploy screen.
+        if (rifle == null)
+        {
+            ammoText.text = "";
             return;
         }
 

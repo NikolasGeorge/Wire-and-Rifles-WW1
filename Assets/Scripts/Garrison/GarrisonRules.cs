@@ -30,8 +30,6 @@ public static class GarrisonRules
 
     // Where on a standing target he aims: chest, or now and then the head.
     public const float ChestHeight = 1.2f;
-    public const float HeadHeight = 1.6f;
-    public const float HeadAimChance = 0.12f;
 
     public static float Range(GarrisonRole role) => role == GarrisonRole.Lmg ? 120f : 150f;
 
@@ -253,14 +251,13 @@ public static class GarrisonRules
         return role == GarrisonRole.Lmg ? WeaponId.Lmg : WeaponId.SemiAutoRifle;
     }
 
-    // Body damage of one round at a distance, the same as that player
-    // weapon (WeaponProfiles); a head hit ignores falloff. The hitbox
-    // multiplier goes on top.
-    public static float Damage(GarrisonRole role, float distance, bool headshot)
+    // Damage of one round at a distance, the same as that player weapon's to
+    // the body (WeaponProfiles), wherever it strikes: no headshots.
+    public static float Damage(GarrisonRole role, float distance)
     {
         WeaponProfile profile = WeaponProfiles.Get(WeaponOf(role));
 
-        if (headshot || distance <= profile.closeRangeEnd)
+        if (distance <= profile.closeRangeEnd)
         {
             return profile.damageClose;
         }

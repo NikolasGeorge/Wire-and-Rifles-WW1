@@ -47,10 +47,50 @@ namespace WireAndRifles.Tests
             Assert.That(StrikeRules.Delay(type, 300f), Is.GreaterThan(StrikeRules.Delay(type, 100f)));
         }
 
+        // Rough, but shut: two clouds next to each other meet over a man's head.
+        [Test]
+        public void TheSmokeBarrageIsARoughClosedRingWithSomeInside()
+        {
+            StrikeStats stats = StrikeRules.Get(StrikeType.Smoke);
+            var inside = new System.Collections.Generic.List<int>();
+
+            for (int seed = 1; seed <= 200; seed++)
+            {
+                StrikeShell[] all = StrikeRules.Plan(StrikeType.Smoke, seed);
+                StrikeShell[] shells = all.Where(shell => Out(shell) > stats.Radius * 0.7f).ToArray();
+                Assert.That(shells.Length, Is.EqualTo(stats.Shells));
+                inside.Add(all.Length - shells.Length);
+                Assert.That(shells.Max(Out) - shells.Min(Out), Is.GreaterThan(2f), "no perfect circle");
+                Array.Sort(shells, (a, b) => Math.Atan2(a.Z, a.X).CompareTo(Math.Atan2(b.Z, b.X)));
+
+                for (int i = 0; i < shells.Length; i++)
+                {
+                    StrikeShell next = shells[(i + 1) % shells.Length];
+                    double apart = Math.Sqrt(Math.Pow(next.X - shells[i].X, 2) + Math.Pow(next.Z - shells[i].Z, 2));
+                    double meetsAt = Math.Sqrt(Math.Max(0, Math.Pow(SmokeRules.Shell.Radius, 2) - apart * apart / 4));
+                    Assert.That(meetsAt, Is.GreaterThan(2.5), "seed " + seed);
+                }
+            }
+
+            Assert.That(inside.Distinct().OrderBy(n => n), Is.EqualTo(Enumerable.Range(stats.InsideLeast, stats.InsideMost - stats.InsideLeast + 1)));
+        }
+
+        // Smoke, gas and flares are not there to kill: at most a man the shell itself lands on.
+        [TestCase(StrikeType.Smoke)]
+        [TestCase(StrikeType.Gas)]
+        [TestCase(StrikeType.Flare)]
+        public void HurtsOnlyWhomItLandsOn(StrikeType type)
+        {
+            StrikeStats stats = StrikeRules.Get(type);
+            Assert.That(stats.MaxDamage, Is.EqualTo(0f));
+            Assert.That(stats.StructureDamage, Is.EqualTo(0f));
+            Assert.That(stats.DirectHit, Is.LessThanOrEqualTo(1.5f));
+        }
+
         [TestCase(StrikeType.Howitzer, 16)]
         [TestCase(StrikeType.Mortar, 4)]
-        [TestCase(StrikeType.Smoke, 16)]
-        [TestCase(StrikeType.Gas, 24)]
+        [TestCase(StrikeType.Smoke, 0)] // a few more or less every time
+        [TestCase(StrikeType.Gas, 30)]
         [TestCase(StrikeType.Flare, 5)]
         [TestCase(StrikeType.Creeping, 20)]
         public void EveryShellLandsInsideThePatternInOrder(StrikeType type, int count)
@@ -60,12 +100,12 @@ namespace WireAndRifles.Tests
             for (int seed = 1; seed <= 200; seed++)
             {
                 StrikeShell[] shells = StrikeRules.Plan(type, seed);
-                Assert.That(shells.Length, Is.EqualTo(count));
+                Assert.That(shells.Length, count > 0 ? Is.EqualTo(count) : Is.InRange(stats.Shells + stats.InsideLeast, stats.Shells + stats.InsideMost));
                 Assert.That(shells[0].Time, Is.EqualTo(0f));
 
                 for (int i = 0; i < shells.Length; i++)
                 {
-                    Assert.That(StrikeRules.DistanceTo(type, shells[i].X, shells[i].Z), Is.LessThan(0.001f));
+                    Assert.That(StrikeRules.DistanceTo(type, shells[i].X, shells[i].Z), Is.LessThan(stats.Lie == StrikeLie.Ring ? 8f : 0.001f));
                     Assert.That(shells[i].Time, Is.LessThanOrEqualTo(stats.Lasts));
                     Assert.That(shells[i].Look, Is.InRange(0f, 1f));
                     if (i > 0) Assert.That(shells[i].Time, Is.GreaterThan(shells[i - 1].Time));
@@ -175,7 +215,7 @@ namespace WireAndRifles.Tests
             Assert.That(StrikeRules.DistanceTo(StrikeType.Howitzer, 0f, 60f), Is.EqualTo(15f).Within(0.001f));
             Assert.That(StrikeRules.DistanceTo(StrikeType.Howitzer, 20f, 20f), Is.Zero);
             Assert.That(StrikeRules.DistanceTo(StrikeType.Gas, 119f, 0f), Is.Zero);
-            Assert.That(StrikeRules.DistanceTo(StrikeType.Gas, 0f, 50f), Is.EqualTo(30f).Within(0.001f));
+            Assert.That(StrikeRules.DistanceTo(StrikeType.Gas, 0f, 50f), Is.EqualTo(24f).Within(0.001f));
             Assert.That(StrikeRules.DistanceTo(StrikeType.Creeping, 0f, -50f), Is.Zero);
             Assert.That(StrikeRules.DistanceTo(StrikeType.Creeping, 28f, 4f), Is.EqualTo(5f).Within(0.001f));
             Assert.That(StrikeRules.DistanceTo(StrikeType.Creeping, 0f, -110f), Is.EqualTo(10f).Within(0.001f));

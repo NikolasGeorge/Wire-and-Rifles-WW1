@@ -28,6 +28,60 @@ public class TeamTicketUI : MonoBehaviour
 
         GuiFonts.Heading(alliedPowersTicketText);
         GuiFonts.Heading(centralPowersTicketText);
+        alliedShadow = MakeShadow(alliedPowersTicketText);
+        centralShadow = MakeShadow(centralPowersTicketText);
+    }
+
+    [Header("Drop Shadow")]
+    public Vector2 shadowOffset = new Vector2(2.5f, -2.5f);
+    public Color shadowColor = new Color(0f, 0f, 0f, 0.8f);
+
+    private TMP_Text alliedShadow, centralShadow;
+
+    // The same text in black behind it: easy to read against sky and smoke.
+    private static TMP_Text MakeShadow(TMP_Text text)
+    {
+        if (text == null)
+        {
+            return null;
+        }
+
+        var go = new GameObject(text.name + " Shadow", typeof(RectTransform));
+        go.layer = text.gameObject.layer;
+        go.transform.SetParent(text.transform.parent, false);
+        go.transform.SetSiblingIndex(text.transform.GetSiblingIndex());
+        go.AddComponent<UnityEngine.UI.LayoutElement>().ignoreLayout = true;
+        TMP_Text shadow = go.AddComponent<TextMeshProUGUI>();
+        shadow.raycastTarget = false;
+        return shadow;
+    }
+
+    private void DrawShadow(TMP_Text shadow, TMP_Text text)
+    {
+        if (shadow == null || text == null)
+        {
+            return;
+        }
+
+        RectTransform to = shadow.rectTransform, from = text.rectTransform;
+        to.anchorMin = from.anchorMin;
+        to.anchorMax = from.anchorMax;
+        to.pivot = from.pivot;
+        to.sizeDelta = from.sizeDelta;
+        to.localScale = from.localScale;
+        to.anchoredPosition = from.anchoredPosition + shadowOffset;
+        shadow.font = text.font;
+        shadow.fontStyle = text.fontStyle;
+        shadow.enableAutoSizing = false;
+        shadow.fontSize = text.fontSize;
+        shadow.alignment = text.alignment;
+        shadow.characterSpacing = text.characterSpacing;
+        shadow.textWrappingMode = text.textWrappingMode;
+        shadow.overflowMode = text.overflowMode;
+        shadow.margin = text.margin;
+        shadow.text = text.text;
+        shadow.color = shadowColor;
+        shadow.enabled = text.isActiveAndEnabled;
     }
 
     private void OnEnable()
@@ -72,6 +126,9 @@ public class TeamTicketUI : MonoBehaviour
             centralPowersTicketText.text = "Central Powers: " + TicketText(Team.CentralPowers);
             centralPowersTicketText.color = GetTeamColor(Team.CentralPowers);
         }
+
+        DrawShadow(alliedShadow, alliedPowersTicketText);
+        DrawShadow(centralShadow, centralPowersTicketText);
     }
 
     // Attack and Secure defenders have no ticket limit, so a count would
@@ -83,12 +140,14 @@ public class TeamTicketUI : MonoBehaviour
 
     private Color GetTeamColor(Team team)
     {
-        if (localPlayerTeam == null)
+        Team mine = ClassSelectHud.HudTeam(localPlayerTeam);
+
+        if (mine == Team.Neutral)
         {
             return Color.white;
         }
 
-        return team == localPlayerTeam.team ? friendlyColor : enemyColor;
+        return team == mine ? friendlyColor : enemyColor;
     }
 
     private PlayerTeam FindLocalPlayerTeam()

@@ -106,6 +106,7 @@ public class ConnectionHud : MonoBehaviour
 
         subscribedManager = networkManager;
         subscribedManager.ClientManager.OnClientConnectionState += OnClientConnectionState;
+        subscribedManager.ServerManager.OnServerConnectionState += OnServerConnectionState;
 
         if (!defaultPortCaptured && networkManager.TransportManager.Transport != null)
         {
@@ -119,6 +120,7 @@ public class ConnectionHud : MonoBehaviour
         if (subscribedManager != null)
         {
             subscribedManager.ClientManager.OnClientConnectionState -= OnClientConnectionState;
+            subscribedManager.ServerManager.OnServerConnectionState -= OnServerConnectionState;
             subscribedManager = null;
         }
     }
@@ -145,6 +147,31 @@ public class ConnectionHud : MonoBehaviour
         if (networkManager.ServerManager.Started)
         {
             networkManager.ServerManager.StopConnection(true);
+        }
+    }
+
+    // HOST was pressed: his own client joins once the server is up. If it does
+    // not come up, joining would only lead to whatever else has the port.
+    private bool hosting;
+
+    private void OnServerConnectionState(ServerConnectionStateArgs args)
+    {
+        if (!hosting || subscribedManager == null)
+        {
+            return;
+        }
+
+        if (args.ConnectionState == LocalConnectionState.Started)
+        {
+            hosting = false;
+            subscribedManager.ClientManager.StartConnection("localhost", defaultPort);
+        }
+        else if (args.ConnectionState == LocalConnectionState.Stopped)
+        {
+            hosting = false;
+            joinStatus = JoinStatus.Failed;
+            statusMessage = "Couldn't host: UDP port " + defaultPort + " is in use on this PC. Another copy of the game " +
+                "or a server is probably running. Close it, or join it with the address localhost.";
         }
     }
 
@@ -207,8 +234,8 @@ public class ConnectionHud : MonoBehaviour
 
         // A previous Join may have changed Tugboat's port and address.
         networkManager.TransportManager.Transport.SetPort(defaultPort);
+        hosting = true;
         networkManager.ServerManager.StartConnection();
-        networkManager.ClientManager.StartConnection("localhost", defaultPort);
 
         localAddresses = GetLocalAddresses();
     }
@@ -567,7 +594,7 @@ public class ConnectionHud : MonoBehaviour
     }
 
     // Everyone connected, with a Kick button (click twice to confirm). A
-    // kicked player's address is refused until you stop hosting.
+    // kicked player's address is refused for ten minutes (JoinRules).
     private void DrawPlayerList()
     {
         NetworkManager networkManager = InstanceFinder.NetworkManager;

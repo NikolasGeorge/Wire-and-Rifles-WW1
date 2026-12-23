@@ -12,6 +12,9 @@ public static class KillPhotoRules
     // By a grenade or a shell: while it is still going up.
     public const float BlastShutterSeconds = 0.2f;
 
+    // Killed by gas: when he is down.
+    public const float GasShutterSeconds = 1.2f;
+
     // Through a scope: at once, before he lowers the rifle.
     public const float ScopedShutterSeconds = 0.1f;
     public const float ScopeCircle = 0.86f; // of the height of the picture

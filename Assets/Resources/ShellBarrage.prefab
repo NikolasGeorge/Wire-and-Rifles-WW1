@@ -14760,6 +14760,7 @@ MonoBehaviour:
     model: {fileID: 140202062778561698, guid: 42cf690798a94f1488e940c965a2797e, type: 3}
   smokeShellCloud: {fileID: 8485331164377050985, guid: 4683c7b4d66cc4c4ca80ebc21d8653fa, type: 3}
   gasCloud: {fileID: 916938632945635798, guid: d26d71dab18c0584ea27ab6b69949834, type: 3}
+  strikeFlare: {fileID: 6434854867160509175, guid: 1cfca33a602a3484ea1fa70b2f571e58, type: 3}
   flashColour: {r: 1, g: 0.72, b: 0.38, a: 1}
   flashIntensity: 60
 --- !u!1 &1673394778727024624

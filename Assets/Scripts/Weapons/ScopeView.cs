@@ -124,6 +124,11 @@ public class ScopeView : MonoBehaviour
         }
     }
 
+    private void Awake()
+    {
+        useGUILayout = false; // fixed rects only: the layout pass would be garbage every frame
+    }
+
     private void OnGUI()
     {
         if (!showing || Event.current.type != EventType.Repaint)

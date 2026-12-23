@@ -79,7 +79,7 @@ public static class LightingSetup
     // intensity, angle and strength are left alone.
     private static void SetSunShadows(StringBuilder report)
     {
-        foreach (Light light in Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (Light light in Object.FindObjectsByType<Light>(FindObjectsInactive.Include))
         {
             if (light.type != LightType.Directional || light.shadows == LightShadows.None)
             {

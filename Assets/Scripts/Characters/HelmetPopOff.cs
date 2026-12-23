@@ -84,6 +84,16 @@ public class HelmetPopOff : MonoBehaviour
 
         helmet.SetParent(null, true);
 
+        // Lies about for the players only: it must not stop a bullet (or a step)
+        // that passes on the server.
+        if (!off)
+        {
+            wornLayer = helmet.gameObject.layer;
+        }
+
+        off = true;
+        helmet.gameObject.layer = SoldierRagdoll.Layer;
+
         ApplyColliderSettings();
         IgnoreTargetCollisions();
         IgnorePlayerCollisions();
@@ -130,7 +140,11 @@ public class HelmetPopOff : MonoBehaviour
         ResetHelmet();
     }
 
-    public bool IsOff => helmet != null && originalParent != null && helmet.parent != originalParent;
+    // Remembered, not read from its parent: the soldier it belongs to may be
+    // half gone when it is asked (OnDestroy).
+    private bool off;
+    private int wornLayer;
+    public bool IsOff => off && helmet != null;
 
     // Back on the head (revive, a post manned again). Nothing if it is on.
     public void PutBack()
@@ -171,6 +185,12 @@ public class HelmetPopOff : MonoBehaviour
         }
 
         SetHelmetAttachedState();
+
+        if (off)
+        {
+            helmet.gameObject.layer = wornLayer;
+            off = false;
+        }
 
         helmet.SetParent(originalParent, false);
         helmet.localPosition = originalLocalPosition;
@@ -216,7 +236,7 @@ public class HelmetPopOff : MonoBehaviour
             return;
         }
 
-        CharacterController[] characterControllers = FindObjectsByType<CharacterController>(FindObjectsSortMode.None);
+        CharacterController[] characterControllers = FindObjectsByType<CharacterController>();
 
         foreach (CharacterController characterController in characterControllers)
         {
@@ -226,7 +246,7 @@ public class HelmetPopOff : MonoBehaviour
             }
         }
 
-        PlayerController[] playerControllers = FindObjectsByType<PlayerController>(FindObjectsSortMode.None);
+        PlayerController[] playerControllers = FindObjectsByType<PlayerController>();
 
         foreach (PlayerController playerController in playerControllers)
         {

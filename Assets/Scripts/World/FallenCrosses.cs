@@ -43,6 +43,7 @@ public class FallenCrosses : MonoBehaviour
 
     private void Awake()
     {
+        useGUILayout = false; // fixed rects only: the layout pass would be garbage every frame
         manager = GetComponent<TeamTicketManager>();
         TerrainDigManager.Dug += OnDug;
         TerrainDigManager.GroundReset += OnGroundReset;
@@ -53,6 +54,14 @@ public class FallenCrosses : MonoBehaviour
         TerrainDigManager.Dug -= OnDug;
         TerrainDigManager.GroundReset -= OnGroundReset;
         Clear();
+    }
+
+    // Off the server: the next one may be in a round of the same number.
+    private void OnDisable()
+    {
+        Clear();
+        shownRound = -1;
+        buildAt = -1f;
     }
 
     private void OnGroundReset()
@@ -176,7 +185,7 @@ public class FallenCrosses : MonoBehaviour
     {
         keepClear.Clear();
 
-        foreach (TeamSpawnArea area in FindObjectsByType<TeamSpawnArea>(FindObjectsSortMode.None))
+        foreach (TeamSpawnArea area in FindObjectsByType<TeamSpawnArea>())
         {
             foreach (Transform point in area.GetComponentsInChildren<Transform>())
             {
@@ -184,7 +193,7 @@ public class FallenCrosses : MonoBehaviour
             }
         }
 
-        foreach (ObjectiveCaptureZone zone in FindObjectsByType<ObjectiveCaptureZone>(FindObjectsSortMode.None))
+        foreach (ObjectiveCaptureZone zone in FindObjectsByType<ObjectiveCaptureZone>())
         {
             foreach (Transform[] points in new[] { zone.alliedSpawnPoints, zone.centralSpawnPoints })
             {
@@ -313,7 +322,7 @@ public class FallenCrosses : MonoBehaviour
 
     private GarrisonPost[] posts;
 
-    private GarrisonPost[] GarrisonPosts() => posts ??= FindObjectsByType<GarrisonPost>(FindObjectsSortMode.None);
+    private GarrisonPost[] GarrisonPosts() => posts ??= FindObjectsByType<GarrisonPost>();
 
     private static float Flat(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
 

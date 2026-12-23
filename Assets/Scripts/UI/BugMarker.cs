@@ -130,7 +130,7 @@ public class BugMarker : MonoBehaviour
 
     private static PlayerNetworkSetup FindLocalPlayer()
     {
-        foreach (PlayerNetworkSetup setup in FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None))
+        foreach (PlayerNetworkSetup setup in FindObjectsByType<PlayerNetworkSetup>())
         {
             if (setup.IsOwner)
             {

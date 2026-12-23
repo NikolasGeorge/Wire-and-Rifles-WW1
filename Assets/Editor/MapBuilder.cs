@@ -82,11 +82,16 @@ public static partial class MapBuilder
     private const float StoneBridgeHalfLength = 10f;
     private const float BridgeRampLength = 9f;
     private const float ViaductX = 64.9f;
-    private const float ViaductDeckY = 3.25f;     // Bld_Bridge_01 at base y 0: deck 3.2-3.4
+    // Bld_Bridge_01: deck 3.25 m above its base, the top of the arch 2.88 m. Taller
+    // than the pack made it and with only its feet in the ground, so that a man
+    // walks through under it: 3.1 m at the top of the arch, 2 m three metres to the side.
+    private const float ViaductTall = 1.22f;
+    private const float ViaductBaseY = GroundY - 0.35f;
+    private const float ViaductDeckY = ViaductBaseY + 3.25f * ViaductTall;
     private const float ViaductHalfWidth = 1.9f;
     private const float ViaductRampLength = 12f;
     // The viaduct runs right across no man's land: Bld_Bridge_01 segments
-    // (12 m, one 8 m arch each, base at y 0) every 9.8 m, one arch over the
+    // (12 m, one 8 m arch each) every 9.8 m, one arch over the
     // canal, earth ramps down at both ends short of the wire.
     private const float ViaductSpacing = 9.8f;
     private const int ViaductHalfCount = 5;
@@ -115,6 +120,10 @@ public static partial class MapBuilder
     private const float BunkerScale = 1.5f;
     private const float BunkerSillHeight = 0.7f;
     private const float SpawnDepth = 1.5f;     // with the berm, cover for a standing player
+    // The pack's house doors are 2 m by 0.8: a man (1.8 m and 0.7 across, and he
+    // keeps 8 cm from everything) did not fit. Every house and ruin is this much
+    // larger, round its own middle; the plan goes by the pack's size.
+    private const float HouseScale = 1.2f;
     private static readonly float[] CommsX = { -3.75f, 15.75f, 74.25f, 93.75f };   // behind traverses
     private static readonly float[] SapX = { 36f, 45f, 54f };                       // ramps out of the spawn trench
     private static readonly Vector2 HamletCenter = new Vector2(-2f, -1f);
@@ -174,10 +183,13 @@ public static partial class MapBuilder
             bounds = Rect.MinMaxRect(min.x - pad, min.y - pad, max.x + pad, max.y + pad);
         }
 
-        public void Nearest(Vector2 p, out float distance, out float along)
+        // rounded: as the ground is shaped, the corners of earth on the inside
+        // of a turn rounded off. The plan goes by the plain distance.
+        public void Nearest(Vector2 p, out float distance, out float along, bool rounded = false)
         {
             distance = float.MaxValue;
             along = 0f;
+            int nearest = 0;
 
             for (int i = 0; i < points.Count - 1; i++)
             {
@@ -191,8 +203,38 @@ public static partial class MapBuilder
                 {
                     distance = d;
                     along = cumulative[i] + t * Mathf.Sqrt(lengthSq);
+                    nearest = i;
                 }
             }
+
+            if (rounded)
+            {
+                distance = Mathf.Max(0f, Mathf.Min(RoundOff(p, nearest, nearest - 1, distance), RoundOff(p, nearest, nearest + 1, distance)));
+            }
+        }
+
+        private float RoundOff(Vector2 p, int nearest, int other, float distance)
+        {
+            if (other < 0 || other >= points.Count - 1)
+            {
+                return distance;
+            }
+
+            int first = Mathf.Min(nearest, other);
+            Vector2 corner = points[first + 1];
+            Vector2 into = (corner - points[first]).normalized, on = (points[first + 2] - corner).normalized;
+            float turn = into.x * on.y - into.y * on.x;
+            Vector2 way = p - corner;
+
+            // On the side it turns to only: the outside is round already.
+            if ((into.x * way.y - into.y * way.x) * turn <= 0f || (on.x * way.y - on.y * way.x) * turn <= 0f)
+            {
+                return distance;
+            }
+
+            Vector2 a = points[other], ab = points[other + 1] - a;
+            float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+            return SmoothMin(distance, Vector2.Distance(p, a + ab * t), 2.6f * Mathf.Abs(turn));
         }
 
         // 1 = full depth; 0 at the ends and at the land bridges.
@@ -411,6 +453,7 @@ public static partial class MapBuilder
         Physics.SyncTransforms();
         CheckCollision(root.transform);
         CheckWalks(root.transform);
+        CheckArches();
         PlaceGarrison(scene, root.transform);
 
         report.AppendLine("Existing pack objects given colliders: " + fixedExisting);
@@ -1015,6 +1058,7 @@ public static partial class MapBuilder
 
         float carve = 0f;
         float berm = 0f;
+        float otherDistance = float.MaxValue, otherDepth = 0f;
 
         foreach (Trench trench in trenches)
         {
@@ -1023,7 +1067,7 @@ public static partial class MapBuilder
                 continue;
             }
 
-            trench.Nearest(p, out float distance, out float along);
+            trench.Nearest(p, out float distance, out float along, true);
             float factor = trench.DepthFactor(along);
 
             if (factor <= 0f)
@@ -1031,11 +1075,30 @@ public static partial class MapBuilder
                 continue;
             }
 
-            carve = Mathf.Max(carve, trench.DepthAt(along) * factor * (1f - Smooth(trench.halfFloor, trench.halfTop, distance)));
+            // Dug by hand, rained on and shelled: the banks wander, mostly
+            // outwards (what is planned against them needs the floor), and the
+            // earth thrown up along them is not even either.
+            distance = Mathf.Max(0f, distance - 0.15f - 0.4f * Fbm(x + 7100f, z + 7300f, 0.2f, 2));
+            float depth = trench.DepthAt(along) * factor;
+            carve = Mathf.Max(carve, depth * Bank(trench.halfFloor, trench.halfTop, distance));
+
+            // Where one trench runs into another.
+            if (otherDepth > 0f)
+            {
+                carve = Mathf.Max(carve, Mathf.Min(depth, otherDepth)
+                    * Bank(trench.halfFloor, trench.halfTop, SmoothMin(distance, otherDistance, 2.2f)));
+            }
+
+            if (distance < otherDistance)
+            {
+                otherDistance = distance;
+                otherDepth = depth;
+            }
 
             if (distance > trench.halfTop && distance < trench.halfTop + trench.bermWidth)
             {
-                berm = Mathf.Max(berm, trench.berm * factor * Mathf.Sin(Mathf.PI * (distance - trench.halfTop) / trench.bermWidth));
+                berm = Mathf.Max(berm, trench.berm * factor * (1f + 0.7f * Fbm(x - 7300f, z + 7100f, 0.13f, 2))
+                    * Mathf.Sin(Mathf.PI * (distance - trench.halfTop) / trench.bermWidth));
             }
         }
 
@@ -1074,6 +1137,30 @@ public static partial class MapBuilder
         roadCut = Mathf.Max(roadCut, 0.12f * villages * (1f - Smooth(1.4f, 2.6f, LaneDistance(p))));
 
         return CanalAndViaduct(x, z, h + berm * (1f - Mathf.Clamp01(carve / 0.3f)) - carve + crater - roadCut);
+    }
+
+    // How much of the full depth there is this far from the middle: all of it on
+    // the floor, a steep bank, and a worn edge at the top instead of a sharp one.
+    private static float Bank(float floor, float top, float distance)
+    {
+        return 0.87f * (1f - Smooth(floor, top + 0.05f, distance)) + 0.13f * (1f - Smooth(top - 0.35f, top + 0.95f, distance));
+    }
+
+    // The smaller of two, without the crease where they are alike.
+    private static float SmoothMin(float a, float b, float over)
+    {
+        float h = Mathf.Max(0f, over - Mathf.Abs(a - b));
+        return Mathf.Min(a, b) - (over > 0f ? h * h / (4f * over) : 0f);
+    }
+
+    // 0 to 1 at one slope but for its ends: less steep than Smooth.
+    private static float Ramp(float t)
+    {
+        const float end = 0.16f;
+        t = Mathf.Clamp01(t);
+        return t < end ? t * t / (2f * end * (1f - end))
+            : t > 1f - end ? 1f - (1f - t) * (1f - t) / (2f * end * (1f - end))
+            : (t - end * 0.5f) / (1f - end);
     }
 
     private static void ShapeTerrain()
@@ -1190,14 +1277,14 @@ public static partial class MapBuilder
                 foreach (Trench trench in trenches)
                 {
                     if (!trench.bounds.Contains(p)) continue;
-                    trench.Nearest(p, out float distance, out float along);
+                    trench.Nearest(p, out float distance, out float along, true);
                     float reach = trench.halfTop + trench.bermWidth * 0.8f;
 
-                    distance += ragged * 0.6f;
+                    distance += ragged * 1.3f;
 
-                    if (distance < reach + 0.8f)
+                    if (distance < reach + 1.4f)
                     {
-                        d = Mathf.Max(d, Smooth(reach + 0.8f, reach - 1.4f, distance) * Mathf.Max(0.35f, trench.DepthFactor(along)));
+                        d = Mathf.Max(d, Smooth(reach + 1.4f, reach - 1.7f, distance) * Mathf.Max(0.35f, trench.DepthFactor(along)));
                     }
                 }
 
@@ -1224,7 +1311,7 @@ public static partial class MapBuilder
                 m = Mathf.Max(m, 0.5f * (1f - Smooth(3f, 12f, Mathf.Min(road, lane + 1.5f) + ragged * 2f)));
 
                 // The canal's mud goes up over its edges.
-                float canal = CanalAcross(x, z);
+                float canal = CanalAcross(x + ragged * 0.8f, z + ragged * 0.8f);
                 m = Mathf.Max(m, Mathf.Max(canal, 0.75f * Smooth(9f, 0f, DistanceOutside(CanalCut, w))));
                 d *= 1f - canal;
 
@@ -1684,6 +1771,26 @@ public static partial class MapBuilder
         }
     }
 
+    // How high a man can be under each kind of bridge (he needs 2 m), along the
+    // middle of its arch: from the middle to 3 m aside, or as far as it is open.
+    private static void CheckArches()
+    {
+        foreach ((string name, float x, float z) in new[] { ("viaduct", ViaductX, ViaductSpacing), ("viaduct over the canal", ViaductX, 0f),
+                     ("main bridge", MainBridgeX, CanalZ), ("west bridge", WestBridgeX, CanalZ) })
+        {
+            var line = new StringBuilder("Under the " + name + ":");
+
+            for (float aside = -3f; aside <= 3f; aside += 1f)
+            {
+                float ground = GroundAt(x, z + aside);
+                bool roof = Physics.Raycast(new Vector3(x, ground + 0.3f, z + aside), Vector3.up, out RaycastHit hit, 12f, ~0, QueryTriggerInteraction.Ignore);
+                line.Append(' ').Append(roof ? (hit.point.y - ground).ToString("0.0") : "-");
+            }
+
+            report.AppendLine(line.Append(" m").ToString());
+        }
+    }
+
     private static void CheckCollision(Transform root)
     {
         int pieces = 0;
@@ -1765,7 +1872,7 @@ public static partial class MapBuilder
         // floor, either side of the ramp the road starts from.
         float[] pointX = { 30.5f, 33.5f, 40f, 50f, 56.5f, 59.5f };
 
-        foreach (TeamSpawnArea area in Object.FindObjectsByType<TeamSpawnArea>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (TeamSpawnArea area in Object.FindObjectsByType<TeamSpawnArea>(FindObjectsInactive.Include))
         {
             int side = area.team == Team.CentralPowers ? -1 : 1;
             float z = SpawnZ * side;
@@ -1923,7 +2030,7 @@ public static partial class MapBuilder
         var village = new List<ObjectiveCaptureZone>();
         ObjectiveCaptureZone alliedTrench = null, centralTrench = null;
 
-        foreach (ObjectiveCaptureZone zone in Object.FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (ObjectiveCaptureZone zone in Object.FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include))
         {
             float z = zone.transform.position.z;
 
@@ -1949,7 +2056,7 @@ public static partial class MapBuilder
         {
             ObjectiveCaptureZone gone = village[i];
 
-            foreach (ObjectiveUI marker in Object.FindObjectsByType<ObjectiveUI>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (ObjectiveUI marker in Object.FindObjectsByType<ObjectiveUI>(FindObjectsInactive.Include))
             {
                 if (marker.objective == gone)
                 {
@@ -2011,7 +2118,7 @@ public static partial class MapBuilder
 
         var summary = new StringBuilder("Objectives:");
 
-        foreach (ObjectiveCaptureZone zone in Object.FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (ObjectiveCaptureZone zone in Object.FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include))
         {
             summary.Append(" " + zone.objectiveLetter + "=" + zone.name + " " + zone.controllingTeam + " "
                 + zone.transform.position.ToString("0") + " [" + zone.GetComponent<Collider>().GetType().Name
@@ -2180,7 +2287,23 @@ public static partial class MapBuilder
             return;
         }
 
+        if (IsHouse(prefab))
+        {
+            at = HouseSpot(prefab, at, yaw);
+            scale *= HouseScale;
+        }
+
         planned.Add((prefab, at, yaw, scale, sink, align, group));
+    }
+
+    private static bool IsHouse(string prefab) => prefab.StartsWith("Bld_House") || prefab.StartsWith("Bld_Destroyed_House");
+
+    // Where the pivot goes for the middle to stay where it was planned.
+    private static Vector2 HouseSpot(string prefab, Vector2 at, float yaw)
+    {
+        Vector2 offset = Footprint(prefab).offset * (HouseScale - 1f);
+        Vector3 shift = Quaternion.Euler(0f, yaw, 0f) * new Vector3(offset.x, 0f, offset.y);
+        return at - new Vector2(shift.x, shift.z);
     }
 
     // ---------------------------------------------------------------- canal
@@ -2300,7 +2423,13 @@ public static partial class MapBuilder
         for (int k = -ViaductHalfCount; k <= ViaductHalfCount; k++)
         {
             Vector2 at = new Vector2(ViaductX, k * ViaductSpacing);
-            if (Instantiate("Bld_Bridge_01", group, at, 90f, 1f, GroundAt(at.x, at.y), 0f, 0f) != null) segments++;
+            GameObject segment = Instantiate("Bld_Bridge_01", group, at, 90f, 1f, GroundAt(at.x, at.y) - ViaductBaseY, 0f, 0f);
+
+            if (segment != null)
+            {
+                segment.transform.localScale = new Vector3(1f, ViaductTall, 1f);
+                segments++;
+            }
         }
 
         foreach (float x in new[] { MainBridgeX, WestBridgeX })
@@ -2321,7 +2450,7 @@ public static partial class MapBuilder
 
         if (acrossViaduct > 0f && pastEnd > -1f && pastEnd < ViaductRampLength)
         {
-            float top = Mathf.Lerp(ViaductDeckY, h, Smooth(0f, ViaductRampLength, pastEnd));
+            float top = Mathf.Lerp(ViaductDeckY, h, Ramp(pastEnd / ViaductRampLength));
             h = Mathf.Max(h, Mathf.Lerp(h, top, acrossViaduct));
         }
 
@@ -2365,24 +2494,38 @@ public static partial class MapBuilder
             return 0f;
         }
 
+        // The banks have slid and crumbled: they wander outwards by up to a
+        // metre and a half, but not at the bridges, whose feet stand on them.
+        float bridge = Mathf.Min(Mathf.Abs(x - ViaductX) - ViaductHalfWidth,
+            Mathf.Min(Mathf.Abs(x - MainBridgeX), Mathf.Abs(x - WestBridgeX)) - StoneBridgeHalfWidth);
+        float worn = Smooth(0.8f, 4f, bridge);
         float dz = Mathf.Abs(z - CanalZ);
-        float depth = 1f - Smooth(CanalHalfBed, CanalHalfBed + CanalBank, dz);
+        float ragged = Fbm(x + 7900f, z + 7700f, 0.3f, 2);
+        float bank = dz - CanalHalfBed - worn * Mathf.Max(-0.1f, 0.5f + 1.1f * Fbm(x + 7700f, z * 0.3f + 7900f, 0.085f, 2) + 0.35f * ragged);
+        float depth = CanalSide(bank);
         float rampEdge = CanalHalfBed + CanalBank + CanalRampWidth;
 
         foreach ((float topX, float down, int side) in canalRamps)
         {
             float u = (x - topX) * down / CanalRampLength;   // 0 at the top, 1 at the bottom
 
-            if ((z - CanalZ) * side <= 0f || u < 0f || u > 1f + 0.6f / CanalRampLength)
+            if ((z - CanalZ) * side <= 0f || u < 0f || u > 1.6f)
             {
                 continue;
             }
 
-            depth = Mathf.Max(depth, Mathf.Clamp01(u) * (1f - Smooth(rampEdge, rampEdge + CanalBank, dz)));
+            // Its floor goes on a little at the bottom, and the bank comes
+            // round the end of it in a curve.
+            float down01 = Ramp(u);
+            float past = Mathf.Max(0f, (u - 1f) * CanalRampLength + 0.6f), aside = Mathf.Max(0f, dz - rampEdge + 1.2f);
+            float from = Mathf.Sqrt(past * past + aside * aside) - 1.2f - 0.3f * worn * ragged;
+            depth = Mathf.Max(depth, Mathf.Max(down01 * CanalSide(from), down01 * down01 * CanalSide(SmoothMin(from, bank, 1.6f))));
         }
 
         return depth;
     }
+
+    private static float CanalSide(float distance) => Bank(0f, CanalBank, distance);
 
     // Up to two ramps per bank, one each side of the main bridge, where nothing
     // stands: never under a bridge or the viaduct, and where the canal is at
@@ -2497,13 +2640,14 @@ public static partial class MapBuilder
     private static void PlaceCanalWater(Transform root)
     {
         Material water = CanalWaterMaterial();
-        float west = CanalWestX + CanalRamp - 0.4f;
-        float east = CanalEastX - CanalRamp + 0.4f;
+        // Further than it is wet: the ground cuts it off, not a straight edge.
+        float west = CanalWestX + CanalRamp - 2f;
+        float east = CanalEastX - CanalRamp + 2f;
         GameObject plane = GameObject.CreatePrimitive(PrimitiveType.Plane);
         plane.name = "Canal Water";
         plane.transform.SetParent(root, false);
         plane.transform.position = new Vector3((west + east) * 0.5f, CanalBedY + 0.18f, CanalZ);
-        plane.transform.localScale = new Vector3((east - west) / 10f, 1f, (CanalHalfBed + 0.25f) * 2f / 10f);
+        plane.transform.localScale = new Vector3((east - west) / 10f, 1f, (CanalHalfBed + CanalBank + 1.2f) * 2f / 10f);
         Object.DestroyImmediate(plane.GetComponent<Collider>());
 
         if (water != null)
@@ -3095,7 +3239,7 @@ public static partial class MapBuilder
 
         var points = new List<(string name, Vector3 position)>();
 
-        foreach (TeamSpawnArea area in Object.FindObjectsByType<TeamSpawnArea>(FindObjectsSortMode.None))
+        foreach (TeamSpawnArea area in Object.FindObjectsByType<TeamSpawnArea>())
         {
             points.Add((area.name, area.transform.position));
 
@@ -3105,7 +3249,7 @@ public static partial class MapBuilder
             }
         }
 
-        foreach (ObjectiveCaptureZone zone in Object.FindObjectsByType<ObjectiveCaptureZone>(FindObjectsSortMode.None))
+        foreach (ObjectiveCaptureZone zone in Object.FindObjectsByType<ObjectiveCaptureZone>())
         {
             points.Add((zone.name, zone.transform.position));
 

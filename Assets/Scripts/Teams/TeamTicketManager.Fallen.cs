@@ -72,6 +72,7 @@ public partial class TeamTicketManager
     public override void OnStartClient()
     {
         base.OnStartClient();
+        OnTicketsChanged?.Invoke();
 
         if (!FrontAmbience.Headless && GetComponent<FallenCrosses>() == null)
         {

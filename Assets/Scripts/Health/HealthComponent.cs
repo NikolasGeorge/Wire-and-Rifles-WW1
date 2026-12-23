@@ -489,7 +489,7 @@ public class HealthComponent : MonoBehaviour
 
         List<Collider> foundColliders = new List<Collider>();
 
-        PlayerController[] playerControllers = FindObjectsByType<PlayerController>(FindObjectsSortMode.None);
+        PlayerController[] playerControllers = FindObjectsByType<PlayerController>();
 
         foreach (PlayerController playerController in playerControllers)
         {

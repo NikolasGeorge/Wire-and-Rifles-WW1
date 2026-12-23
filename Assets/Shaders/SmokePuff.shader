@@ -5,7 +5,7 @@
 // puff covers the same of a pixel's anti-aliasing samples, so the nearest one
 // shows and what is behind the cloud fills the rest. Ordinary blending would
 // add the puffs up to a solid wall. What does not come out in whole samples
-// (95% is 3 of 4 and most of the last) the second pass blends onto the next
+// (90% is 3 of 4 and most of the last) the second pass blends onto the next
 // sample, once for the whole cloud (stencil). With anti-aliasing off it leaves
 // out single pixels instead.
 // Drawn with the transparent things: out of the depth texture, with no
@@ -17,7 +17,7 @@ Shader "Wire and Warfare/Smoke Puff"
         _LightColor ("Above", Color) = (0.83, 0.82, 0.785, 1)
         _ShadeColor ("Below", Color) = (0.54, 0.54, 0.525, 1)
         _InsideColor ("Inside", Color) = (0.68, 0.675, 0.65, 1)
-        _Opacity ("Opacity", Range(0, 1)) = 0.95
+        _Opacity ("Opacity", Range(0, 1)) = 0.9
         _Edge ("Where the tones meet", Range(-1, 1)) = 0
         _Softness ("How softly they meet", Range(0.01, 1)) = 0.45
     }

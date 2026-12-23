@@ -41,31 +41,13 @@ public partial class FortificationManager : NetworkBehaviour
     [Tooltip("Lenient by design — players are allowed to build creatively on slopes; the structure stays upright regardless.")]
     public float maxGroundAngle = 50f;
 
-    // Edge length of one makeshift floor tile. Drives both its collider and
-    // the side-by-side snapping grid, so if the prop's footprint is not
-    // square-2m this is the single value to correct.
-    public const float MakeshiftFloorTileSize = 2f;
-
     [Tooltip("Max structures of the SAME type allowed within stacking range of each other (1 on the ground + 1 on top).")]
     public int maxSameTypeStack = 2;
     public float stackCheckRadius = 1.5f;
 
-    // Wire on wire is pure waste (no stacking benefit), so wire allows only
-    // ONE of its type per overlap area. Offset/chained wire lines still work
-    // since the check radius is much shorter than a wire segment.
-    public static int GetStackLimit(FortificationType type, int defaultLimit)
-    {
-        if (type == FortificationType.LowWire || type == FortificationType.HighWire)
-        {
-            return 1;
-        }
-
-        return defaultLimit;
-    }
-
     [Header("Team Supplies")]
     [Tooltip("Each team's build pool at round start. Placing costs supplies; the pool grows over time.")]
-    public int startingSupplies = 600;
+    public int startingSupplies = 60;
     public int suppliesPerTick = 10;
     public float supplyTickInterval = 10f;
     public int suppliesCap = 300;
@@ -181,7 +163,6 @@ public partial class FortificationManager : NetworkBehaviour
     public float crateEffectRadius = 3.5f;
     public float crateEffectInterval = 2f;
     public int ammoPerTick = 5;
-    public float healPerTick = 10f;
 
     [Tooltip("Med crates tick twice as fast as ammo crates, healing this much per tick.")]
     public float medHealPerTick = 4f;
@@ -285,6 +266,10 @@ public partial class FortificationManager : NetworkBehaviour
         // player: no supplies back when it is torn down.
         public bool mapPlaced;
 
+        // Where it sits now (Settled), until the ground near it changes.
+        public Vector3 settled;
+        public bool settledKnown;
+
         public bool Complete => progress >= 1f;
     }
 
@@ -317,12 +302,89 @@ public partial class FortificationManager : NetworkBehaviour
         }
     }
 
+    private void Start()
+    {
+        LadderClimbZone.AddToTheMapsOwn();
+    }
+
     public override void OnStartServer()
     {
         base.OnStartServer();
 
+        // A second game hosted without starting the program again begins with
+        // nothing of the first.
+        ServerForget();
         syncAlliedSupplies.Value = startingSupplies;
         syncCentralSupplies.Value = startingSupplies;
+        TerrainDigManager.Dug += ServerGroundDug;
+        TerrainDigManager.GroundReset += ServerGroundReset;
+    }
+
+    public override void OnStopServer()
+    {
+        base.OnStopServer();
+
+        TerrainDigManager.Dug -= ServerGroundDug;
+        TerrainDigManager.GroundReset -= ServerGroundReset;
+        StopAllCoroutines();
+        ServerForget();
+        ForgetStructures();
+    }
+
+    // The next server counts its structures from 0 again: what is left of this
+    // one's would stand in the place of the new ones.
+    public override void OnStopClient()
+    {
+        base.OnStopClient();
+        ForgetStructures();
+
+        // What was falling, drifting or burning there stays there.
+        ClientClearStrikes();
+        SmokeField.ClearAll();
+        FireField.ClearAll();
+    }
+
+    private void ServerForget()
+    {
+        serverStructures.Clear();
+        serverActiveBuilders.Clear();
+        wireLastPositions.Clear();
+        playersInWirePreviousTick.Clear();
+        playersInWireCurrentTick.Clear();
+        supplyTimer = 0f;
+        mapFortificationsPlaced = false;
+    }
+
+    private void ForgetStructures()
+    {
+        foreach (FortificationStructure structure in clientStructures.Values)
+        {
+            if (structure != null)
+            {
+                Destroy(structure.gameObject);
+            }
+        }
+
+        clientStructures.Clear();
+    }
+
+    private void ServerGroundDug(Vector3 point, float radius)
+    {
+        foreach (StructureRecord record in serverStructures)
+        {
+            if (HorizontalDistance(record.position, point) < radius + 3f)
+            {
+                record.settledKnown = false;
+            }
+        }
+    }
+
+    private void ServerGroundReset()
+    {
+        foreach (StructureRecord record in serverStructures)
+        {
+            record.settledKnown = false;
+        }
     }
 
     private StructureRecord FindRecord(int structureId)
@@ -369,16 +431,9 @@ public partial class FortificationManager : NetworkBehaviour
             BroadcastRemoveStructure(record.id);
         }
 
-        serverStructures.Clear();
-        serverActiveBuilders.Clear();
-        wireLastPositions.Clear();
-        playersInWirePreviousTick.Clear();
-        playersInWireCurrentTick.Clear();
-
-        supplyTimer = 0f;
+        ServerForget();
         syncAlliedSupplies.Value = startingSupplies;
         syncCentralSupplies.Value = startingSupplies;
-        mapFortificationsPlaced = false;
     }
 
     // Builds every MapFortification in the scene, finished and at full
@@ -387,7 +442,7 @@ public partial class FortificationManager : NetworkBehaviour
     {
         int placed = 0;
 
-        foreach (MapFortification marker in FindObjectsByType<MapFortification>(FindObjectsSortMode.None))
+        foreach (MapFortification marker in FindObjectsByType<MapFortification>())
         {
             if (IsDeployableCrate(marker.type) || marker.team == Team.Neutral)
             {
@@ -413,14 +468,13 @@ public partial class FortificationManager : NetworkBehaviour
                 progress = 1f,
                 health = GetMaxHealth(marker.type),
                 placerClientId = -1,
-                terrainOffset = HeightAboveTerrain(position, yaw),
+                terrainOffset = HeightAboveTerrain(marker.type, position, yaw),
                 buildCheckpoint = 0.75f,
                 mapPlaced = true
             };
 
             serverStructures.Add(record);
-            BroadcastSpawnStructure(record.id, record.type, record.team, position, yaw, -1, record.terrainOffset);
-            BroadcastStructureCompleted(record.id);
+            BroadcastSpawnStructure(record);
             placed++;
         }
 
@@ -466,120 +520,33 @@ public partial class FortificationManager : NetworkBehaviour
             return;
         }
 
-        if (Vector3.Distance(sender.FirstObject.transform.position, position) > maxPlaceDistance + 1.5f)
+        // The same rules the blueprint went by, with a little room for the lag.
+        if (!TryPlace(type, position, yaw, sender.FirstObject.transform.position, 1.5f, out Vector3 stands, out string refusal))
         {
-            Debug.Log("[Fortifications] Place rejected: too far.");
+            Debug.Log("[Fortifications] Place rejected: " + refusal + ".");
             return;
         }
 
-        if (IsInSpawnNoBuildZone(position))
-        {
-            Debug.Log("[Fortifications] Place rejected: too close to a spawn point.");
-            return;
-        }
+        position = stands;
 
-        // Floors and roofs keep the height they are placed at, so they need
-        // their own rules: in sight of the builder, and either near the ground
-        // or next to finished work — never perched on a wall face out of
-        // bounds.
-        if (KeepsPlacedHeight(type))
-        {
-            Vector3 eye = sender.FirstObject.transform.position + Vector3.up * 1.6f;
-
-            if (!ServerValidation.HasLineOfSight(eye, position + Vector3.up * 0.3f))
-            {
-                Debug.Log("[Fortifications] Place rejected: no line of sight.");
-                return;
-            }
-
-            if (!IsSupportedPlacementHeight(position))
-            {
-                Debug.Log("[Fortifications] Place rejected: nothing to support it at that height.");
-                return;
-            }
-        }
-
-        // Ground snap + slope check: structures stay upright (yaw only) and
-        // refuse terrain that is too steep, instead of tilting.
-        //
-        // Deliberately skipped for pieces that are placed AT A HEIGHT: a
-        // floor snapped level with its neighbour, or a roof lined up
-        // overhead, would otherwise be dragged straight back down to the
-        // dirt and lose the alignment the player just made.
-        if (!KeepsPlacedHeight(type)
-            && Physics.Raycast(position + Vector3.up * 2f, Vector3.down, out RaycastHit groundHit, 10f,
-            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-        {
-            // Anything solid is a foundation — terrain or another structure
-            // alike. Blueprints cannot be built on because their colliders
-            // stay off until they are finished, so the ray passes through
-            // them and finds the ground beneath.
-            bool onStructure = groundHit.collider.GetComponentInParent<FortificationStructure>() != null;
-
-            // The slope rule is about refusing to perch things on a cliff
-            // face; a structure's own top face is flat by definition.
-            if (!onStructure && Vector3.Angle(groundHit.normal, Vector3.up) > maxGroundAngle)
-            {
-                Debug.Log("[Fortifications] Place rejected: ground too steep.");
-                return;
-            }
-
-            position = groundHit.point;
-
-            if (LockedToDigLimit(type))
-            {
-                if (onStructure)
-                {
-                    Debug.Log("[Fortifications] Place rejected: trench walls go on the ground.");
-                    return;
-                }
-
-                position.y = TrenchWallBaseY(position, yaw);
-            }
-        }
-        else if (LockedToDigLimit(type))
-        {
-            Debug.Log("[Fortifications] Place rejected: no ground for a trench wall.");
-            return;
-        }
-
-        // Stack rule: at most maxSameTypeStack structures of the SAME type
-        // within stacking range of each other (1 on the ground + 1 on top).
+        // Again from the server's own list: two asked for at the same moment
+        // are not both standing yet.
+        BuildRules.SamePlace(IsWire(type), KeepsPlacedHeight(type), maxSameTypeStack, stackCheckRadius, out int most, out float radius, out float height);
         int nearbySameType = 0;
 
         foreach (StructureRecord existing in serverStructures)
         {
-            if (existing.type != type)
-            {
-                continue;
-            }
-
-            Vector3 flat = existing.position - position;
-            float vertical = Mathf.Abs(flat.y);
-            flat.y = 0f;
-
-            if (flat.magnitude <= stackCheckRadius && vertical <= 4f)
+            if (existing.type == type && Mathf.Abs(existing.position.y - position.y) <= height
+                && HorizontalDistance(existing.position, position) <= radius)
             {
                 nearbySameType++;
             }
         }
 
-        if (nearbySameType >= GetStackLimit(type, maxSameTypeStack))
+        if (nearbySameType >= most)
         {
             Debug.Log("[Fortifications] Place rejected: stack limit for " + type + ".");
             return;
-        }
-
-        // Crates: one active per player — placing a new one replaces the old.
-        if (IsDeployableCrate(type))
-        {
-            for (int i = serverStructures.Count - 1; i >= 0; i--)
-            {
-                if (serverStructures[i].placerClientId == sender.ClientId && serverStructures[i].type == type)
-                {
-                    ServerRemoveStructure(serverStructures[i]);
-                }
-            }
         }
 
         // Team supply pool pays for every placement.
@@ -604,131 +571,13 @@ public partial class FortificationManager : NetworkBehaviour
             progress = 0f,
             health = 0f,
             placerClientId = sender.ClientId,
-            terrainOffset = HeightAboveTerrain(position, yaw)
+            terrainOffset = HeightAboveTerrain(type, position, yaw)
         };
 
         serverStructures.Add(record);
 
         Debug.Log("[Fortifications] Blueprint placed: " + type + " by client " + sender.ClientId);
-        BroadcastSpawnStructure(record.id, type, record.team, position, yaw, sender.ClientId, record.terrainOffset);
-    }
-
-    [Header("Placement Limits")]
-    [Tooltip("No structure may be placed within this horizontal distance of any team spawn point.")]
-    public float spawnNoBuildRadius = 5f;
-
-    [Tooltip("Floors/roofs within this height of the ground need no other support (a roof over a dug trench).")]
-    public float maxUnsupportedHeight = 3.5f;
-
-    [Tooltip("Absolute ceiling for floors/roofs above the ground, however they are chained.")]
-    public float maxPlacementHeight = 6f;
-
-    private static bool IsInSpawnNoBuildZone(Vector3 position, float radius)
-    {
-        foreach (TeamSpawnArea area in FindObjectsByType<TeamSpawnArea>(FindObjectsSortMode.None))
-        {
-            if (area.transform.childCount == 0)
-            {
-                if (HorizontalDistance(area.transform.position, position) < radius)
-                {
-                    return true;
-                }
-
-                continue;
-            }
-
-            foreach (Transform point in area.transform)
-            {
-                if (HorizontalDistance(point.position, position) < radius)
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    private bool IsInSpawnNoBuildZone(Vector3 position)
-    {
-        return IsInSpawnNoBuildZone(position, spawnNoBuildRadius);
-    }
-
-    private static float HorizontalDistance(Vector3 a, Vector3 b)
-    {
-        a.y = 0f;
-        b.y = 0f;
-        return Vector3.Distance(a, b);
-    }
-
-    // A floor or roof must sit near the ground, or beside finished work, and
-    // never above the absolute ceiling — this is what stops a staircase of
-    // floors up a cliff face or out of the map.
-    private bool IsSupportedPlacementHeight(Vector3 position)
-    {
-        Terrain terrain = Terrain.activeTerrain;
-
-        if (terrain == null)
-        {
-            return true;
-        }
-
-        float groundY = terrain.SampleHeight(position) + terrain.transform.position.y;
-        float height = position.y - groundY;
-
-        if (height > maxPlacementHeight)
-        {
-            return false;
-        }
-
-        if (height <= maxUnsupportedHeight)
-        {
-            return true;
-        }
-
-        foreach (StructureRecord existing in serverStructures)
-        {
-            if (!existing.Complete)
-            {
-                continue;
-            }
-
-            Vector3 offset = SettledPosition(existing) - position;
-
-            if (Mathf.Abs(offset.y) <= 3f && new Vector2(offset.x, offset.z).magnitude <= MakeshiftFloorTileSize * 1.5f)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    // Where a structure currently sits after settling into the terrain. The
-    // record keeps the original placement point; this re-derives the live
-    // height the same way the structure itself does.
-    private static Vector3 SettledPosition(StructureRecord record)
-    {
-        if (LockedToDigLimit(record.type)
-            || !FortificationStructure.TryGetTerrainSurfaceY(record.position, record.yaw, out float surfaceY))
-        {
-            return record.position;
-        }
-
-        return new Vector3(record.position.x, surfaceY + record.terrainOffset, record.position.z);
-    }
-
-    // How far a placement sits above the terrain under its footprint. Uses
-    // the same sampling the structure settles with, so a freshly placed
-    // structure does not immediately shift.
-    private static float HeightAboveTerrain(Vector3 position, float yaw)
-    {
-        if (!FortificationStructure.TryGetTerrainSurfaceY(position, yaw, out float surfaceY))
-        {
-            return 0f;
-        }
-
-        return Mathf.Max(0f, position.y - surfaceY);
+        BroadcastSpawnStructure(record);
     }
 
     private static bool ClassCanPlace(PlayerClass playerClass, FortificationType type)
@@ -747,7 +596,7 @@ public partial class FortificationManager : NetworkBehaviour
         }
     }
 
-    // ---- Building / repairing (hold F with the shovel) ----
+    // ---- Building / repairing (hold F) ----
 
     // structureId -1 stops working.
     [ServerRpc(RequireOwnership = false)]
@@ -858,7 +707,7 @@ public partial class FortificationManager : NetworkBehaviour
 
                 valid = (builderHealth == null || builderHealth.State == PlayerLifeState.Alive)
                     && builder.AssignedTeam == record.team
-                    && Vector3.Distance(builder.transform.position, record.position) <= buildInteractRange + 1f;
+                    && DistanceTo(record, builder.transform.position + Vector3.up * WorkHeight) <= buildInteractRange;
             }
 
             if (!valid)
@@ -870,7 +719,7 @@ public partial class FortificationManager : NetworkBehaviour
             float multiplier = Mathf.Max(1f, PlayerClasses.Get(builder.AssignedClass).buildDigMultiplier);
 
             // A friendly toolbox in range doubles build and repair speed.
-            if (HasToolboxCoverage(record.position, record.team))
+            if (HasToolboxCoverage(record))
             {
                 multiplier *= toolboxWorkMultiplier;
             }
@@ -970,12 +819,17 @@ public partial class FortificationManager : NetworkBehaviour
             return;
         }
 
+        // Out of time in mid-air: down it goes all the same.
+        if (FirstSolid(landingPosition + Vector3.up * 0.2f, Vector3.down, 40f, out RaycastHit under))
+        {
+            landingPosition = under.point;
+        }
+
         record.position = landingPosition;
         record.inFlight = false;
-        record.terrainOffset = HeightAboveTerrain(landingPosition, 0f);
-        BroadcastSpawnStructure(record.id, record.type, record.team, landingPosition, 0f, record.placerClientId,
-            record.terrainOffset);
-        BroadcastStructureCompleted(record.id);
+        record.settledKnown = false;
+        record.terrainOffset = HeightAboveTerrain(record.type, landingPosition, 0f);
+        BroadcastSpawnStructure(record);
     }
 
     // Engineer teardown: full supply refund for blueprints, half for
@@ -1007,7 +861,7 @@ public partial class FortificationManager : NetworkBehaviour
 
         if (PlayerClasses.Get(setup.AssignedClass).buildDigMultiplier <= 1f
             || setup.AssignedTeam != record.team
-            || Vector3.Distance(sender.FirstObject.transform.position, record.position) > buildInteractRange + 2f)
+            || DistanceTo(record, sender.FirstObject.transform.position + Vector3.up * WorkHeight) > buildInteractRange + 1f)
         {
             return;
         }
@@ -1046,48 +900,11 @@ public partial class FortificationManager : NetworkBehaviour
     // validated in BoltActionRifle.ServerReportFire, which computes the damage
     // from the weapon profile and calls ServerDamageStructureDirect.
 
-    // Fallback footprint radius when the structure's colliders are not
-    // available on this instance (e.g. a future dedicated server).
-    private const float StructureFallbackRadius = 4f;
-
-    // Whether a reported impact point plausibly lies on the given structure:
-    // within tolerance of one of its collider bounds, or of its settled
-    // position when no colliders exist on this instance.
+    // Whether a reported impact point plausibly lies on the given structure.
     public bool ServerIsPointNearStructure(int structureId, Vector3 point, float tolerance = 1.5f)
     {
         StructureRecord record = FindRecord(structureId);
-
-        if (record == null || !ServerValidation.IsFinite(point))
-        {
-            return false;
-        }
-
-        if (clientStructures.TryGetValue(structureId, out FortificationStructure structure) && structure != null)
-        {
-            bool hasColliders = false;
-
-            foreach (Collider structureCollider in structure.GetComponentsInChildren<Collider>(true))
-            {
-                if (structureCollider.isTrigger)
-                {
-                    continue;
-                }
-
-                hasColliders = true;
-
-                if ((structureCollider.bounds.ClosestPoint(point) - point).sqrMagnitude <= tolerance * tolerance)
-                {
-                    return true;
-                }
-            }
-
-            if (hasColliders)
-            {
-                return false;
-            }
-        }
-
-        return Vector3.Distance(SettledPosition(record), point) <= StructureFallbackRadius + tolerance;
+        return record != null && ServerValidation.IsFinite(point) && DistanceTo(record, point) <= tolerance;
     }
 
     // Grenades and fire creep already run server-side (no client to validate
@@ -1104,7 +921,7 @@ public partial class FortificationManager : NetworkBehaviour
         // serverStructures mid-iteration when a hit destroys a structure.
         foreach (StructureRecord record in new List<StructureRecord>(serverStructures))
         {
-            float distance = Vector3.Distance(record.position, position);
+            float distance = DistanceTo(record, position);
 
             if (distance > radius)
             {
@@ -1159,6 +976,7 @@ public partial class FortificationManager : NetworkBehaviour
     private void ServerRemoveStructure(StructureRecord record)
     {
         serverStructures.Remove(record);
+        ServerDropWhatStoodOn(record);
         BroadcastRemoveStructure(record.id);
     }
 
@@ -1169,7 +987,7 @@ public partial class FortificationManager : NetworkBehaviour
 
     private void ApplyWireDamage(float interval)
     {
-        PlayerNetworkSetup[] players = FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None);
+        PlayerNetworkSetup[] players = FindObjectsByType<PlayerNetworkSetup>();
 
         // Speed snapshot per player — consumed only on wire ENTRY.
         Dictionary<int, float> speeds = new Dictionary<int, float>();
@@ -1200,11 +1018,7 @@ public partial class FortificationManager : NetworkBehaviour
                 continue;
             }
 
-            Quaternion inverse = Quaternion.Euler(0f, -record.yaw, 0f);
-
-            // Wire settles with the terrain, so damage must be measured from
-            // where it now sits — not where it was originally placed.
-            Vector3 wirePosition = SettledPosition(record);
+            Bounds shape = ShapeOf(record.type);
 
             foreach (PlayerNetworkSetup player in players)
             {
@@ -1214,9 +1028,18 @@ public partial class FortificationManager : NetworkBehaviour
                     continue;
                 }
 
-                Vector3 local = inverse * (player.transform.position - wirePosition);
+                if (HorizontalDistance(player.transform.position, record.position) > 3.5f)
+                {
+                    continue;
+                }
 
-                if (Mathf.Abs(local.x) > 1.7f || Mathf.Abs(local.z) > 0.8f || local.y < -0.5f || local.y > 1.6f)
+                // Hurt by what he touches: the wire itself, and he is as thick
+                // as his capsule. Measured from where it has settled to.
+                Vector3 local = Quaternion.Euler(0f, -record.yaw, 0f) * (player.transform.position - Settled(record));
+
+                if (local.x < shape.min.x - BodyRadius || local.x > shape.max.x + BodyRadius
+                    || local.z < shape.min.z - BodyRadius || local.z > shape.max.z + BodyRadius
+                    || local.y < -0.6f || local.y > shape.max.y)
                 {
                     continue;
                 }
@@ -1271,13 +1094,18 @@ public partial class FortificationManager : NetworkBehaviour
         playersInWirePreviousTick.UnionWith(playersInWireCurrentTick);
     }
 
-    // True when a completed friendly toolbox covers this position.
-    private bool HasToolboxCoverage(Vector3 position, Team team)
+    private const float BodyRadius = 0.43f;
+
+    // A man works at the height of his belt.
+    public const float WorkHeight = 0.9f;
+
+    // True when a completed friendly toolbox covers this structure.
+    private bool HasToolboxCoverage(StructureRecord worked)
     {
         foreach (StructureRecord record in serverStructures)
         {
-            if (record.Complete && record.type == FortificationType.Toolbox && record.team == team
-                && Vector3.Distance(SettledPosition(record), position) <= crateEffectRadius)
+            if (record.Complete && record.type == FortificationType.Toolbox && record.team == worked.team
+                && DistanceTo(worked, Settled(record)) <= crateEffectRadius)
             {
                 return true;
             }
@@ -1319,7 +1147,7 @@ public partial class FortificationManager : NetworkBehaviour
             foreach (StructureRecord toolbox in toolboxes)
             {
                 if (toolbox == record || toolbox.team != record.team
-                    || Vector3.Distance(SettledPosition(toolbox), SettledPosition(record)) > crateEffectRadius)
+                    || DistanceTo(record, Settled(toolbox)) > crateEffectRadius)
                 {
                     continue;
                 }
@@ -1348,18 +1176,18 @@ public partial class FortificationManager : NetworkBehaviour
             // The garrison's men too.
             if (GarrisonManager.Instance != null)
             {
-                GarrisonManager.Instance.ServerSupply(ammoCrates, record.team, SettledPosition(record), crateEffectRadius,
+                GarrisonManager.Instance.ServerSupply(ammoCrates, record.team, Settled(record), crateEffectRadius,
                     crateEffectInterval, medHealPerTick);
             }
 
-            players ??= FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None);
+            players ??= FindObjectsByType<PlayerNetworkSetup>();
 
             foreach (PlayerNetworkSetup player in players)
             {
                 // Crates settle with the terrain too (digging is allowed
                 // right up against them), so measure from where it now sits.
                 if (player.AssignedTeam != record.team
-                    || Vector3.Distance(player.transform.position, SettledPosition(record)) > crateEffectRadius)
+                    || Vector3.Distance(player.transform.position, Settled(record)) > crateEffectRadius)
                 {
                     continue;
                 }
@@ -1419,6 +1247,12 @@ public partial class FortificationManager : NetworkBehaviour
             TargetSpawnStructure(connection, record.id, record.type, record.team, record.position, record.yaw,
                 record.placerClientId, record.progress, record.health, record.terrainOffset);
         }
+
+        // Gas that lies there hurts him too: he has to see it.
+        foreach (GasField field in GasField.Lying())
+        {
+            TargetGasLying(connection, field.Type, field.Mark, field.Ahead, field.Seed, Time.time - field.Start);
+        }
     }
 
     // Structures are scene objects every machine builds for itself from
@@ -1426,14 +1260,15 @@ public partial class FortificationManager : NetworkBehaviour
     // dedicated server has no client: without its own copy, ladders and
     // built floors did not exist there, so players standing on them looked
     // like they were flying, and walls stopped nothing on the server.
-    private void BroadcastSpawnStructure(int id, FortificationType type, Team team, Vector3 position, float yaw,
-        int placerClientId, float terrainOffset)
+    private void BroadcastSpawnStructure(StructureRecord record)
     {
-        ObserversSpawnStructure(id, type, team, position, yaw, placerClientId, terrainOffset);
+        ObserversSpawnStructure(record.id, record.type, record.team, record.position, record.yaw, record.placerClientId,
+            record.progress, record.health, record.terrainOffset);
 
         if (!IsClientInitialized)
         {
-            CreateClientStructure(id, type, team, position, yaw, placerClientId, 0f, 0f, terrainOffset);
+            CreateClientStructure(record.id, record.type, record.team, record.position, record.yaw, record.placerClientId,
+                record.progress, record.health, record.terrainOffset);
         }
     }
 
@@ -1469,9 +1304,34 @@ public partial class FortificationManager : NetworkBehaviour
 
     [ObserversRpc]
     private void ObserversSpawnStructure(int id, FortificationType type, Team team, Vector3 position, float yaw,
-        int placerClientId, float terrainOffset)
+        int placerClientId, float progress, float health, float terrainOffset)
     {
-        CreateClientStructure(id, type, team, position, yaw, placerClientId, 0f, 0f, terrainOffset);
+        CreateClientStructure(id, type, team, position, yaw, placerClientId, progress, health, terrainOffset);
+    }
+
+    // What it stood on is gone: how high it stands now.
+    private void BroadcastFooting(int id, float terrainOffset)
+    {
+        ObserversFooting(id, terrainOffset);
+
+        if (!IsClientInitialized)
+        {
+            FootingLocal(id, terrainOffset);
+        }
+    }
+
+    [ObserversRpc]
+    private void ObserversFooting(int id, float terrainOffset)
+    {
+        FootingLocal(id, terrainOffset);
+    }
+
+    private void FootingLocal(int id, float terrainOffset)
+    {
+        if (clientStructures.TryGetValue(id, out FortificationStructure structure) && structure != null)
+        {
+            structure.StandAt(terrainOffset);
+        }
     }
 
     [TargetRpc]
@@ -1563,29 +1423,34 @@ public partial class FortificationManager : NetworkBehaviour
     }
 
     [ObserversRpc]
-    public void ObserversWorldExplosionFx(Vector3 position, bool smoke)
+    public void ObserversWorldExplosionFx(Vector3 position, bool smoke, float blastRadius)
     {
         ExplosionFx.Spawn(position, smoke);
+
+        if (blastRadius > 0f)
+        {
+            SoldierRagdoll.Blast(position, blastRadius);
+        }
     }
 
     [ObserversRpc]
-    private void ObserversWorldFlareVisual(Vector3 origin, Vector3 velocity, float burnSeconds, Team team)
+    private void ObserversWorldFlareVisual(Vector3 origin, Vector3 velocity, float burnSeconds, Team team, bool fromStrike)
     {
-        FlareVisual.Spawn(origin, velocity, burnSeconds, team != ClassSelectHud.LastKnownTeam);
+        FlareVisual.Spawn(origin, velocity, burnSeconds, team != ClassSelectHud.LastKnownTeam, fromStrike);
     }
 
     // A burning flare that keeps revealing enemies underneath it for as long
     // as it hangs, rather than spotting once and going out. Hosted here so a
     // Scout who is killed still lights the ground they fired over.
     public void ServerRunFlare(Vector3 origin, Vector3 velocity, Team spottingTeam,
-        float burnSeconds, float radius)
+        float burnSeconds, float radius, bool fromStrike = false)
     {
         if (!IsServerStarted)
         {
             return;
         }
 
-        ObserversWorldFlareVisual(origin, velocity, burnSeconds, spottingTeam);
+        ObserversWorldFlareVisual(origin, velocity, burnSeconds, spottingTeam, fromStrike);
         RunPersistentEffect(ServerFlareRoutine(origin, velocity, spottingTeam, burnSeconds, radius));
     }
 
@@ -1614,7 +1479,7 @@ public partial class FortificationManager : NetworkBehaviour
             {
                 spotTimer = 0f;
 
-                foreach (PlayerNetworkSetup target in FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None))
+                foreach (PlayerNetworkSetup target in FindObjectsByType<PlayerNetworkSetup>())
                 {
                     if (target.AssignedTeam == spottingTeam || target.AssignedTeam == Team.Neutral)
                     {
@@ -1661,9 +1526,8 @@ public partial class FortificationManager : NetworkBehaviour
             return;
         }
 
-        GameObject root = BuildVisual(type, position, Quaternion.Euler(0f, yaw, 0f), out bool usedFallback);
+        GameObject root = BuildVisual(type, position, Quaternion.Euler(0f, yaw, 0f));
         root.name = "Fortification_" + type + "_" + id;
-
 
         FortificationStructure structure = root.AddComponent<FortificationStructure>();
         structure.id = id;
@@ -1681,11 +1545,15 @@ public partial class FortificationManager : NetworkBehaviour
             && InstanceFinder.ClientManager.Connection.ClientId == placerClientId;
 
         AddGameplayColliders(root, type);
-        structure.InitializeAsBlueprint(isLocalPlacer ? 0.5f : 0.2f);
 
+        // The map's own arrive finished and were never a blueprint.
         if (progress >= 1f)
         {
             structure.SetComplete();
+        }
+        else
+        {
+            structure.InitializeAsBlueprint(isLocalPlacer ? 0.5f : 0.2f);
         }
 
         // The thrower sees a faint ground ring showing their crate's AOE.
@@ -1723,249 +1591,6 @@ public partial class FortificationManager : NetworkBehaviour
             color = color
         };
     }
-
-    // Instantiates the placeholder prop for a type; falls back to a gray box
-    // if the visuals asset is missing.
-    public static GameObject BuildVisual(FortificationType type, Vector3 position, Quaternion rotation, out bool usedFallback)
-    {
-        FortificationVisuals visuals = FortificationVisuals.Load();
-        GameObject prefab = visuals != null ? visuals.GetPrefab(type) : null;
-
-        GameObject root;
-
-        if (prefab != null)
-        {
-            root = Instantiate(prefab, position, rotation);
-            usedFallback = false;
-
-            // The prop's own colliders are replaced by our gameplay colliders.
-            foreach (Collider collider in root.GetComponentsInChildren<Collider>(true))
-            {
-                Destroy(collider);
-            }
-
-            foreach (Rigidbody body in root.GetComponentsInChildren<Rigidbody>(true))
-            {
-                Destroy(body);
-            }
-        }
-        else
-        {
-            root = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            Object.Destroy(root.GetComponent<Collider>());
-            root.transform.position = position;
-            root.transform.rotation = rotation;
-            root.transform.localScale = new Vector3(2f, 1f, 0.5f);
-            usedFallback = true;
-        }
-
-        // High wire is enlarged uniformly. Done HERE rather than at spawn so
-        // the placement ghost is the same size as what actually gets built.
-        // The visual sits inside a wrapper, leaving gameplay colliders on the
-        // unscaled parent at their authored sizes.
-        if (type == FortificationType.HighWire)
-        {
-            root = WrapVisual(root, wrapper => root.transform.localScale *= 1.3f);
-        }
-
-        // Roofs pivot from a corner instead of their middle, so a roof is
-        // placed by the edge you are lining up against a wall rather than by
-        // an invisible centre point floating in mid-air.
-        if (type == FortificationType.CorrugatedRoof)
-        {
-            root = WrapVisual(root, wrapper =>
-            {
-                Bounds bounds = MeasureBounds(wrapper);
-                Vector3 localMin = wrapper.transform.InverseTransformPoint(bounds.min);
-                wrapper.transform.GetChild(0).localPosition -= localMin;
-            });
-        }
-
-        return root;
-    }
-
-    // Re-parents a visual under an empty at the same transform, so it can be
-    // scaled or offset without moving the object's own origin.
-    private static GameObject WrapVisual(GameObject visual, System.Action<GameObject> adjust)
-    {
-        GameObject wrapper = new GameObject(visual.name);
-        wrapper.transform.SetPositionAndRotation(visual.transform.position, visual.transform.rotation);
-        visual.transform.SetParent(wrapper.transform, true);
-
-        adjust(wrapper);
-        return wrapper;
-    }
-
-    // World-space bounds of every renderer under an object.
-    private static Bounds MeasureBounds(GameObject root)
-    {
-        Bounds bounds = new Bounds(root.transform.position, Vector3.zero);
-        bool found = false;
-
-        foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
-        {
-            if (!found)
-            {
-                bounds = renderer.bounds;
-                found = true;
-            }
-            else
-            {
-                bounds.Encapsulate(renderer.bounds);
-            }
-        }
-
-        return bounds;
-    }
-
-    // Type-specific colliders, kept disabled until the structure completes.
-    private static void AddGameplayColliders(GameObject root, FortificationType type)
-    {
-        switch (type)
-        {
-            case FortificationType.Sandbags:
-                AddBox(root, new Vector3(0f, 0.5f, 0f), new Vector3(2f, 1f, 0.6f), false);
-                break;
-
-            case FortificationType.LowWire:
-                // Thin solid strip: bullets can hit it, players step over it.
-                AddBox(root, new Vector3(0f, 0.08f, 0f), new Vector3(3f, 0.16f, 1.2f), false);
-                AddSlowTrigger(root, new Vector3(0f, 0.4f, 0f), new Vector3(3.2f, 0.9f, 1.5f));
-                break;
-
-            case FortificationType.HighWire:
-                // Solid barrier matching the visual height — blocks jumps
-                // without an invisible wall above the wire.
-                AddBox(root, new Vector3(0f, 0.55f, 0f), new Vector3(3f, 1.1f, 0.3f), false);
-                AddSlowTrigger(root, new Vector3(0f, 0.6f, 0f), new Vector3(3.2f, 1.2f, 1.4f));
-                break;
-
-            // Measured from the model (about 3 x 2.2 x 0.6 m): the old fixed
-            // 2.4 x 1.8 m box let shots through the top of the visible wall.
-            case FortificationType.TrenchWall:
-                AddMeasuredBox(root);
-                break;
-
-            // Walkable surfaces: thin solid slabs you stand on. Sized to the
-            // props they represent — adjust here if a prop's footprint
-            // differs from these.
-            case FortificationType.DuckBoards:
-                AddBox(root, new Vector3(0f, 0.06f, 0f), new Vector3(1.6f, 0.12f, 3f), false);
-                // Standing volume just above the planks, so only the team
-                // that laid them moves faster along them.
-                AddDuckBoardSpeedZone(root, new Vector3(0f, 0.9f, 0f), new Vector3(1.7f, 1.8f, 3.1f));
-                break;
-
-            case FortificationType.MakeshiftFloor:
-                AddBox(root, new Vector3(0f, 0.08f, 0f), new Vector3(MakeshiftFloorTileSize, 0.16f, MakeshiftFloorTileSize), false);
-                break;
-
-            // Overhead sheet. Measured from the prop rather than guessed:
-            // a hardcoded box floating above the actual mesh is exactly why
-            // this read as non-solid.
-            case FortificationType.CorrugatedRoof:
-                AddMeasuredBox(root);
-                break;
-
-            // The rungs are solid so you cannot walk through it. The climb
-            // volume is centred and wraps BOTH faces, so it does not matter
-            // which way round the ladder was placed.
-            case FortificationType.Ladder:
-                AddBox(root, new Vector3(0f, 1.5f, 0f), new Vector3(0.9f, 3f, 0.12f), false);
-                AddLadderClimbZone(root, new Vector3(0f, 1.5f, 0f), new Vector3(1.1f, 3.2f, 1.6f));
-                break;
-
-            default:
-                AddBox(root, new Vector3(0f, 0.35f, 0f), new Vector3(0.9f, 0.7f, 0.7f), false);
-                break;
-        }
-    }
-
-    // Collider that matches whatever the prop actually is, so it stays
-    // correct no matter which prefab is assigned to the type.
-    // Measured in the structure's own axes, so a piece placed at an angle
-    // gets a box that fits it rather than the larger world-aligned one.
-    private static void AddMeasuredBox(GameObject root)
-    {
-        Transform rootTransform = root.transform;
-        bool found = false;
-        Vector3 min = Vector3.zero;
-        Vector3 max = Vector3.zero;
-
-        foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
-        {
-            Bounds local = renderer.localBounds;
-            Matrix4x4 toRoot = rootTransform.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
-
-            for (int corner = 0; corner < 8; corner++)
-            {
-                Vector3 c = local.center + Vector3.Scale(local.extents,
-                    new Vector3((corner & 1) == 0 ? -1f : 1f, (corner & 2) == 0 ? -1f : 1f, (corner & 4) == 0 ? -1f : 1f));
-                Vector3 inRoot = toRoot.MultiplyPoint3x4(c);
-
-                if (!found)
-                {
-                    min = max = inRoot;
-                    found = true;
-                }
-                else
-                {
-                    min = Vector3.Min(min, inRoot);
-                    max = Vector3.Max(max, inRoot);
-                }
-            }
-        }
-
-        if (!found || (max - min).sqrMagnitude < 0.0001f)
-        {
-            AddBox(root, new Vector3(0f, 0.1f, 0f), new Vector3(3f, 0.2f, 3f), false);
-            return;
-        }
-
-        AddBox(root, (min + max) * 0.5f, max - min, false);
-    }
-
-    private static void AddBox(GameObject root, Vector3 center, Vector3 size, bool isTrigger)
-    {
-        BoxCollider box = root.AddComponent<BoxCollider>();
-        box.center = center;
-        box.size = size;
-        box.isTrigger = isTrigger;
-        box.enabled = false;
-    }
-
-    private static void AddDuckBoardSpeedZone(GameObject root, Vector3 center, Vector3 size)
-    {
-        BoxCollider box = root.AddComponent<BoxCollider>();
-        box.center = center;
-        box.size = size;
-        box.isTrigger = true;
-        box.enabled = false;
-
-        root.AddComponent<DuckBoardSpeedZone>();
-    }
-
-    private static void AddLadderClimbZone(GameObject root, Vector3 center, Vector3 size)
-    {
-        BoxCollider box = root.AddComponent<BoxCollider>();
-        box.center = center;
-        box.size = size;
-        box.isTrigger = true;
-        box.enabled = false;
-
-        root.AddComponent<LadderClimbZone>();
-    }
-
-    private static void AddSlowTrigger(GameObject root, Vector3 center, Vector3 size)
-    {
-        BoxCollider box = root.AddComponent<BoxCollider>();
-        box.center = center;
-        box.size = size;
-        box.isTrigger = true;
-        box.enabled = false;
-
-        root.AddComponent<WireSlowZone>();
-    }
 }
 
 // Client-side marker on every fortification. Holds replicated progress and
@@ -1986,17 +1611,46 @@ public class FortificationStructure : MonoBehaviour
     // need a scene-wide search.
     public static readonly List<FortificationStructure> All = new List<FortificationStructure>();
 
+    // How big it is, in its own axes.
+    public Bounds Shape => FortificationManager.ShapeOf(type);
+
     private readonly List<Renderer> blueprintRenderers = new List<Renderer>();
     private readonly List<Material[]> originalMaterials = new List<Material[]>();
 
     private void OnEnable()
     {
         All.Add(this);
+        TerrainDigManager.Dug += GroundDug;
+        TerrainDigManager.GroundReset += GroundChanged;
     }
 
     private void OnDisable()
     {
         All.Remove(this);
+        TerrainDigManager.Dug -= GroundDug;
+        TerrainDigManager.GroundReset -= GroundChanged;
+    }
+
+    // From a point to the nearest bit of it.
+    public float DistanceTo(Vector3 point)
+    {
+        Vector3 at = transform.InverseTransformPoint(point);
+        Bounds shape = Shape;
+        return BuildRules.DistanceToBox(at.x, at.y, at.z, shape.min.x, shape.min.y, shape.min.z, shape.max.x, shape.max.y, shape.max.z);
+    }
+
+    // Looked at: blueprints and wire too, which have nothing solid there.
+    public bool IsOn(Ray view, out float distance)
+    {
+        var local = new Ray(transform.InverseTransformPoint(view.origin), transform.InverseTransformDirection(view.direction));
+
+        if (Shape.Contains(local.origin))
+        {
+            distance = 0f;
+            return true;
+        }
+
+        return Shape.IntersectRay(local, out distance) && distance >= 0f;
     }
 
     // ---- Terrain adaptation ----
@@ -2010,7 +1664,7 @@ public class FortificationStructure : MonoBehaviour
 
     private float terrainOffset;
     private bool terrainOffsetSet;
-    private float settleSampleTimer;
+    private bool groundChanged;
     private float targetY;
     private bool hasTargetY;
 
@@ -2030,7 +1684,7 @@ public class FortificationStructure : MonoBehaviour
 
         // Snap immediately on spawn so late joiners never see a structure
         // drop into place from its original pre-dig height.
-        if (TryGetTerrainSurfaceY(out float surfaceY))
+        if (TryGetTerrainSurfaceY(type, transform.position, transform.eulerAngles.y, out float surfaceY))
         {
             Vector3 position = transform.position;
             position.y = SettleTarget(surfaceY);
@@ -2041,10 +1695,29 @@ public class FortificationStructure : MonoBehaviour
         }
     }
 
-    // Lowest terrain height under the structure's footprint. Sampling across
-    // the length (not just the pivot) is what makes it "sink to the bottom":
+    // What it stood on has gone: down to this height over the ground.
+    public void StandAt(float offset)
+    {
+        terrainOffset = Mathf.Max(0f, offset);
+        groundChanged = true;
+    }
+
+    private void GroundDug(Vector3 point, float radius)
+    {
+        Vector3 off = point - transform.position;
+        off.y = 0f;
+        groundChanged |= off.sqrMagnitude < (radius + 3f) * (radius + 3f);
+    }
+
+    private void GroundChanged()
+    {
+        groundChanged = true;
+    }
+
+    // Lowest terrain height under the structure's footprint. Sampling along
+    // its length (not just the pivot) is what makes it "sink to the bottom":
     // one end can never be left hanging over the lip of a crater.
-    public static bool TryGetTerrainSurfaceY(Vector3 worldPosition, float yaw, out float surfaceY)
+    public static bool TryGetTerrainSurfaceY(FortificationType type, Vector3 worldPosition, float yaw, out float surfaceY)
     {
         Terrain terrain = Terrain.activeTerrain;
 
@@ -2054,13 +1727,16 @@ public class FortificationStructure : MonoBehaviour
             return false;
         }
 
-        Vector3 right = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
+        Bounds shape = FortificationManager.ShapeOf(type);
+        bool lengthways = shape.size.z > shape.size.x;
+        Vector3 along = Quaternion.Euler(0f, yaw, 0f) * (lengthways ? Vector3.forward : Vector3.right);
+        float reach = BuildRules.FootingReach(lengthways ? shape.size.z : shape.size.x);
         float terrainY = terrain.transform.position.y;
         surfaceY = float.MaxValue;
 
         for (int i = -2; i <= 2; i++)
         {
-            Vector3 sample = worldPosition + right * (i * 0.6f);
+            Vector3 sample = worldPosition + along * (i * 0.5f * reach);
             surfaceY = Mathf.Min(surfaceY, terrainY + terrain.SampleHeight(sample));
         }
 
@@ -2072,11 +1748,6 @@ public class FortificationStructure : MonoBehaviour
         return surfaceY + terrainOffset;
     }
 
-    private bool TryGetTerrainSurfaceY(out float surfaceY)
-    {
-        return TryGetTerrainSurfaceY(transform.position, transform.eulerAngles.y, out surfaceY);
-    }
-
     private void Update()
     {
         if (!terrainOffsetSet)
@@ -2084,15 +1755,13 @@ public class FortificationStructure : MonoBehaviour
             return;
         }
 
-        // Re-sample the ground a few times a second; move every frame so the
-        // settle reads as a slide rather than a snap.
-        settleSampleTimer -= Time.deltaTime;
-
-        if (settleSampleTimer <= 0f)
+        // The ground is felt for again only when someone has dug nearby (there
+        // are 700 of these on the map); the move itself reads as a slide.
+        if (groundChanged)
         {
-            settleSampleTimer = 0.2f;
+            groundChanged = false;
 
-            if (TryGetTerrainSurfaceY(out float surfaceY))
+            if (TryGetTerrainSurfaceY(type, transform.position, transform.eulerAngles.y, out float surfaceY))
             {
                 targetY = SettleTarget(surfaceY);
                 hasTargetY = true;
@@ -2114,26 +1783,13 @@ public class FortificationStructure : MonoBehaviour
     // materials are stored and restored on completion.
     public void InitializeAsBlueprint(float alpha)
     {
-        Shader transparentShader = Shader.Find("Sprites/Default");
+        Material ghost = FortificationManager.Hologram(new Color(0.5f, 0.7f, 1f, alpha));
 
         foreach (Renderer partRenderer in GetComponentsInChildren<Renderer>(true))
         {
             blueprintRenderers.Add(partRenderer);
             originalMaterials.Add(partRenderer.sharedMaterials);
-
-            Material ghostMaterial = new Material(transparentShader)
-            {
-                color = new Color(0.5f, 0.7f, 1f, alpha)
-            };
-
-            Material[] ghostMaterials = new Material[partRenderer.sharedMaterials.Length];
-
-            for (int i = 0; i < ghostMaterials.Length; i++)
-            {
-                ghostMaterials[i] = ghostMaterial;
-            }
-
-            partRenderer.materials = ghostMaterials;
+            FortificationManager.Dress(partRenderer, ghost);
         }
     }
 
@@ -2146,7 +1802,7 @@ public class FortificationStructure : MonoBehaviour
         {
             if (blueprintRenderers[i] != null && i < originalMaterials.Count)
             {
-                blueprintRenderers[i].materials = originalMaterials[i];
+                blueprintRenderers[i].sharedMaterials = originalMaterials[i];
             }
         }
 
@@ -2157,7 +1813,7 @@ public class FortificationStructure : MonoBehaviour
             return;
         }
 
-        foreach (Collider collider in GetComponents<Collider>())
+        foreach (Collider collider in GetComponentsInChildren<Collider>(true))
         {
             collider.enabled = true;
         }
@@ -2192,21 +1848,6 @@ public class DuckBoardSpeedZone : MonoBehaviour
         if (setup != null && setup.AssignedTeam == structure.team)
         {
             controller.ApplyEnvironmentSpeedBoost(speedMultiplier);
-        }
-    }
-}
-
-// Lets a player climb a completed ladder. Movement is client-authoritative,
-// so like the wire slow this only nudges the local controller.
-public class LadderClimbZone : MonoBehaviour
-{
-    private void OnTriggerStay(Collider other)
-    {
-        PlayerController controller = other.GetComponentInParent<PlayerController>();
-
-        if (controller != null && controller.enabled)
-        {
-            controller.SetOnLadder();
         }
     }
 }

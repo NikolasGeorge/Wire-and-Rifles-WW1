@@ -259,18 +259,22 @@ public static class PlaytestBuild
             "",
             "CONTROLS (change them in Esc > Options)",
             "  W A S D        move",
-            "  Space          jump",
+            "  Space          jump (on a ladder: let go)",
+            "                 ladder: walk into it and hold W to climb, S to come down",
             "  Left Ctrl      crouch",
             "  Left Shift     sprint",
             "  Left mouse     fire",
             "  Right mouse    aim down sights / look through binoculars",
-            "                 bandages in hand: hold it to bandage a teammate (1 s), left mouse is you (4 s)",
+            "                 bandages in hand: hold it to bandage a teammate (1 s), left mouse is you (4 s);",
+            "                 15 health at once and 15 more over 15 s",
             "                 ammo pouch in hand: give a teammate a clip, left mouse is you",
+            "                 shovel or pickaxe in hand: fill earth back in, left mouse digs and hits",
             "  Mouse wheel    zoom the binoculars",
             "  R              reload",
             "  1 2 3 4 5      switch item",
             "  F              build / use",
             "  B              Engineer: build menu. Officer: fire support, then left mouse marks the target",
+            "  Q              gas mask on / off: yellow-green gas kills in seconds without it",
             "  G              take down a built structure",
             "  Hold E         revive a downed teammate",
             "  Tab            scoreboard",
@@ -439,6 +443,23 @@ public static class PlaytestBuild
         if (File.Exists(zipPath))
         {
             File.Delete(zipPath);
+        }
+    }
+}
+
+// A build with physics switched off looks fine until somebody falls: no
+// ragdolls, helmets or trigger zones. An editor script that steps physics by
+// hand can leave the project like that.
+public class PhysicsOnInBuilds : UnityEditor.Build.IPreprocessBuildWithReport
+{
+    public int callbackOrder => 0;
+
+    public void OnPreprocessBuild(BuildReport report)
+    {
+        if (Physics.simulationMode != SimulationMode.FixedUpdate)
+        {
+            Debug.LogWarning("[Build] Physics was set to " + Physics.simulationMode + ": put back to Fixed Update (Project Settings > Physics > Simulation Mode).");
+            Physics.simulationMode = SimulationMode.FixedUpdate;
         }
     }
 }

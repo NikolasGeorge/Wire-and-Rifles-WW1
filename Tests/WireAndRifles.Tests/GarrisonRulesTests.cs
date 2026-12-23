@@ -78,10 +78,9 @@ namespace WireAndRifles.Tests
             WeaponProfile rifle = WeaponProfiles.Get(WeaponId.SemiAutoRifle);
             WeaponProfile lmg = WeaponProfiles.Get(WeaponId.Lmg);
 
-            Assert.That(GarrisonRules.Damage(GarrisonRole.Rifleman, 10f, false), Is.EqualTo(rifle.damageClose));
-            Assert.That(GarrisonRules.Damage(GarrisonRole.Rifleman, 140f, false), Is.EqualTo(rifle.damageLong));
-            Assert.That(GarrisonRules.Damage(GarrisonRole.Rifleman, 140f, true), Is.EqualTo(rifle.damageClose));
-            Assert.That(GarrisonRules.Damage(GarrisonRole.Lmg, 75f, false), Is.EqualTo(lmg.damageMid));
+            Assert.That(GarrisonRules.Damage(GarrisonRole.Rifleman, 10f), Is.EqualTo(rifle.damageClose));
+            Assert.That(GarrisonRules.Damage(GarrisonRole.Rifleman, 140f), Is.EqualTo(rifle.damageLong));
+            Assert.That(GarrisonRules.Damage(GarrisonRole.Lmg, 75f), Is.EqualTo(lmg.damageMid));
         }
 
         [Test]
@@ -244,21 +243,6 @@ namespace WireAndRifles.Tests
             }
 
             Assert.That(wide, Is.EqualTo(500));
-        }
-
-        [Test]
-        public void SmokeCountsWhereverTheLineCrossesIt()
-        {
-            float r = SmokeRules.RadiusAt(5f);
-            Assert.That(r, Is.EqualTo(SmokeRules.Radius).Within(1e-4));
-            Assert.That(SmokeRules.Crosses(-50f, 0f, 0f, 50f, 0f, 0f, r), Is.True, "between them");
-            Assert.That(SmokeRules.Crosses(-50f, 0f, r - 0.1f, 50f, 0f, r - 0.1f, r), Is.True, "clipping its edge");
-            Assert.That(SmokeRules.Crosses(-50f, 0f, r + 0.1f, 50f, 0f, r + 0.1f, r), Is.False, "just past it");
-            Assert.That(SmokeRules.Crosses(1f, 0f, 0f, 50f, 0f, 0f, r), Is.True, "he stands in it");
-            Assert.That(SmokeRules.Crosses(10f, 0f, 0f, 50f, 0f, 0f, r), Is.False, "it is behind him");
-            Assert.That(SmokeRules.Crosses(2f, 0f, 0f, 2f, 0f, 0f, r), Is.True, "no length at all");
-            Assert.That(SmokeRules.RadiusAt(SmokeRules.Seconds), Is.EqualTo(0f), "gone");
-            Assert.That(SmokeRules.Crosses(-1f, 0f, 0f, 1f, 0f, 0f, 0f), Is.False, "a cloud that is gone");
         }
 
         [Test]

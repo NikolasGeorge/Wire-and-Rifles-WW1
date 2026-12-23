@@ -5,6 +5,7 @@ public struct SoldierLooks
 {
     public PlayerClass Class;
     public bool Cap;     // peaked cap for a helmet: officers
+    public bool Hood;    // a hood of sacking and rags for a helmet: the sniper
     public bool Pack;    // pack on his back
     public float Mud;    // 0 clean .. 1 caked
     public uint Roll;    // for the odds and ends only some men carry
@@ -29,6 +30,7 @@ public static class SoldierLookRules
         {
             Class = playerClass,
             Cap = officer,
+            Hood = playerClass == PlayerClass.Scout,
             Pack = packs && (playerClass == PlayerClass.Engineer || (sometimes && (roll >> 8) % PackOneIn == 0)),
             Mud = ((roll >> 16) & 0xff) / 255f,
             Roll = roll

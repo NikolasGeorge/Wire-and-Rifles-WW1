@@ -8,7 +8,7 @@ public static class HitMarkerBuilder
     [MenuItem("Tools/Wire and Warfare/Create Hit Marker UI")]
     private static void CreateHitMarkerUI()
     {
-        Canvas canvas = Object.FindFirstObjectByType<Canvas>();
+        Canvas canvas = Object.FindAnyObjectByType<Canvas>();
 
         if (canvas == null)
         {

@@ -15,7 +15,10 @@ MonoBehaviour:
   sides:
   - team: 1
     cap: {fileID: 6299242191185190726, guid: e972d8be7959cf34ab8446be6b6c497d, type: 3}
+    hood: {fileID: 5549412470185418131, guid: c2d6d45c1937b2d408b77c9544aede72, type: 3}
+    hat: {fileID: 1664637031419704495, guid: ec379dd358cc7dd4698dd961d32885c5, type: 3}
     gasMask: {fileID: 2154059933182896760, guid: aa69cf7d07c6f0e45b1fbe7ba52f7281, type: 3}
+    gasMaskInHands: {fileID: 4300000, guid: e0555b8c29893c4408c296e38883568a, type: 2}
     pack: {fileID: 2479484966219729382, guid: f8863e2832789874ab1f5e6ddec3eb2a, type: 3}
     packPosition: {x: 0.00000036499037, y: 0.03709491, z: -0.041335896}
     packEuler: {x: 5.5754285, y: 0, z: 0}
@@ -273,7 +276,10 @@ MonoBehaviour:
       scale: 0.62
   - team: 2
     cap: {fileID: 2600373405840026054, guid: 403409b848cbfe0498f239b0dd7e1350, type: 3}
+    hood: {fileID: 2372717976848409937, guid: 438b352255ed12e4596d4990a84707e5, type: 3}
+    hat: {fileID: 8723465244868484788, guid: 5f3bb249dd742af4eb7341e90b2afb8f, type: 3}
     gasMask: {fileID: 4092153881896224569, guid: bf5df2cd4b8ad4a47b43ee72bf3fca62, type: 3}
+    gasMaskInHands: {fileID: 4300000, guid: efb7a0a3bfc355f46a9f8d384828457f, type: 2}
     pack: {fileID: 7370232490730244644, guid: d431ae9cd81bfd14599f31a000f33419, type: 3}
     packPosition: {x: -0.000006847172, y: -0.018688757, z: -0.054675147}
     packEuler: {x: 5.5754285, y: 0, z: 0}

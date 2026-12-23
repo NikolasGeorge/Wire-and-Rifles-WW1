@@ -41,6 +41,19 @@ public class DownedWorldMarker : MonoBehaviour
     public Color friendlyPlusColor = Color.white;
     public Color enemyPlusColor = Color.white;
 
+    // On a player: the side and the eyes of the soldier this client plays, and
+    // of nobody else. While he has none there is no marker to show.
+    private void FollowLocalPlayer()
+    {
+        Camera eyes = PlayerNetworkSetup.LocalPlayerCamera;
+
+        if (playerCamera != eyes || localPlayerTeam == null)
+        {
+            playerCamera = eyes;
+            localPlayerTeam = eyes != null ? eyes.GetComponentInParent<PlayerTeam>() : null;
+        }
+    }
+
     private void Awake()
     {
         if (playerHealth == null)
@@ -58,14 +71,17 @@ public class DownedWorldMarker : MonoBehaviour
             targetTeam = GetComponentInParent<PlayerTeam>();
         }
 
-        if (localPlayerTeam == null)
+        if (playerHealth == null)
         {
-            localPlayerTeam = FindLocalPlayerTeam();
-        }
+            if (localPlayerTeam == null)
+            {
+                localPlayerTeam = FindLocalPlayerTeam();
+            }
 
-        if (playerCamera == null)
-        {
-            playerCamera = Camera.main;
+            if (playerCamera == null)
+            {
+                playerCamera = Camera.main;
+            }
         }
 
         SetupImages();
@@ -83,16 +99,22 @@ public class DownedWorldMarker : MonoBehaviour
             return;
         }
 
-        if (playerCamera == null)
+        if (playerHealth != null)
         {
-            playerCamera = Camera.main;
+            FollowLocalPlayer();
         }
-
-        // Players spawn and despawn at runtime, so the local team reference
-        // may not exist yet when this marker wakes up.
-        if (localPlayerTeam == null)
+        else
         {
-            localPlayerTeam = FindLocalPlayerTeam();
+            // A practice dummy.
+            if (playerCamera == null)
+            {
+                playerCamera = Camera.main;
+            }
+
+            if (localPlayerTeam == null)
+            {
+                localPlayerTeam = FindLocalPlayerTeam();
+            }
         }
 
         bool shouldShow = ShouldShowMarker();
@@ -251,7 +273,7 @@ public class DownedWorldMarker : MonoBehaviour
     {
         // Networked: only the owned player's team counts as "local". A plain
         // PlayerController lookup can land on a remote player's instance.
-        foreach (PlayerNetworkSetup setup in FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None))
+        foreach (PlayerNetworkSetup setup in FindObjectsByType<PlayerNetworkSetup>())
         {
             if (setup.IsOwner)
             {

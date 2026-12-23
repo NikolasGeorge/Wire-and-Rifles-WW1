@@ -35,7 +35,7 @@ public static class StructureIcons
     private static Texture Render(FortificationType type)
     {
         GameObject preview = FortificationManager.BuildVisual(
-            type, StagingPoint, Quaternion.Euler(0f, 35f, 0f), out _);
+            type, StagingPoint, Quaternion.Euler(0f, 35f, 0f));
 
         if (preview == null)
         {

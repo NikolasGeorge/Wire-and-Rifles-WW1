@@ -204,6 +204,7 @@ public class PlayerSuppression : MonoBehaviour
 
     private void Awake()
     {
+        useGUILayout = false; // garbage every frame; on again for his death fade
         setup = GetComponent<PlayerNetworkSetup>();
         health = GetComponent<PlayerNetworkHealth>();
         controller = GetComponent<PlayerController>();
@@ -358,6 +359,12 @@ public class PlayerSuppression : MonoBehaviour
         }
     }
 
+    // How black it is. Clear at first: he is to see himself fall (DeathView).
+    private const float DeathFadeStartsAt = 0.35f;
+
+    private float DeathFade => deathFadeDuration <= 0f ? 1f
+        : Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(DeathFadeStartsAt, 1f, deathFadeElapsed / deathFadeDuration));
+
     // Fullscreen fade, drawn at a high GUI depth so it sits BEHIND the deploy
     // screen — the black becomes that screen's backdrop instead of hiding it.
     private void OnGUI()
@@ -367,7 +374,7 @@ public class PlayerSuppression : MonoBehaviour
             return;
         }
 
-        float alpha = deathFadeDuration <= 0f ? 1f : Mathf.Clamp01(deathFadeElapsed / deathFadeDuration);
+        float alpha = DeathFade;
 
         if (alpha <= 0f)
         {
@@ -450,6 +457,7 @@ public class PlayerSuppression : MonoBehaviour
         if (dead && !wasDead)
         {
             deathFadeActive = true;
+            useGUILayout = setup != null && setup.IsOwner; // without it GUI.depth does nothing
             deathFadeElapsed = 0f;
             deathFadeDuration = headshotDeath ? headshotDeathFadeSeconds : deathFadeSeconds;
 
@@ -699,16 +707,19 @@ public class PlayerSuppression : MonoBehaviour
             (Mathf.PerlinNoise(time, time) - 0.5f) * amplitude);
     }
 
+    private const float DeathViewBlur = 0.25f;
+    private const float DeathViewVignette = 0.45f;
+
     private void UpdatePostProcessing()
     {
         // Blur has three independent sources: incoming fire, lying downed,
         // and dying. The strongest wins rather than stacking.
         float downed = health != null && health.State == PlayerLifeState.Downed ? downedBlur : 0f;
-        float fading = deathFadeActive && deathFadeDuration > 0f
-            ? Mathf.Clamp01(deathFadeElapsed / deathFadeDuration) * deathFadeBlur
-            : 0f;
+        float fading = deathFadeActive && deathFadeDuration > 0f ? DeathFade * deathFadeBlur : 0f;
 
-        float blurLevel = Mathf.Max(level, Mathf.Max(downed, fading));
+        // Not so much of it that he sees nothing of his own fall.
+        float shock = DeathView.Of(setup) ? Mathf.Min(level, DeathViewBlur) : level;
+        float blurLevel = Mathf.Max(shock, Mathf.Max(downed, fading));
 
         if (level <= 0.001f && blurLevel <= 0.001f)
         {
@@ -734,7 +745,7 @@ public class PlayerSuppression : MonoBehaviour
 
         if (vignette != null)
         {
-            vignette.intensity.value = maxVignette * level;
+            vignette.intensity.value = maxVignette * (DeathView.Of(setup) ? Mathf.Min(level, DeathViewVignette) : level);
         }
 
         if (depthOfField != null)

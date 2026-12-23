@@ -92,7 +92,17 @@ public class JoinAuthenticator : Authenticator
 
         JoinAuthenticator authenticator = manager.gameObject.AddComponent<JoinAuthenticator>();
         manager.ServerManager.SetAuthenticator(authenticator);
+
+        // Without a word from the other side for so long he is gone. Fish-Net's
+        // own limits are half an hour for a player whose host has crashed and a
+        // minute for a soldier whose player has. A game that only hangs is not
+        // cut off: the connection answers from a thread of its own.
+        manager.TransportManager.Transport.SetTimeout(HostLostSeconds, false);
+        manager.TransportManager.Transport.SetTimeout(PlayerLostSeconds, true);
     }
+
+    private const float HostLostSeconds = 20f;
+    private const float PlayerLostSeconds = 30f;
 
     public static string GetPlayerName(NetworkConnection connection)
     {

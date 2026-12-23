@@ -14,7 +14,7 @@ public class KillFilmRulesTests
     [Test]
     public void RemembersEnoughForIt()
     {
-        float needed = KillFilmRules.SecondsBefore + NewspaperRules.SpinSeconds + KillPhotoRules.ShutterSeconds;
+        float needed = KillFilmRules.SecondsBefore + NewspaperRules.SpinSeconds + KillPhotoRules.GasShutterSeconds;
         Assert.That(KillFilmRules.KeepSeconds, Is.GreaterThan(needed + 0.2f));
     }
 
@@ -74,6 +74,9 @@ public class KillFilmRulesTests
         Assert.That(KillFilmRules.CauseOf("Incendiary"), Is.EqualTo(KillCause.Grenade));
         Assert.That(KillFilmRules.CauseOf(StrikeRules.Get(StrikeType.Howitzer).KillLabel), Is.EqualTo(KillCause.Shell));
         Assert.That(KillFilmRules.CauseOf(StrikeRules.Get(StrikeType.Mortar).KillLabel), Is.EqualTo(KillCause.Shell));
+        Assert.That(KillFilmRules.CauseOf(StrikeRules.Get(StrikeType.Creeping).KillLabel), Is.EqualTo(KillCause.Shell));
+        Assert.That(KillFilmRules.CauseOf("Gas"), Is.EqualTo(KillCause.Gas));
+        Assert.That(KillFilmRules.CauseOf(StrikeRules.Get(StrikeType.Gas).KillLabel), Is.EqualTo(KillCause.Gas));
         Assert.That(KillFilmRules.CauseOf("LMG"), Is.EqualTo(KillCause.Shot));
         Assert.That(KillFilmRules.CauseOf(null), Is.EqualTo(KillCause.Shot));
     }
@@ -83,6 +86,9 @@ public class KillFilmRulesTests
     {
         Assert.That(KillFilmRules.Arrived(-1f), Is.EqualTo(0f));
         Assert.That(KillFilmRules.Arrived(0f), Is.EqualTo(1f));
+        Assert.That(KillFilmRules.Arrived(-0.9f, -1.5f), Is.EqualTo(1f)); // it lies there already
+        Assert.That(KillFilmRules.Arrived(-1.5f, -1.5f), Is.EqualTo(0f));
+        Assert.That(KillFilmRules.Arrived(0f, -0.1f), Is.EqualTo(1f));
         Assert.That(KillFilmRules.LeftTheHand(0f), Is.EqualTo(0f));
         Assert.That(KillFilmRules.LeftTheHand(1f), Is.EqualTo(1f));
         Assert.That(KillFilmRules.BlastFlash(-0.1f), Is.EqualTo(0f));

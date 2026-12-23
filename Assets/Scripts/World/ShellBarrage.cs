@@ -79,6 +79,8 @@ public class ShellBarrage : MonoBehaviour
     [Tooltip("Left by each smoke shell: the cloud of SmokeRules.Shell.")]
     public GameObject smokeShellCloud;
     public GasCloud gasCloud;
+    [Tooltip("What each shell of a flare strike lets out.")]
+    public StrikeFlare strikeFlare;
     public Color flashColour = new Color(1f, 0.72f, 0.38f);
     public float flashIntensity = 60f;
 
@@ -191,6 +193,29 @@ public class ShellBarrage : MonoBehaviour
             RunShells(strikes);
             FlyStrikes();
         }
+    }
+
+    // Gas that already lies there, for someone who has only just joined.
+    public static void ShowGas(StrikeType type, Vector3 mark, Vector3 ahead, int seed, float start)
+    {
+        if (instance != null)
+        {
+            GasCloud.Show(instance.gasCloud, GasField.Add(type, mark, ahead, seed, start));
+        }
+    }
+
+    // The flare of a flare strike under its parachute. Null: none made yet.
+    public static StrikeFlare HangFlare(Transform on, bool enemy)
+    {
+        if (instance == null || instance.strikeFlare == null)
+        {
+            return null;
+        }
+
+        StrikeFlare flare = Instantiate(instance.strikeFlare, on.position, Quaternion.identity);
+        flare.name = "StrikeFlare Cloud"; // "Cloud": its smoke stays in the kill film
+        flare.Colour(enemy);
+        return flare;
     }
 
     // A strike the server has just accepted: its first shell lands in `delay`
@@ -432,6 +457,8 @@ public class ShellBarrage : MonoBehaviour
         {
             LetOutSmoke(at);
         }
+
+        SoldierRagdoll.Blast(at + Vector3.up * shell.height, shell.kind.dull ? 3f : 10f);
 
         at.y += shell.height;
 

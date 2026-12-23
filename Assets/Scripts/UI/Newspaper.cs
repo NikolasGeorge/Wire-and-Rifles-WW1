@@ -48,6 +48,8 @@ public class Newspaper : MonoBehaviour
     private string photoName; // who is in it
     private string photoCaption;
     private bool photoThroughScope;
+    private bool photoInGas;
+    private Texture mapView; // kept back while the last man's picture is being taken
     private int photoNumber; // of the kill photo, 0 = a view of the map
     private Team photoOf;
 
@@ -64,7 +66,7 @@ public class Newspaper : MonoBehaviour
     private float unit;
     private float pageHeight;
     private float leadTop;
-    private RenderTexture print;
+    private RenderTexture printed;
     private Material printer;
     private Texture2D sheet;
     private GUIStyle masthead, small, caption, itemTitle, itemBody, footer, nameLine;
@@ -95,6 +97,12 @@ public class Newspaper : MonoBehaviour
         music.playOnAwake = false;
         music.spatialBlend = 0f;
         music.priority = 0;
+    }
+
+    // Off the server with the page up.
+    private void OnDisable()
+    {
+        PutAway();
     }
 
     private void OnDestroy()
@@ -215,7 +223,16 @@ public class Newspaper : MonoBehaviour
     {
         if (KillPhotos.IsPending(photoOf))
         {
-            return; // the last blow has only just been struck
+            // The last blow has only just been struck: nothing in the frame yet.
+            if (mapView == null)
+            {
+                mapView = photo;
+                photo = Texture2D.blackTexture;
+                photoCaption = "";
+                unit = 0f;
+            }
+
+            return;
         }
 
         if (KillPhotos.TryGet(photoOf, out KillPhotos.Photo kill) && kill.Number != photoNumber)
@@ -225,11 +242,20 @@ public class Newspaper : MonoBehaviour
             photoCaption = KillPhotoRules.Caption(kill.By);
             photoNumber = kill.Number;
             photoThroughScope = kill.ThroughScope;
+            photoInGas = kill.InGas;
+            mapView = null;
             unit = 0f; // set the page again
 
             StopFilm();
             film = KillFilm.Show(kill.Film, NewspaperRules.SpinSeconds - (Time.unscaledTime - startedAt));
             filmEndsAt = film != null ? Time.unscaledTime + film.SecondsLeft : 0f;
+        }
+        else if (mapView != null)
+        {
+            photo = mapView; // it came to nothing
+            photoCaption = "From our correspondent at the front";
+            mapView = null;
+            unit = 0f;
         }
     }
 
@@ -271,6 +297,8 @@ public class Newspaper : MonoBehaviour
         photoCaption = "From our correspondent at the front";
         photoNumber = 0;
         photoThroughScope = false;
+        photoInGas = false;
+        mapView = null;
         startedAt = Time.unscaledTime;
         filmEndsAt = 0f;
         leavesAt = float.MaxValue; // known once the lines are set
@@ -461,27 +489,28 @@ public class Newspaper : MonoBehaviour
 
         // Film: the light is never quite steady.
         printer.SetFloat("_Light", film != null ? 0.96f + 0.08f * Mathf.PerlinNoise(filmFrame * 0.73f, 0.5f) : 1f);
+        printer.SetFloat("_Hard", photoInGas ? 1f : 0f);
         printer.SetFloat("_Flash", film != null ? film.Flash : KillFilmRules.Flash(Time.unscaledTime - frozeAt));
 
-        if (print == null || print.width != width || print.height != height)
+        if (printed == null || printed.width != width || printed.height != height)
         {
             DropPrint();
-            print = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            printed = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
         }
 
         RenderTexture before = RenderTexture.active;
-        Graphics.Blit(picture, print, printer);
+        Graphics.Blit(picture, printed, printer);
         RenderTexture.active = before;
         filmFrame = film != null ? film.Frames : 0;
     }
 
     private void DropPrint()
     {
-        if (print != null)
+        if (printed != null)
         {
-            print.Release();
-            Destroy(print);
-            print = null;
+            printed.Release();
+            Destroy(printed);
+            printed = null;
         }
     }
 
@@ -592,7 +621,7 @@ public class Newspaper : MonoBehaviour
             Rect frame = Place(Margin, PhotoTop, inner, PhotoHeight);
             Fill(new Rect(frame.x - 1f, frame.y - 1f, frame.width + 2f, frame.height + 2f), new Color(Ink.r, Ink.g, Ink.b, 0.8f * alpha));
             GUI.color = new Color(1f, 1f, 1f, alpha);
-            GUI.DrawTexture(frame, print != null ? (Texture)print : photo, ScaleMode.ScaleAndCrop, false);
+            GUI.DrawTexture(frame, printed != null ? (Texture)printed : photo, ScaleMode.ScaleAndCrop, false);
 
             if (!string.IsNullOrEmpty(photoName))
             {

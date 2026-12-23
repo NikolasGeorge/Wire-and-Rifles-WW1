@@ -113,6 +113,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
     private void Awake()
     {
+        useGUILayout = false; // fixed rects only: the layout pass would be garbage every frame
         setup = GetComponent<PlayerNetworkSetup>();
         playerController = GetComponent<PlayerController>();
         rifle = GetComponent<BoltActionRifle>();
@@ -148,7 +149,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
         DownedWorldMarker template = null;
 
-        foreach (DownedWorldMarker candidate in FindObjectsByType<DownedWorldMarker>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (DownedWorldMarker candidate in FindObjectsByType<DownedWorldMarker>(FindObjectsInactive.Include))
         {
             if (candidate.GetComponentInParent<PlayerNetworkHealth>() == null)
             {
@@ -193,7 +194,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
         // Bodies that went down before this player existed only ignored the
         // controllers present at that moment; extend that to this one.
-        foreach (PlayerNetworkHealth other in FindObjectsByType<PlayerNetworkHealth>(FindObjectsSortMode.None))
+        foreach (PlayerNetworkHealth other in FindObjectsByType<PlayerNetworkHealth>())
         {
             if (other != this && other.State != PlayerLifeState.Alive)
             {
@@ -239,22 +240,42 @@ public class PlayerNetworkHealth : NetworkBehaviour
                 }
             }
 
+        }
+    }
+
+    // What the owner feels of a change, looked at once a frame: his health and
+    // his state come one after the other, and the pool of a man who goes down
+    // may be larger than what he had left, which is no healing.
+    private float feltHealth;
+    private PlayerLifeState feltState;
+
+    private void FeelHealthChange()
+    {
+        float change = syncHealth.Value - feltHealth;
+        PlayerLifeState state = syncState.Value;
+        bool fell = state != feltState && state != PlayerLifeState.Alive;
+        feltHealth = syncHealth.Value;
+        feltState = state;
+
+        // The full health he arrives with.
+        if (Time.time - ownerSpawnTime < 0.5f && change > 0f)
+        {
             return;
         }
 
         // Thresholded so tiny replication deltas cannot masquerade as a hit
         // and fire the red flash while you are actually being healed.
-        if (previous - next >= damageFlashMinimum)
+        if (fell || -change >= damageFlashMinimum)
         {
             damageFlashStrength = 1f;
         }
-        else if (next > previous)
+        else if (change > 0f)
         {
             healFlashStrength = 1f;
 
             // Only real treatment gets a sound. The 1 HP/s passive regen
             // would otherwise chime once a second, forever.
-            if (next - previous >= 2f)
+            if (change >= 2f)
             {
                 ProceduralAudio.PlayAt(ProceduralAudio.HealTick, transform.position, 0.4f);
             }
@@ -281,7 +302,8 @@ public class PlayerNetworkHealth : NetworkBehaviour
     // e.g. the weapon name.
     public bool ServerTakeDamage(float damage, Vector3 sourcePosition, PlayerNetworkSetup attacker, string method)
     {
-        if (attacker != null && ServerCanTakeDamage)
+        // Not "== null": his body may be gone by the time it lands.
+        if (!ReferenceEquals(attacker, null) && ServerCanTakeDamage)
         {
             ServerNoteDamage(attacker, method);
             serverHitFrom = sourcePosition;
@@ -555,6 +577,37 @@ public class PlayerNetworkHealth : NetworkBehaviour
     // Bandages (PlayerNetworkSetup.RequestUseBandage): heals now, and regen
     // runs again from this moment even if rounds are still cracking past
     // (the next near miss pauses it again).
+    // After it, serverBandageLeft more, a little every second.
+    private float serverBandageLeft;
+    private float bandageAccumulator;
+
+    private void ServerRunBandage()
+    {
+        if (serverBandageLeft <= 0f)
+        {
+            return;
+        }
+
+        if (syncState.Value != PlayerLifeState.Alive)
+        {
+            serverBandageLeft = 0f;
+            bandageAccumulator = 0f;
+            return;
+        }
+
+        float left = FieldKitRules.BandageLeft(serverBandageLeft, Time.deltaTime);
+        bandageAccumulator += serverBandageLeft - left;
+        serverBandageLeft = left;
+
+        // In whole points; what is over at the end goes too.
+        if (bandageAccumulator >= 1f || left <= 0f)
+        {
+            float points = left <= 0f ? bandageAccumulator : Mathf.Floor(bandageAccumulator);
+            bandageAccumulator -= points;
+            ServerHeal(points);
+        }
+    }
+
     public void ServerBandage(float amount)
     {
         if (!IsServerInitialized || syncState.Value != PlayerLifeState.Alive)
@@ -563,6 +616,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
 
         ServerHeal(amount);
+        serverBandageLeft += FieldKitRules.BandageOverTime;
         serverRegenPausedUntil = 0f;
         regenAccumulator = 0f;
     }
@@ -592,6 +646,8 @@ public class PlayerNetworkHealth : NetworkBehaviour
     {
         if (IsServerInitialized)
         {
+            ServerRunBandage();
+
             // Small passive regen, applied in whole points once per second
             // (goes through ServerHeal so the burn debuff halves it). Not
             // while suppressed or for a few seconds after.
@@ -649,12 +705,20 @@ public class PlayerNetworkHealth : NetworkBehaviour
         if (IsOwner)
         {
             OwnerUpdate();
+            FeelHealthChange();
 
             // The controller is disabled while incapacitated; keep the body
             // falling so a player downed mid-air reaches the ground.
             if (syncState.Value != PlayerLifeState.Alive && playerController != null)
             {
                 playerController.ApplyIncapacitatedGravity(Time.deltaTime);
+
+                // Those who have come since, and Unity forgets it for a
+                // collider that was switched off and on.
+                if (Time.time >= nextCollisionCheck)
+                {
+                    SetBodyCollisionIgnored(true);
+                }
             }
 
             if (damageFlashStrength > 0f)
@@ -790,6 +854,9 @@ public class PlayerNetworkHealth : NetworkBehaviour
             return;
         }
 
+        bool pushed = serverPushAt == Time.time;
+        ObserversDied(pushed ? serverPush : Vector3.zero, pushed && serverPushHead, BodySync.NextBody());
+
         syncState.Value = PlayerLifeState.Dead;
         syncHealth.Value = 0f;
         syncBleedOut.Value = 0f;
@@ -835,20 +902,24 @@ public class PlayerNetworkHealth : NetworkBehaviour
     private void ServerNoteDamage(PlayerNetworkSetup attacker, string method, bool garrison = false)
     {
         serverLastDamageMethod = method;
+        // Of an attacker whose body is gone only the plain fields are left (see
+        // ServerClientId), and he compares as null.
+        bool byPlayer = !ReferenceEquals(attacker, null);
         serverHitBy = attacker;
-        serverHitByEnemy = garrison || (attacker != null && setup != null && attacker.AssignedTeam != setup.AssignedTeam);
+        serverHitByGarrison = garrison;
+        serverHitByEnemy = garrison || (byPlayer && setup != null && attacker.ServerSide != setup.AssignedTeam);
         serverHitAt = Time.time;
 
-        if (attacker == null || attacker.Owner == null || !attacker.Owner.IsValid)
+        if (!byPlayer || !attacker.ServerStillPlays)
         {
             return;
         }
 
         serverLastCredit = new DamageCredit
         {
-            ClientId = attacker.Owner.ClientId,
-            Name = attacker.PlayerName,
-            Team = attacker.AssignedTeam,
+            ClientId = attacker.ServerClientId,
+            Name = attacker.ServerName,
+            Team = attacker.ServerSide,
             Method = method,
             Time = Time.time
         };
@@ -857,6 +928,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
     // The damage landing right now, for the photograph below.
     private PlayerNetworkSetup serverHitBy;
     private bool serverHitByEnemy;
+    private bool serverHitByGarrison;
     private float serverHitAt = -1f;
     private Vector3 serverHitFrom; // where it came from: a garrison soldier's window, a blast
 
@@ -867,18 +939,19 @@ public class PlayerNetworkHealth : NetworkBehaviour
     {
         if (serverHitByEnemy && serverHitAt == Time.time && RoundRules.CountsTickets(TeamTicketManager.Phase))
         {
-            ObserversTakenDown(serverHitBy != null ? serverHitBy.NetworkObject : null, serverHitBy == null, serverHitFrom,
+            ObserversTakenDown(serverHitBy != null ? serverHitBy.NetworkObject : null,
+                ReferenceEquals(serverHitBy, null) ? null : serverHitBy.ServerPhotoName, serverHitByGarrison, serverHitFrom,
                 KillFilmRules.CauseOf(serverLastDamageMethod));
         }
     }
 
     [ObserversRpc]
-    private void ObserversTakenDown(NetworkObject killer, bool garrison, Vector3 from, KillCause cause)
+    private void ObserversTakenDown(NetworkObject killer, string killerName, bool garrison, Vector3 from, KillCause cause)
     {
         if (setup != null)
         {
             KillPhotos.Report(this, setup.AssignedTeam, killer != null ? killer.GetComponent<PlayerNetworkSetup>() : null,
-                garrison ? from : (Vector3?)null, cause, from);
+                killerName, garrison ? from : (Vector3?)null, cause, from);
         }
     }
 
@@ -886,7 +959,20 @@ public class PlayerNetworkHealth : NetworkBehaviour
     // shown to the camera. False = not down yet as far as this client knows.
     public bool FallForPhoto()
     {
-        return State != PlayerLifeState.Alive && soldierModel != null && StartFall();
+        return State != PlayerLifeState.Alive && soldierModel != null && (StartRagdoll() || StartFall());
+    }
+
+    // How hard the damage landing right now throws his body, should it kill him
+    // (SoldierRagdoll.PushFor). Before ServerTakeDamage.
+    private Vector3 serverPush;
+    private bool serverPushHead;
+    private float serverPushAt = -1f;
+
+    public void ServerNotePush(Vector3 push, bool head)
+    {
+        serverPush = push;
+        serverPushHead = head;
+        serverPushAt = Time.time;
     }
 
     private DamageCredit ServerRecentCredit()
@@ -1199,7 +1285,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
         if (giveUpAvailableIn <= 0f)
         {
-            text += "\nPress R to give up";
+            text += "\nPress " + GameSettings.ShortName(GameAction.Reload) + " to give up";
         }
         else
         {
@@ -1344,7 +1430,32 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
 
         clientSeesDead = next == PlayerLifeState.Dead;
+        diedDown = next == PlayerLifeState.Dead && previous == PlayerLifeState.Downed;
+
+        if (next == PlayerLifeState.Alive)
+        {
+            deathPush = null;
+            deathBody = 0;
+
+            if (ragdoll != null)
+            {
+                ragdoll.Stop();
+                ragdoll = null;
+            }
+
+            if (DeathView.Of(setup))
+            {
+                DeathView.End();
+                setup.ShowOwnBody(false);
+            }
+        }
+        else if (next == PlayerLifeState.Dead && IsOwner)
+        {
+            ShowOwnDeath(diedDown);
+        }
+
         ApplyDownedVisuals(next != PlayerLifeState.Alive);
+        StartRagdoll(); // dead now, and was lying there already
 
         // Client-side team flag so capture eligibility looks right everywhere.
         // Dead counts as incapacitated too, so corpses never contest a zone.
@@ -1400,7 +1511,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
             fallTurning = t < 1f;
         }
 
-        if (!downedBodyLaid || soldierModel == null || Time.time < nextDownedPlacementCheck)
+        if (!downedBodyLaid || soldierModel == null || ragdoll != null || Time.time < nextDownedPlacementCheck)
         {
             return;
         }
@@ -1529,6 +1640,82 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
     }
 
+    // ---- Dead: he goes limp (SoldierRagdoll) ----
+
+    private SoldierRagdoll ragdoll;
+    private Vector3? deathPush; // null = not heard of yet, or he was dead before this client came
+    private bool deathPushHead;
+    private ushort deathBody; // his number with BodySync
+    private bool diedDown;
+    private float wentLimpAt;
+
+    // Comes with his death, either just before it or just after.
+    [ObserversRpc]
+    private void ObserversDied(Vector3 push, bool head, ushort body)
+    {
+        deathPush = push;
+        deathPushHead = head;
+        deathBody = body;
+
+        // Limp already: his death was known a moment before what killed him.
+        if (ragdoll != null && Time.time - wentLimpAt < 0.5f)
+        {
+            Vector3 walking = limpWalking;
+            ragdoll.Hit(walking, push, head, NetworkObject.ObjectId);
+            SoldierTracks.NoteRagdoll(setup, walking, push, head, NetworkObject.ObjectId);
+            BodySync.Track(ragdoll, body);
+            return;
+        }
+
+        StartRagdoll();
+    }
+
+    private Vector3 limpWalking;
+
+    // The one place where a player's body goes limp on this client: the dead
+    // always do, also those who were down already. False = not (yet): he is not
+    // dead, or hidden (his own player's, until LeaveBody).
+    private bool StartRagdoll()
+    {
+        if (ragdoll != null)
+        {
+            return true;
+        }
+
+        if (State != PlayerLifeState.Dead || soldierModel == null || FrontAmbience.Headless)
+        {
+            return false;
+        }
+
+        SoldierAnimationDriver driver = soldierModel.GetComponentInChildren<SoldierAnimationDriver>(true);
+
+        if (driver == null)
+        {
+            return false;
+        }
+
+        Vector3 walking = diedDown ? Vector3.zero : IsOwner ? ownWalking : driver.Velocity;
+        ragdoll = SoldierRagdoll.Go(driver.animator, walking, deathPush ?? Vector3.zero, deathPushHead, NetworkObject.ObjectId);
+
+        if (ragdoll == null)
+        {
+            return false;
+        }
+
+        wentLimpAt = Time.time;
+        limpWalking = walking;
+        BodySync.Track(ragdoll, deathBody);
+
+        if (deathPush.HasValue)
+        {
+            SoldierTracks.NoteRagdoll(setup, walking, deathPush.Value, deathPushHead, NetworkObject.ObjectId);
+        }
+
+        fall = -1;
+        fallTurning = false;
+        return true;
+    }
+
     private bool clientSeesDead;
 
     public override void OnStopClient()
@@ -1541,10 +1728,53 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
     }
 
+    // The player's own soldier, hidden from him till now: he sees it fall, from
+    // its own head (DeathView). A man who was down already lies there.
+    private Vector3 ownWalking;
+
+    private void ShowOwnDeath(bool wasDown)
+    {
+        ownWalking = TryGetComponent(out CharacterController body) && !wasDown ? Vector3.ClampMagnitude(Vector3.ProjectOnPlane(body.velocity, Vector3.up), 8f) : Vector3.zero;
+
+        if (FrontAmbience.Headless || setup == null || setup.remoteBody == null)
+        {
+            return;
+        }
+
+        setup.ShowOwnBody(true);
+        SoldierAnimationDriver driver = FindSoldierModel() ? soldierModel.GetComponentInChildren<SoldierAnimationDriver>(true) : null;
+
+        if (driver == null)
+        {
+            setup.ShowOwnBody(false);
+            return;
+        }
+
+        soldierModel.localPosition = modelStandingLocalPosition;
+        soldierModel.localRotation = modelStandingLocalRotation;
+        downedBodyLaid = wasDown && StartFall(true);
+
+        if (downedBodyLaid)
+        {
+            driver.animator.Update(0f);
+        }
+        else
+        {
+            driver.SnapToPose();
+        }
+
+        DeathView.Begin(setup, driver);
+    }
+
     // The player goes back to the deploy map; his body stays (FallenBodies).
     private void LeaveBody()
     {
         clientSeesDead = false;
+
+        if (DeathView.Of(setup))
+        {
+            DeathView.End();
+        }
 
         if (soldierModel == null || soldierModel.parent == null || setup == null || setup.remoteBody == null)
         {
@@ -1556,10 +1786,14 @@ public class PlayerNetworkHealth : NetworkBehaviour
         if (!setup.remoteBody.activeSelf)
         {
             setup.remoteBody.SetActive(true);
-            soldierModel.localPosition = modelStandingLocalPosition;
-            soldierModel.localRotation = modelStandingLocalRotation;
 
-            if (!StartFall(true))
+            if (ragdoll == null)
+            {
+                soldierModel.localPosition = modelStandingLocalPosition;
+                soldierModel.localRotation = modelStandingLocalRotation;
+            }
+
+            if (!StartRagdoll() && !StartFall(true))
             {
                 setup.remoteBody.SetActive(false);
                 return;
@@ -1571,6 +1805,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
         // With the anchor over it, which holds its scale.
         FallenBodies.Keep(soldierModel.parent);
         soldierModel = null;
+        ragdoll = null;
         fallDriver = null;
         fallTurning = false;
         downedBodyLaid = false;
@@ -1599,25 +1834,65 @@ public class PlayerNetworkHealth : NetworkBehaviour
     }
 
     // Downed/dead bodies should not physically block living players.
+    // A man on the ground is in nobody's way, and nobody shoves him: not with
+    // what he walks with (his controller), nor with his body as others see it
+    // (his hitboxes, which pushed the downed man's own controller about).
     private void SetBodyCollisionIgnored(bool ignored)
     {
         Collider[] ownColliders = GetComponentsInChildren<Collider>(true);
+        nextCollisionCheck = Time.time + 1f;
 
-        foreach (CharacterController controller in FindObjectsByType<CharacterController>(FindObjectsSortMode.None))
+        if (playerController != null)
         {
-            if (controller.transform == transform)
+            playerController.SetLying(ignored);
+        }
+
+        foreach (PlayerNetworkHealth other in FindObjectsByType<PlayerNetworkHealth>())
+        {
+            if (other == this || (!ignored && other.State != PlayerLifeState.Alive))
             {
                 continue;
             }
 
-            foreach (Collider ownCollider in ownColliders)
+            foreach (Collider theirs in other.GetComponentsInChildren<Collider>())
             {
-                if (ownCollider != null && ownCollider.enabled)
+                if (!theirs.enabled || theirs.isTrigger)
                 {
-                    Physics.IgnoreCollision(ownCollider, controller, ignored);
+                    continue;
+                }
+
+                foreach (Collider own in ownColliders)
+                {
+                    if (own != null && own.enabled && !own.isTrigger && own.gameObject.activeInHierarchy)
+                    {
+                        Physics.IgnoreCollision(own, theirs, ignored);
+                    }
                 }
             }
         }
+    }
+
+    private float nextCollisionCheck;
+
+    private bool FindSoldierModel()
+    {
+        if (soldierModel == null && setup != null && setup.remoteBody != null)
+        {
+            // "SoldierModel" is a non-rotating scale-compensation anchor
+            // (see PlayerNetworkSetup.EnsureSoldierModel); the actual rig
+            // that rotates for the downed pose is its "SoldierModelRig"
+            // child, one level deeper.
+            soldierModel = setup.remoteBody.transform.Find("SoldierModel/SoldierModelRig");
+        }
+
+        if (soldierModel != null && !modelPoseCached)
+        {
+            modelStandingLocalPosition = soldierModel.localPosition;
+            modelStandingLocalRotation = soldierModel.localRotation;
+            modelPoseCached = true;
+        }
+
+        return soldierModel != null;
     }
 
     private void ApplyDownedVisuals(bool downed)
@@ -1628,25 +1903,14 @@ public class PlayerNetworkHealth : NetworkBehaviour
         {
             Transform body = setup.remoteBody.transform;
 
-            if (soldierModel == null)
-            {
-                // "SoldierModel" is a non-rotating scale-compensation anchor
-                // (see PlayerNetworkSetup.EnsureSoldierModel); the actual rig
-                // that rotates for the downed pose is its "SoldierModelRig"
-                // child, one level deeper.
-                soldierModel = body.Find("SoldierModel/SoldierModelRig");
-            }
-
-            if (soldierModel != null)
+            if (FindSoldierModel())
             {
                 // Soldier model: pivot is at the feet, so rotating it in
                 // place lays the body down at ground level instead of
                 // swinging it around the capsule's offset center.
-                if (!modelPoseCached)
+                if (ragdoll != null)
                 {
-                    modelStandingLocalPosition = soldierModel.localPosition;
-                    modelStandingLocalRotation = soldierModel.localRotation;
-                    modelPoseCached = true;
+                    return;
                 }
 
                 soldierModel.localPosition = modelStandingLocalPosition;
@@ -1668,7 +1932,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
                     // Once: a downed man who dies stays lying as he is.
                     downedBodyLaid = true;
 
-                    if (!StartFall())
+                    if (!StartRagdoll() && !StartFall())
                     {
                         LayDownedBody();
                     }

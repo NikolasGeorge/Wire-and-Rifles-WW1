@@ -29,6 +29,21 @@ public static class CrossSetup
         Render();
     }
 
+    // What the dead are buried in (FallenBodies).
+    public static Material Mud()
+    {
+        Material mud = AssetDatabase.LoadAssetAtPath<Material>(Folder + "/Mud.mat");
+
+        if (mud == null)
+        {
+            mud = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.205f, 0.165f, 0.13f) };
+            mud.SetFloat("_Smoothness", 0.3f);
+            AssetDatabase.CreateAsset(mud, Folder + "/Mud.mat");
+        }
+
+        return mud;
+    }
+
     private static void SetUp()
     {
         if (!AssetDatabase.IsValidFolder(Folder))
@@ -36,6 +51,7 @@ public static class CrossSetup
             AssetDatabase.CreateFolder("Assets/Resources", "Fallen");
         }
 
+        Mud();
         Material wood = AssetDatabase.LoadAssetAtPath<Material>(WoodPath);
 
         if (wood == null)

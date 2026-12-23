@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 // plausibility check that rubber-bands speed, teleport, and fly hacks.
 // Full prediction/reconciliation is deferred to networking Phase 5.
 [RequireComponent(typeof(CharacterController))]
-public class PlayerController : NetworkBehaviour
+public partial class PlayerController : NetworkBehaviour
 {
     [Header("References")]
     public Camera playerCamera;
@@ -91,6 +91,7 @@ public class PlayerController : NetworkBehaviour
 
     private void Awake()
     {
+        useGUILayout = false; // fixed rects only: the layout pass would be garbage every frame
         characterController = GetComponent<CharacterController>();
 
         if (playerCamera == null)
@@ -313,24 +314,9 @@ public class PlayerController : NetworkBehaviour
 
         Vector3 moveDirection = transform.right * moveInput.x + transform.forward * moveInput.y;
 
-        // On a ladder gravity is suspended: look up and walk forward to
-        // climb, look down to descend, jump to push off.
-        if (IsOnLadder && !GameSettings.Pressed(GameAction.Jump))
+        // On a ladder gravity is suspended (PlayerController.Ladder.cs).
+        if (Climb(moveInput, moveDirection, grounded, walkSpeed, out Vector3 ladderMovement))
         {
-            float climb = moveInput.y * -Mathf.Sin(pitch * Mathf.Deg2Rad);
-
-            // Holding forward while level with the ladder still creeps you
-            // up, so players never get stuck partway.
-            if (moveInput.y > 0f && Mathf.Abs(climb) < 0.2f)
-            {
-                climb = 0.2f;
-            }
-
-            verticalVelocity.y = climb * climbSpeed;
-
-            Vector3 ladderMovement = moveDirection * (currentSpeed * 0.4f);
-            ladderMovement.y = verticalVelocity.y;
-
             MoveBody(ladderMovement * Time.deltaTime, grounded);
             lastHorizontalSpeed = new Vector3(ladderMovement.x, 0f, ladderMovement.z).magnitude;
             return;
@@ -343,10 +329,17 @@ public class PlayerController : NetworkBehaviour
 
         verticalVelocity.y += gravity * Time.deltaTime;
 
-        Vector3 finalMovement = moveDirection * currentSpeed;
+        Vector3 finalMovement = moveDirection * currentSpeed + LadderPush;
         finalMovement.y = verticalVelocity.y;
 
         MoveBody(finalMovement * Time.deltaTime, grounded);
+
+        // His head hit something: down again at once, not when the jump is over.
+        if (verticalVelocity.y > 0f && (characterController.collisionFlags & CollisionFlags.Above) != 0)
+        {
+            verticalVelocity.y = 0f;
+        }
+
         lastHorizontalSpeed = new Vector3(finalMovement.x, 0f, finalMovement.z).magnitude;
     }
 
@@ -451,6 +444,15 @@ public class PlayerController : NetworkBehaviour
     // dead. The controller itself is disabled then (no input, no look), but
     // gravity lives in HandleMovement, so without this a player downed
     // mid-jump or on a ladder would hang in the air until revived.
+    // On the ground, downed or dead: whoever stands in him does not push him out.
+    public void SetLying(bool lying)
+    {
+        if (characterController != null)
+        {
+            characterController.enableOverlapRecovery = !lying;
+        }
+    }
+
     public void ApplyIncapacitatedGravity(float deltaTime)
     {
         if (characterController == null || !characterController.enabled)
@@ -526,20 +528,6 @@ public class PlayerController : NetworkBehaviour
         environmentBoostUntil = Time.time + duration;
     }
 
-    [Header("Ladders")]
-    public float climbSpeed = 3f;
-
-    // Refreshed every frame the player is inside a ladder's climb volume;
-    // expires on its own so stepping off a ladder needs no exit event.
-    private float onLadderUntil;
-
-    public void SetOnLadder()
-    {
-        onLadderUntil = Time.time + 0.2f;
-    }
-
-    public bool IsOnLadder => Time.time < onLadderUntil;
-
     public void AddCameraRecoil(float pitchKick, float yawKick)
     {
         pitch -= pitchKick;
@@ -555,7 +543,7 @@ public class PlayerController : NetworkBehaviour
 
     private void HandleCursor()
     {
-        if (Keyboard.current.escapeKey.wasPressedThisFrame)
+        if (Keyboard.current.escapeKey.wasPressedThisFrame && !FortificationBuilder.EscapeTaken)
         {
             UnlockCursor();
         }
@@ -597,7 +585,6 @@ public class PlayerController : NetworkBehaviour
     private const float ServerSpawnTeleportRadius = 4f;
 
     private static readonly RaycastHit[] serverGroundHits = new RaycastHit[8];
-    private static readonly Collider[] serverLadderHits = new Collider[8];
 
     private Vector3 serverLastValidPosition;
     private float serverMoveBudget;
@@ -746,18 +733,7 @@ public class PlayerController : NetworkBehaviour
             }
         }
 
-        int ladderCount = Physics.OverlapSphereNonAlloc(position + Vector3.up, 1.25f, serverLadderHits,
-            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
-
-        for (int i = 0; i < ladderCount; i++)
-        {
-            if (serverLadderHits[i] != null && serverLadderHits[i].GetComponentInParent<LadderClimbZone>() != null)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return LadderClimbZone.Near(position);
     }
 
     private bool ServerIsOnOwnTeamSpawn(Vector3 position)
@@ -769,7 +745,7 @@ public class PlayerController : NetworkBehaviour
             return false;
         }
 
-        foreach (TeamSpawnArea area in FindObjectsByType<TeamSpawnArea>(FindObjectsSortMode.None))
+        foreach (TeamSpawnArea area in FindObjectsByType<TeamSpawnArea>())
         {
             if (area.team != playerTeam.team)
             {

@@ -113,8 +113,7 @@ public class ObjectiveMessageUI : MonoBehaviour
     // (the player is despawned while dead and between rounds).
     private Team LocalTeam()
     {
-        Team mine = localPlayerTeam != null ? localPlayerTeam.team : Team.Neutral;
-        return mine != Team.Neutral ? mine : ClassSelectHud.LastKnownTeam;
+        return ClassSelectHud.HudTeam(localPlayerTeam);
     }
 
     private Color ToneColor(TelegramTone tone)

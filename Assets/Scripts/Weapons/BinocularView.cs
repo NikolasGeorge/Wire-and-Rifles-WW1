@@ -42,6 +42,7 @@ public class BinocularView : MonoBehaviour
 
     private void Awake()
     {
+        useGUILayout = false; // fixed rects only: the layout pass would be garbage every frame
         slots = GetComponent<PlayerItemSlots>();
         rifle = GetComponentInChildren<BoltActionRifle>(true);
         controller = GetComponent<PlayerController>();

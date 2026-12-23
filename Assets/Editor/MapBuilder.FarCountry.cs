@@ -306,7 +306,7 @@ public static partial class MapBuilder
         {
             (Vector2 size, Vector2 offset) = Footprint(prefab);
             Vector3 shift = Quaternion.Euler(0f, yaw, 0f) * new Vector3(offset.x, 0f, offset.y);
-            Put(prefab, center - new Vector2(shift.x, shift.z), yaw, 1f, sink, 0f);
+            Put(prefab, HouseSpot(prefab, center - new Vector2(shift.x, shift.z), yaw), yaw, HouseScale, sink, 0f);
             occupied.Add(new Vector3(center.x, center.y, Mathf.Max(size.x, size.y) * 0.5f + 2f));
         }
 

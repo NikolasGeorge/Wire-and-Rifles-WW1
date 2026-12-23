@@ -5,7 +5,8 @@ using System;
 // compiles this file directly.
 //
 // - Bandages: 2 per life, each heals BandageHeal and starts regen again at
-//   once, even under fire. Held down for BandageSelfSeconds on yourself, or
+//   once, even under fire, and BandageOverTime more over BandageOverSeconds on
+//   top of that regen, fire or no fire. Held down for BandageSelfSeconds on yourself, or
 //   BandageMateSeconds on a teammate in front of you.
 // - Ammo pouch: one charge, one clip of the class weapon into the reserve
 //   (up to the reserve's usual cap); it fills again after one second per
@@ -18,6 +19,8 @@ public static class FieldKitRules
     public const int BandagesPerLife = 2;
     public const int AmmoPouchCharges = 1;
     public const float BandageHeal = 15f;
+    public const float BandageOverTime = 15f;
+    public const float BandageOverSeconds = 15f;
     public const int AmmoPouchClips = 1;
     public const float AmmoPouchSecondsPerRound = 1f;
 
@@ -28,6 +31,15 @@ public static class FieldKitRules
     // both of them moving.
     public const float MateReach = 2.5f;
     public const float MateReachSlack = 1.5f;
+
+    // What a bandage still has to give after this much time. A second one adds
+    // its own to what is left of the first.
+    public static float BandageLeft(float left, float seconds)
+    {
+        return Math.Max(0f, left - Math.Max(0f, seconds) * BandageOverTime / BandageOverSeconds);
+    }
+
+    public static string BandageWords => "  +" + BandageHeal.ToString("0") + " HP, +" + BandageOverTime.ToString("0") + " OVER " + BandageOverSeconds.ToString("0") + " S";
 
     public static float BandageSeconds(bool onMate) => onMate ? BandageMateSeconds : BandageSelfSeconds;
 

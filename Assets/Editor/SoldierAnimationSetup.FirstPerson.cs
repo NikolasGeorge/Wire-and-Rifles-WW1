@@ -164,6 +164,8 @@ public static partial class SoldierAnimationSetup
         g.loadEuler = (toModel * (flip * leftRotation)).eulerAngles;
         g.loadPush = toModel * push;
 
+        FitReload(g, weapon, scale, null, log);
+
         Quaternion turnBack = Quaternion.Inverse(toModel);
         log.AppendFormat("  grips {0}: {1}; hand bones from their grips (gun frame, cm): right {2}, left {3}; right fingers {4}, left fingers {5}\n", label, how,
             (turnBack * g.rightOffset * 100f).ToString("F0"), (turnBack * g.leftOffset * 100f).ToString("F0"),
@@ -741,7 +743,7 @@ public static partial class SoldierAnimationSetup
         arms.Fold(true, false);
         arms.Fold(false, false);
         arms.animator.Rebind();
-        arms.SetStance(stance, leftHolds);
+        arms.SetStance(stance, leftHolds ? 1f : 0f);
         arms.animator.Update(0f);
 
         for (int i = 0; i < 24; i++)
@@ -752,7 +754,9 @@ public static partial class SoldierAnimationSetup
 
     // ---------------------------------------------------------------- QA
 
-    private static void FirstPersonPreviews(WeaponVisuals visuals, StringBuilder log)
+    // hold: only how the hands sit on the semi-auto, the shotgun and the pistol,
+    // the pump, the shells and the grenade's wind-up (hold-fp.png).
+    private static void FirstPersonPreviews(WeaponVisuals visuals, StringBuilder log, bool hold = false)
     {
         BoltActionRifle rifle = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefab).GetComponent<BoltActionRifle>();
 
@@ -814,6 +818,7 @@ public static partial class SoldierAnimationSetup
 
         void Clear()
         {
+            GunParts.Settle(holder); // no clip left over from the last gun
             if (shown != null)
             {
                 Object.DestroyImmediate(shown);
@@ -933,6 +938,35 @@ public static partial class SoldierAnimationSetup
         shots.Add(("binoculars, Central", () => Item("Binoculars.Central"), HeldAction.None, 0f, 1, false, 0f, itemFov, Team.CentralPowers));
         shots.Add(("flare pistol", () => Item("FlareGun"), HeldAction.None, 0f, 1, false, 0f, itemFov, Team.AlliedPowers));
 
+        if (hold)
+        {
+            shots.Clear();
+
+            foreach (WeaponId weapon in new[] { WeaponId.SemiAutoRifle, WeaponId.Pistol, WeaponId.Shotgun })
+            {
+                WeaponId w = weapon;
+                shots.Add((w + " hip", () => Weapon(w, false), HeldAction.None, 0f, 1, false, 0f, Fov(w, false), Team.AlliedPowers));
+                shots.Add((w + " aim", () => Weapon(w, true), HeldAction.None, 0f, 1, false, 0f, Fov(w, true), Team.AlliedPowers));
+            }
+
+            foreach (WeaponId weapon in new[] { WeaponId.SemiAutoRifle, WeaponId.Pistol, WeaponId.Lmg })
+            {
+                WeaponId w = weapon;
+                shots.Add((w + " kicked", () => Weapon(w, w != WeaponId.SemiAutoRifle), HeldAction.None, 0f, 1, false, 0f, 45f, Team.AlliedPowers));
+                shots.Add((w + " loaded", () => Weapon(w, false), HeldAction.Reload, 0.5f, 1, false, 0f, 60f, Team.AlliedPowers));
+            }
+
+            foreach (float t in new[] { 0.25f, 0.45f }) shots.Add(("pump " + t, () => Weapon(WeaponId.Shotgun, false), HeldAction.Pump, t, 1, false, 0f, Fov(WeaponId.Shotgun, false), Team.AlliedPowers));
+            foreach (float t in new[] { 0.15f, 0.19f, 0.24f, 0.28f }) shots.Add(("shells " + t, () => Weapon(WeaponId.Shotgun, false), HeldAction.Reload, t, 3, false, 0f, Fov(WeaponId.Shotgun, false), Team.AlliedPowers));
+
+            foreach (GrenadeType type in new[] { GrenadeType.Frag, GrenadeType.Stick })
+            {
+                GrenadeType grenade = type;
+                shots.Add((type + " wound up", () => Item(WeaponVisuals.GrenadeItemId(grenade)), HeldAction.None, 0f, 1, false, 1f, itemFov, Team.AlliedPowers));
+                shots.Add((type + " thrown", () => Item(WeaponVisuals.GrenadeItemId(grenade)), HeldAction.Throw, 0.15f, 1, false, 0f, itemFov, Team.AlliedPowers));
+            }
+        }
+
         const int width = 480, height = 300, columns = 4;
         int rows = Mathf.CeilToInt(shots.Count / (float)columns);
         var sheet = new Texture2D(width * columns, height * rows, TextureFormat.RGB24, false);
@@ -954,7 +988,8 @@ public static partial class SoldierAnimationSetup
             FirstPersonView.Held held = shot.held();
             HeldPose pose = shot.cook > 0f
                 ? HeldPose.Lerp(default, HeldActionRules.Cook, shot.cook)
-                : HeldActionRules.Evaluate(shot.action, shot.t, shot.strokes, shot.bolt);
+                : HeldActionRules.Evaluate(shot.action, shot.t, shot.strokes, shot.bolt, held.grips != null && held.grips.HasMagazine);
+            if (held.grips != null) pose = held.grips.Canted(pose);
             string note = "";
 
             if (held.model != null && rigs.TryGetValue(shot.team, out FirstPersonView.Arms arms))
@@ -962,6 +997,9 @@ public static partial class SoldierAnimationSetup
                 FirstPersonView.PlaceMotionRoot(motion, held, pose, Vector3.zero, Vector3.zero);
                 bool usable = held.grips != null && held.grips.valid && !pose.released;
                 SettleArms(arms, held.stance, held.grips != null && held.grips.leftHand);
+
+                if (held.weapon && held.grips.HasLegs) GunParts.Of(held.model, held.grips).Legs = shot.label.EndsWith("kicked") ? 1f : 0f;
+                GunParts.PreviewKick = shot.label.EndsWith("kicked") ? 1f : 0f;
 
                 if (usable)
                 {
@@ -994,7 +1032,7 @@ public static partial class SoldierAnimationSetup
         }
 
         sheet.Apply();
-        File.WriteAllBytes(Path.Combine(folder, "fp-hands.png"), sheet.EncodeToPNG());
+        File.WriteAllBytes(Path.Combine(folder, hold ? "hold-fp.png" : "fp-hands.png"), sheet.EncodeToPNG());
         RenderTexture.active = null;
         cam.targetTexture = null;
         Object.DestroyImmediate(rt);
@@ -1002,7 +1040,7 @@ public static partial class SoldierAnimationSetup
 
         // The rig from outside (fp-outside.png: default rifle aimed, then at
         // the hip), and where its joints are under the camera.
-        if (rigs.TryGetValue(Team.AlliedPowers, out FirstPersonView.Arms outside))
+        if (!hold && rigs.TryGetValue(Team.AlliedPowers, out FirstPersonView.Arms outside))
         {
             foreach (var pair in rigs)
             {

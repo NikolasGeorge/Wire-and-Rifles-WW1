@@ -27,6 +27,7 @@ public sealed class SoldierStandIn
     private int nextAct;
     private float fellAt = float.MaxValue;
     private Quaternion fallTurn = Quaternion.identity;
+    private bool limp;
 
     public static SoldierStandIn Make(SoldierTrack man, Transform parent, float time)
     {
@@ -74,6 +75,11 @@ public sealed class SoldierStandIn
         foreach (DownedWorldMarker marker in clone.GetComponentsInChildren<DownedWorldMarker>(true))
         {
             Object.DestroyImmediate(marker.gameObject);
+        }
+
+        foreach (ReviveInteractor leftOver in clone.GetComponentsInChildren<ReviveInteractor>(true))
+        {
+            Object.DestroyImmediate(leftOver);
         }
 
         helmet = clone.GetComponentInChildren<HelmetPopOff>(true);
@@ -141,6 +147,7 @@ public sealed class SoldierStandIn
         SoldierLooks looks = SoldierLookRules.Get(man.Class, man.Seed, true);
         looks.Tool = man.DigTool;
         SoldierKit.Dress(clone, animator, loose, man.Team, looks, driver);
+        SoldierKit.FitMask(clone, loose, man.Team, animator, () => SoldierPoseRules.IsMasked(pose));
 
         foreach (Renderer part in clone.GetComponentsInChildren<Renderer>(true))
         {
@@ -198,6 +205,13 @@ public sealed class SoldierStandIn
             WeaponVisuals.Dress(model, firstPerson);
         }
 
+        // The clip for his hand now, not at his first reload: it has to be
+        // among the parts that are hidden from the world of today.
+        if (model != null && world.grips != null && world.grips.valid && world.grips.load)
+        {
+            GunParts.Of(model.transform, world.grips);
+        }
+
         driver.SetItem(2, visuals.GetItem(WeaponVisuals.GrenadeItemId(Man.Grenade)));
         driver.SetItem(3, visuals.GetItem(LoadoutData.GetDigToolName(Man.DigTool)));
         driver.SetItem(4, visuals.GetItem(WeaponVisuals.EquipmentItemId(Man.Equipment1, Man.Team, Man.Class)));
@@ -209,7 +223,13 @@ public sealed class SoldierStandIn
     {
         now = Man.At(time);
         pose = now.Pose;
-        root.transform.SetPositionAndRotation(now.Position, Quaternion.Euler(0f, now.Yaw, 0f));
+
+        // Gone limp he lies where he is thrown.
+        if (!limp)
+        {
+            root.transform.SetPositionAndRotation(now.Position, Quaternion.Euler(0f, now.Yaw, 0f));
+        }
+
         bool fired = false;
 
         while (nextAct < Man.Acts.Count && Man.Acts[nextAct].Time <= time)
@@ -232,8 +252,14 @@ public sealed class SoldierStandIn
                 case SoldierActKind.Swing:
                     driver.PlaySwing();
                     break;
+                case SoldierActKind.Hands:
+                    driver.PlayHands((HeldAction)act.Number);
+                    break;
                 case SoldierActKind.Fall:
                     Fall(act.Number, act.Turn, time);
+                    break;
+                case SoldierActKind.Ragdoll:
+                    limp |= SoldierRagdoll.Go(driver.animator, act.Walking, act.Away, act.Flag, act.Number, true) != null;
                     break;
                 case SoldierActKind.Helmet:
                     if (helmet != null && !helmet.IsOff)
@@ -245,7 +271,7 @@ public sealed class SoldierStandIn
             }
         }
 
-        if (time >= fellAt)
+        if (time >= fellAt && !limp)
         {
             float t = Mathf.Clamp01((time - fellAt) / FallTurnSeconds);
             rig.rotation = Quaternion.Slerp(Quaternion.identity, fallTurn, t * t * (3f - 2f * t)) * root.transform.rotation;
@@ -254,7 +280,7 @@ public sealed class SoldierStandIn
         return fired;
     }
 
-    public bool HasFallen => fellAt < float.MaxValue;
+    public bool HasFallen => limp || fellAt < float.MaxValue;
 
     public void Fall(int fall, Quaternion turn, float time)
     {
@@ -269,40 +295,17 @@ public sealed class SoldierStandIn
     public Vector3 Muzzle(Vector3 ahead)
     {
         GameObject gun = driver.HeldInstance(SoldierPoseRules.HeldSlot(pose));
-        Vector3 best = Head.position + ahead * 0.8f;
+        return MuzzleFlash.TipOf(gun, ahead, Head.position + ahead * 0.8f);
+    }
 
-        if (gun == null)
+    // What his flash hangs on.
+    public Transform Gun
+    {
+        get
         {
-            return best;
+            GameObject gun = driver.HeldInstance(SoldierPoseRules.HeldSlot(pose));
+            return gun != null ? gun.transform : Head;
         }
-
-        float farthest = float.MinValue;
-
-        foreach (MeshFilter part in gun.GetComponentsInChildren<MeshFilter>())
-        {
-            if (part.sharedMesh == null)
-            {
-                continue;
-            }
-
-            Bounds box = part.sharedMesh.bounds;
-
-            for (int side = 0; side < 6; side++)
-            {
-                Vector3 face = Vector3.zero;
-                face[side / 2] = box.extents[side / 2] * (side % 2 == 0 ? 1f : -1f);
-                Vector3 at = part.transform.TransformPoint(box.center + face);
-                float reach = Vector3.Dot(at, ahead);
-
-                if (reach > farthest)
-                {
-                    farthest = reach;
-                    best = at;
-                }
-            }
-        }
-
-        return best;
     }
 
     public void Remove()

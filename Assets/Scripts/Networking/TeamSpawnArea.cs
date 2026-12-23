@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 // Marker object for a team's spawn region. Child transforms are the actual
@@ -12,7 +13,7 @@ public class TeamSpawnArea : MonoBehaviour
     {
         centre = Vector3.zero;
 
-        foreach (TeamSpawnArea area in FindObjectsByType<TeamSpawnArea>(FindObjectsSortMode.None))
+        foreach (TeamSpawnArea area in FindObjectsByType<TeamSpawnArea>())
         {
             if (area.team != team)
             {
@@ -40,23 +41,34 @@ public class TeamSpawnArea : MonoBehaviour
 
     public static Transform GetSpawnPoint(Team team)
     {
-        TeamSpawnArea[] areas = FindObjectsByType<TeamSpawnArea>(FindObjectsSortMode.None);
+        List<Transform> points = GetSpawnPoints(team);
+        return points.Count > 0 ? points[Random.Range(0, points.Count)] : null;
+    }
 
-        foreach (TeamSpawnArea area in areas)
+    public static List<Transform> GetSpawnPoints(Team team)
+    {
+        var points = new List<Transform>();
+
+        foreach (TeamSpawnArea area in FindObjectsByType<TeamSpawnArea>())
         {
             if (area.team != team)
             {
                 continue;
             }
 
-            if (area.transform.childCount == 0)
+            foreach (Transform point in area.transform)
             {
-                return area.transform;
+                points.Add(point);
             }
 
-            return area.transform.GetChild(Random.Range(0, area.transform.childCount));
+            if (points.Count == 0)
+            {
+                points.Add(area.transform);
+            }
+
+            break;
         }
 
-        return null;
+        return points;
     }
 }

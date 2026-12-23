@@ -143,12 +143,14 @@ public class ObjectiveUI : MonoBehaviour
             return neutralColor;
         }
 
-        if (localPlayerTeam == null)
+        Team mine = ClassSelectHud.HudTeam(localPlayerTeam);
+
+        if (mine == Team.Neutral)
         {
             return neutralColor;
         }
 
-        return team == localPlayerTeam.team ? friendlyColor : enemyColor;
+        return team == mine ? friendlyColor : enemyColor;
     }
 
     private PlayerTeam FindLocalPlayerTeam()

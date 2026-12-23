@@ -125,6 +125,7 @@ public static partial class MapBuilder
                 if (board != null)
                 {
                     board.transform.rotation = rotation;
+                    board.transform.localScale = Vector3.Scale(board.transform.localScale, new Vector3(2f, 1f, 1f)); // as wide as those a player lays
                 }
             }
         }

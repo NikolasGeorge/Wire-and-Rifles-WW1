@@ -98,12 +98,8 @@ public class PlayerItemSlots : MonoBehaviour
     {
         UpdateSwing(); // one under way lands, whatever is on the screen
 
-        if (Keyboard.current == null || Mouse.current == null || PauseMenu.IsOpen || ChatBox.BlocksInput)
-        {
-            StopKit();
-            return;
-        }
-
+        // Before anything on the screen may stand in the way: he can fall with
+        // the menu or the chat open.
         if (health != null && health.State != PlayerLifeState.Alive)
         {
             // Dying mid-cook has to clear the latch, or the next life would
@@ -125,6 +121,24 @@ public class PlayerItemSlots : MonoBehaviour
                 rifle.enabled = false;
             }
 
+            return;
+        }
+
+        if (Keyboard.current == null || Mouse.current == null)
+        {
+            StopKit();
+            return;
+        }
+
+        // The fuse burns whatever is open, so letting go always throws.
+        if (cooking)
+        {
+            UpdateCooking();
+        }
+
+        if (PauseMenu.IsOpen || ChatBox.BlocksInput)
+        {
+            StopKit();
             return;
         }
 
@@ -402,28 +416,26 @@ public class PlayerItemSlots : MonoBehaviour
 
     private void HandleGrenadeInput()
     {
-        if (setup == null)
+        if (setup == null || cooking)
         {
             return;
         }
 
-        if (!cooking)
+        if (Mouse.current.leftButton.wasPressedThisFrame && setup.GrenadesIn(activeSlot) > 0)
         {
-            if (Mouse.current.leftButton.wasPressedThisFrame && setup.GrenadesIn(activeSlot) > 0)
-            {
-                cooking = true;
-                cookStartTime = Time.time;
-                setup.RequestBeginCook(activeSlot);
+            cooking = true;
+            cookStartTime = Time.time;
+            setup.RequestBeginCook(activeSlot);
 
-                // The pin is the player's only cue the fuse has started.
-                ProceduralAudio.PlayAt(ProceduralAudio.PinPull, playerCamera != null
-                    ? playerCamera.transform.position
-                    : transform.position, 0.7f);
-            }
-
-            return;
+            // The pin is the player's only cue the fuse has started.
+            ProceduralAudio.PlayAt(ProceduralAudio.PinPull, playerCamera != null
+                ? playerCamera.transform.position
+                : transform.position, 0.7f);
         }
+    }
 
+    private void UpdateCooking()
+    {
         // The server owns the fuse and will have detonated it in-hand by now;
         // just stop tracking locally.
         if (CookedSeconds >= GrenadeArc.FuseSeconds)
@@ -432,7 +444,8 @@ public class PlayerItemSlots : MonoBehaviour
             return;
         }
 
-        if (Mouse.current.leftButton.wasReleasedThisFrame)
+        // Not "released this frame": that one frame may have been missed.
+        if (!Mouse.current.leftButton.isPressed)
         {
             ThrowGrenade(Charge01);
             cooking = false;
@@ -459,6 +472,8 @@ public class PlayerItemSlots : MonoBehaviour
         setup.RequestThrowGrenade(origin, velocity);
     }
 
+    private float nextCrateThrow;
+
     private void UseEquipment(EquipmentType equipment)
     {
         // The flare gun: fires a flare that arcs up and drifts down,
@@ -475,6 +490,14 @@ public class PlayerItemSlots : MonoBehaviour
 
         if (crateType != null && playerCamera != null)
         {
+            // The server's own wait, and a little for the way there.
+            if (Time.time < nextCrateThrow)
+            {
+                ShowKitMessage("NEXT BOX IN " + Mathf.CeilToInt(nextCrateThrow - Time.time) + "s");
+                return;
+            }
+
+            nextCrateThrow = Time.time + PlayerNetworkSetup.CrateThrowSeconds + 0.2f;
             Vector3 origin = playerCamera.transform.position + playerCamera.transform.forward * 0.4f;
             Vector3 velocity = playerCamera.transform.forward * 12f + Vector3.up * 2.5f;
             setup.RequestThrowSupplyCrate(origin, velocity, crateType.Value);
@@ -487,7 +510,7 @@ public class PlayerItemSlots : MonoBehaviour
     }
 
     // ---- Bandages and the ammo pouch ----
-    // Bandages (+15 HP, regen starts again at once): hold LMB for yourself,
+    // Bandages (+15 HP and 15 more over 15 s, regen starts again at once): hold LMB for yourself,
     // hold RMB for the teammate you look at, who is done quicker. The ammo
     // pouch (one clip, fills again in a second per round): LMB for yourself,
     // RMB hands it to him. Checked here first, so what would do nothing says
@@ -506,6 +529,11 @@ public class PlayerItemSlots : MonoBehaviour
 
     private void StopKit()
     {
+        if (kitHeld)
+        {
+            ShowHands(HeldAction.None);
+        }
+
         kitHeld = false;
         kitMate = null;
         mateInReach = null;
@@ -536,7 +564,7 @@ public class PlayerItemSlots : MonoBehaviour
 
                 if (!kitOnMate)
                 {
-                    ShowKitMessage("BANDAGED  +" + FieldKitRules.BandageHeal.ToString("0") + " HP");
+                    ShowKitMessage("BANDAGED" + FieldKitRules.BandageWords);
                 }
 
                 KitUsed();
@@ -568,6 +596,7 @@ public class PlayerItemSlots : MonoBehaviour
             kitOnMate = onMate;
             kitMate = mate;
             kitStarted = Time.time;
+            ShowHands(onMate ? HeldAction.BandageMate : HeldAction.Bandage);
             setup.RequestBeginBandage(mate != null ? mate.NetworkObject : null);
         }
         else
@@ -576,6 +605,17 @@ public class PlayerItemSlots : MonoBehaviour
             setup.RequestUseAmmoPouch(mate != null ? mate.NetworkObject : null);
             KitUsed();
         }
+    }
+
+    private void ShowHands(HeldAction task)
+    {
+        if (View != null)
+        {
+            View.PlayHands(task);
+        }
+
+        setup.ShowHands(task);
+        SoldierTracks.NoteHands(setup, task);
     }
 
     private void KitUsed()
@@ -623,7 +663,8 @@ public class PlayerItemSlots : MonoBehaviour
             PlayerNetworkSetup hit = mateHits[i].collider.GetComponentInParent<PlayerNetworkSetup>();
 
             if (hit == null || hit == setup || hit.AssignedTeam != setup.AssignedTeam || mateHits[i].distance >= nearest
-                || !hit.TryGetComponent(out PlayerNetworkHealth mateHealth) || mateHealth.State != PlayerLifeState.Alive)
+                || !hit.TryGetComponent(out PlayerNetworkHealth mateHealth) || mateHealth.State != PlayerLifeState.Alive
+                || !ServerValidation.CanTouch(eye.position, mateHits[i]))
             {
                 continue;
             }
@@ -753,7 +794,16 @@ public class PlayerItemSlots : MonoBehaviour
         // The sounds are played off the client's own raycast so the blow lands
         // on the ear at the same instant it lands on screen; waiting for the
         // server to confirm would make every hit feel late.
-        if (Physics.Raycast(ray, out RaycastHit hit, range, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        bool struck = SoldierHitboxes.Raycast(ray, out RaycastHit hit, range, out _);
+        FortificationStructure wire = WireStruck(ray, struck ? hit.distance : range, out float wireAt);
+
+        if (wire != null)
+        {
+            hitPoint = ray.GetPoint(wireAt);
+            structureId = wire.id;
+            ProceduralAudio.PlayAt(ProceduralAudio.MeleeHard, hitPoint, 0.7f);
+        }
+        else if (struck)
         {
             hitPoint = hit.point;
 
@@ -806,6 +856,27 @@ public class PlayerItemSlots : MonoBehaviour
         }
     }
 
+    // Between the strands there is nothing solid, but a blade that wide catches
+    // on them: enemy wire counts as a whole.
+    private FortificationStructure WireStruck(Ray view, float range, out float at)
+    {
+        FortificationStructure struck = null;
+        at = range;
+
+        foreach (FortificationStructure structure in FortificationStructure.All)
+        {
+            if (structure.complete && FortificationManager.IsWire(structure.type) && structure.team != setup.AssignedTeam
+                && (structure.transform.position - view.origin).sqrMagnitude < 25f
+                && structure.IsOn(view, out float distance) && distance < at)
+            {
+                struck = structure;
+                at = distance;
+            }
+        }
+
+        return struck;
+    }
+
     // Practice dummies run the older HealthComponent rather than the
     // networked one, so the server's melee path never sees them (WAR-21).
     // Like the rifle, the swing is applied to this client's own copy.
@@ -846,10 +917,13 @@ public class PlayerItemSlots : MonoBehaviour
             return;
         }
 
+        Matrix4x4 previousMatrix = GUI.matrix;
+        GuiScale.Begin();
+
         float barWidth = 220f;
         float barHeight = 10f;
-        float x = (Screen.width - barWidth) * 0.5f;
-        float y = Screen.height * 0.66f;
+        float x = (GuiScale.Width - barWidth) * 0.5f;
+        float y = GuiScale.Height * 0.66f;
 
         float fuseLeft01 = Mathf.Clamp01(1f - CookedSeconds / GrenadeArc.FuseSeconds);
 
@@ -861,7 +935,7 @@ public class PlayerItemSlots : MonoBehaviour
         };
         labelStyle.normal.textColor = Color.white;
 
-        GUI.Label(new Rect(0f, y - 20f, Screen.width, 18f),
+        GUI.Label(new Rect(0f, y - 20f, GuiScale.Width, 18f),
             "THROW POWER   —   FUSE " + (GrenadeArc.FuseSeconds - CookedSeconds).ToString("0.0") + "s", labelStyle);
 
         // Power.
@@ -878,6 +952,7 @@ public class PlayerItemSlots : MonoBehaviour
         GUI.DrawTexture(new Rect(x, fuseY, barWidth * fuseLeft01, barHeight), Texture2D.whiteTexture);
 
         GUI.color = Color.white;
+        GUI.matrix = previousMatrix;
     }
 
     // ---- HUD: slot list bottom-right, stacked above the ammo counter ----
@@ -885,6 +960,16 @@ public class PlayerItemSlots : MonoBehaviour
     private AmmoUI ammoUI;
     private float ammoLookupTime = -10f;
     private readonly Vector3[] ammoCorners = new Vector3[4];
+
+    private void Awake()
+    {
+        useGUILayout = false; // fixed rects only: the layout pass would be garbage every frame
+    }
+
+    private static readonly GameAction[] SlotKeys =
+    {
+        GameAction.Slot1, GameAction.Slot2, GameAction.Slot3, GameAction.Slot4, GameAction.Slot5
+    };
 
     private void OnGUI()
     {
@@ -898,7 +983,7 @@ public class PlayerItemSlots : MonoBehaviour
 
         var labels = new List<string>
         {
-            "RIFLE",
+            rifle != null && rifle.weaponData != null ? rifle.weaponData.weaponName.ToUpper() : "RIFLE",
             GrenadeLabel(SoldierPoseRules.GrenadeSlot),
             LoadoutData.GetDigToolName(setup.AssignedDigTool).ToUpper()
         };
@@ -938,10 +1023,12 @@ public class PlayerItemSlots : MonoBehaviour
                 GuiScale.RoundedBox(new Rect(row.x, row.y + 1f, row.width, row.height - 2f), new Color(1f, 1f, 1f, 0.12f), 5f);
             }
 
-            Rect key = new Rect(row.xMax - 12f - keySize, row.y + (rowHeight - keySize) * 0.5f, keySize, keySize);
+            string keyName = GameSettings.ShortName(SlotKeys[slots[i] - 1]);
+            float keyWidth = keySize + Mathf.Max(0, keyName.Length - 2) * 8f;
+            Rect key = new Rect(row.xMax - 12f - keyWidth, row.y + (rowHeight - keySize) * 0.5f, keyWidth, keySize);
             GuiScale.RoundedBox(key, isActive ? new Color(1f, 0.78f, 0.3f, 0.95f) : new Color(1f, 1f, 1f, 0.18f), 4f);
             keyStyle.normal.textColor = isActive ? new Color(0.1f, 0.08f, 0.05f) : new Color(1f, 1f, 1f, 0.7f);
-            GUI.Label(key, slots[i].ToString(), keyStyle);
+            GUI.Label(key, keyName, keyStyle);
 
             labelStyle.fontStyle = isActive ? FontStyle.Bold : FontStyle.Normal;
             labelStyle.fontSize = isActive ? 16 : 14;
@@ -977,6 +1064,8 @@ public class PlayerItemSlots : MonoBehaviour
             case EquipmentType.AmmoPouch:
                 return setup.AmmoPouchesLeft > 0 ? name + "  x" + setup.AmmoPouchesLeft
                     : name + "  " + Mathf.CeilToInt(setup.AmmoPouchRechargeLeft) + "s";
+            case EquipmentType.FlareGun:
+                return setup.FlareReady ? name : name + "  " + Mathf.CeilToInt(setup.FlareRechargeLeft) + "s";
             default: return name;
         }
     }

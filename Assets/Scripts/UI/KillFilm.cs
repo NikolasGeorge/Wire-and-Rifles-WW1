@@ -15,6 +15,7 @@ public sealed class KillClip
     public float To;               // when the photograph was taken
     public SoldierTrack Killer;    // null: a garrison soldier, from his window
     public SoldierTrack Victim;
+    public bool CloseUp;           // the camera stands there from the start, on the man
     public FlightTrack Flight;     // the grenade or shell the camera follows
     public readonly List<SoldierTrack> Others = new List<SoldierTrack>();
 
@@ -123,8 +124,6 @@ public class KillFilm : MonoBehaviour
     public float SecondsLeft => Over ? 0f : clip.To - time;
     public float Flash => clip.Flight != null ? KillFilmRules.BlastFlash(time) : 0f;
 
-    public static double Cost, MakeCost; public static int Made; //TEMP
-    public string Info => "from " + clip.From.ToString("0.00") + " to " + clip.To.ToString("0.00") + " others " + clip.Others.Count + " cast " + cast.Count + " acts " + (clip.Killer != null ? clip.Killer.Acts.Count : -1) + "/" + clip.Victim.Acts.Count + " fall " + string.Join(",", clip.Victim.Acts.FindAll(a => a.Kind == SoldierActKind.Fall || a.Kind == SoldierActKind.Helmet).ConvertAll(a => a.Kind + " " + a.Number + " at " + a.Time.ToString("0.00"))) + " fallen " + victim.HasFallen + " blasts " + clip.Blasts.Count + " start " + (clip.Flight != null ? clip.Flight.StartsAt : 0f) + " t " + time.ToString("0.00") + " fov " + lens.fieldOfView.ToString("0.0"); //TEMP
     private KillClip clip;
     private float time;
     private float nextFrame;
@@ -206,9 +205,7 @@ public class KillFilm : MonoBehaviour
 
     private SoldierStandIn Cast(SoldierTrack man)
     {
-        var watch = System.Diagnostics.Stopwatch.StartNew(); //TEMP
         SoldierStandIn standIn = SoldierStandIn.Make(man, transform, time);
-        MakeCost += watch.Elapsed.TotalMilliseconds; Made++; //TEMP
 
         if (standIn != null)
         {
@@ -221,7 +218,7 @@ public class KillFilm : MonoBehaviour
     // Everyone as he is now, and the bodies: not in a film of before.
     private void FindNow()
     {
-        foreach (PlayerNetworkSetup man in FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None))
+        foreach (PlayerNetworkSetup man in FindObjectsByType<PlayerNetworkSetup>())
         {
             if (man.remoteBody != null)
             {
@@ -234,7 +231,7 @@ public class KillFilm : MonoBehaviour
             }
         }
 
-        foreach (HelmetPopOff helmet in FindObjectsByType<HelmetPopOff>(FindObjectsSortMode.None))
+        foreach (HelmetPopOff helmet in FindObjectsByType<HelmetPopOff>())
         {
             if (helmet.IsOff && helmet.GetComponentInParent<GarrisonBody>() == null)
             {
@@ -243,12 +240,10 @@ public class KillFilm : MonoBehaviour
         }
 
         // What is still in the air from the blast itself: it has yet to come.
-        GrenadeVisuals visuals = GrenadeVisuals.Load();
-        string cloud = visuals != null && visuals.smokeFx != null ? visuals.smokeFx.name : null;
-
-        foreach (ParticleSystemRenderer dust in FindObjectsByType<ParticleSystemRenderer>(FindObjectsSortMode.None))
+        // Not the clouds of smoke and gas (Prefabs/Effects), nor the weather.
+        foreach (ParticleSystemRenderer dust in FindObjectsByType<ParticleSystemRenderer>())
         {
-            if (dust.GetComponentInParent<FrontAmbience>() == null && (cloud == null || !dust.transform.root.name.StartsWith(cloud)))
+            if (dust.GetComponentInParent<FrontAmbience>() == null && !dust.transform.root.name.Contains("Cloud"))
             {
                 now.Add(dust);
             }
@@ -286,7 +281,7 @@ public class KillFilm : MonoBehaviour
         {
             if (man.Play(time, out SoldierTrack.Sample at) && !(man == killer && LooksThroughScope(at)))
             {
-                MuzzleFlash(man, Ahead(at));
+                GunFlash(man, Ahead(at));
             }
         }
 
@@ -357,7 +352,15 @@ public class KillFilm : MonoBehaviour
         Vector3 direction;
         float fieldOfView;
 
-        if (clip.Flight == null || inHisEyes)
+        if (clip.CloseUp)
+        {
+            // It has him from the start, and turns after him.
+            eye = clip.Eye;
+            look = Vector3.Slerp(look, (body + Vector3.up * 0.35f - eye).normalized, Frames == 0 ? 1f : 1f - Mathf.Exp(-12f * KillFilmRules.FrameSeconds));
+            direction = Vector3.Slerp(look, clip.Direction.normalized, KillFilmRules.Settled(time, clip.To));
+            fieldOfView = clip.FieldOfView;
+        }
+        else if (clip.Flight == null || inHisEyes)
         {
             LookThroughEyes(body, out eye, out direction, out fieldOfView, out scoped, out thinned);
             thrownFrom = eye;
@@ -413,9 +416,19 @@ public class KillFilm : MonoBehaviour
             direction = Vector3.Slerp(thrownAlong.normalized, direction.normalized, left);
         }
 
-        float arrived = KillFilmRules.Arrived(time);
+        float arrived = KillFilmRules.Arrived(time, flight.RestsAt);
         eye = KillPhotos.AboveGround(Vector3.Lerp(eye, clip.Eye, arrived), 0.3f);
-        direction = Vector3.Slerp(direction.normalized, clip.Direction.normalized, arrived);
+
+        // Where the photograph points, he is in the air. Until it goes off: the
+        // grenade, and the man over it.
+        Vector3 there = clip.Direction.normalized;
+
+        if (!flight.IsShell)
+        {
+            there = Vector3.Slerp((flight.End + Vector3.up * 0.75f - clip.Eye).normalized, there, KillFilmRules.Settled(time, clip.To));
+        }
+
+        direction = Vector3.Slerp(direction.normalized, there, arrived);
         fieldOfView = Mathf.Lerp(KillFilmRules.FollowFov, clip.FieldOfView, arrived);
 
         if (time > 0f)
@@ -477,7 +490,7 @@ public class KillFilm : MonoBehaviour
     {
         lens.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(direction));
         lens.fieldOfView = fieldOfView;
-        lens.nearClipPlane = clip.Flight != null ? (inHisEyes ? 0.05f : 0.15f) : KillPhotoRules.NearClip(killer != null && !scoped, fieldOfView);
+        lens.nearClipPlane = clip.CloseUp ? 0.1f : clip.Flight != null ? (inHisEyes ? 0.05f : 0.15f) : KillPhotoRules.NearClip(killer != null && !scoped, fieldOfView);
         lens.targetTexture = picture;
 
         // On stage: the stand-ins, not the men of today.
@@ -510,9 +523,7 @@ public class KillFilm : MonoBehaviour
 
         float fog = RenderSettings.fogDensity;
         RenderSettings.fogDensity = Mathf.Lerp(fog, thinFog, thinned);
-        var watch = System.Diagnostics.Stopwatch.StartNew(); //TEMP
         lens.Render();
-        Cost += watch.Elapsed.TotalMilliseconds; //TEMP
         RenderSettings.fogDensity = fog;
         lens.targetTexture = null;
 
@@ -548,31 +559,20 @@ public class KillFilm : MonoBehaviour
     }
 
     // The gun's own flash, drawn in the film alone.
-    private void MuzzleFlash(SoldierStandIn man, Vector3 ahead)
+    private void GunFlash(SoldierStandIn man, Vector3 ahead)
     {
         if (flashPrefab == null)
         {
             return;
         }
 
-        GameObject flash = Stage(Instantiate(flashPrefab, man.Muzzle(ahead), Quaternion.LookRotation(ahead), transform));
+        // Smaller right before the killer's eyes: drawn nearer still.
+        GameObject flash = MuzzleFlash.Show(flashPrefab, man.Gun, man.Muzzle(ahead), ahead, man == killer ? 0.4f : 1f);
 
-        foreach (ParticleSystem system in flash.GetComponentsInChildren<ParticleSystem>())
+        if (flash != null)
         {
-            ParticleSystem.MainModule main = system.main;
-            main.loop = false;
-
-            // Right before his eyes, and drawn nearer still.
-            if (man == killer)
-            {
-                main.startSizeMultiplier *= 0.4f;
-            }
-
-            system.Clear();
-            system.Play();
+            Stage(flash);
         }
-
-        Destroy(flash, 0.25f);
     }
 
     // An effect for the film alone: no light or sound in the world of today.

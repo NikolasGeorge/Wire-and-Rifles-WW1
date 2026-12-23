@@ -218,6 +218,7 @@ public static partial class SoldierAnimationSetup
         SetUpEquipmentModels(log);
         FitItems(visuals, soldier, refit, log);
         FitFirstPersonGrips(visuals, hands, log);
+        FitReloads(visuals, AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefab).GetComponent<BoltActionRifle>(), log);
         EditorUtility.SetDirty(visuals);
         AssetDatabase.SaveAssets();
 
@@ -464,7 +465,6 @@ public static partial class SoldierAnimationSetup
             ("Shoot", "Male/Combat/Rifle/HumanM@Rifle_Aim01_Shoot01", 0.8f, 1f),
             ("PistolShoot", PistolShootClip, 0.8f, 1f),
             ("Throw", ThrowClip, 0.85f, 1f),
-            ("Swing", ThrowClip, 0.8f, 1.4f),
         })
         {
             AnimatorState shot = upperMachine.AddState(name);
@@ -1593,7 +1593,7 @@ public static partial class SoldierAnimationSetup
             ("throw", () => { Carry(visuals, soldier, rifleman); soldier.Pose(Vector2.zero, false, 0f, 0f, "Throw", 0.4f, HeldStance.Grenade, 2); }, Front),
             ("shovel, rifle on back", () => { Carry(visuals, soldier, rifleman); soldier.Pose(Vector2.zero, false, 0f, 0f, null, 0f, HeldStance.Tool, 3); }, Back),
             ("shovel walk", () => { Carry(visuals, soldier, rifleman); soldier.Pose(new Vector2(0f, walk), false, 0f, 0f, null, 0f, HeldStance.Tool, 3); }, Front),
-            ("shovel swing", () => { Carry(visuals, soldier, rifleman); soldier.Pose(Vector2.zero, false, 0f, 0f, "Swing", 0.4f, HeldStance.Tool, 3); }, Front),
+            ("shovel swing", () => { Carry(visuals, soldier, rifleman); soldier.Pose(Vector2.zero, false, 0f, 0f, null, 0f, HeldStance.Tool, 3, HeldAction.Swing, 0.4f); }, Front),
             ("ammo crate", () => { Carry(visuals, soldier, rifleman); soldier.Pose(Vector2.zero, false, 0f, 0f, null, 0f, HeldStance.Kit, 4); }, Front),
             ("flare pistol aim", () => { Carry(visuals, soldier, pistolman); soldier.Pose(Vector2.zero, true, 0f, 0f, null, 0f, HeldStance.Pistol, 4); }, Front),
             ("smoke grenade", () => { Carry(visuals, soldier, Kit(rifle, Item(WeaponVisuals.GrenadeItemId(GrenadeType.Smoke)), null)); soldier.Pose(Vector2.zero, false, 0f, 0f, null, 0f, HeldStance.Grenade, 2); }, Front),

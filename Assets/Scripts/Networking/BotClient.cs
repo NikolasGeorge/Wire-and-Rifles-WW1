@@ -32,6 +32,9 @@ public class BotClient : MonoBehaviour
 
     private static readonly RaycastHit[] lineHits = new RaycastHit[16];
 
+    // This process is a test bot, not a player.
+    public static bool Running { get; private set; }
+
     private ServerLaunchOptions options;
     private NetworkManager manager;
 
@@ -86,6 +89,7 @@ public class BotClient : MonoBehaviour
         GameObject host = new GameObject("BotClient");
         DontDestroyOnLoad(host);
         host.AddComponent<BotClient>().options = launch;
+        Running = true;
     }
 
     private void Start()
@@ -111,7 +115,6 @@ public class BotClient : MonoBehaviour
         Application.targetFrameRate = BotFrameRate;
         QualitySettings.vSyncCount = 0;
         AudioListener.volume = 0f;
-        AudioListener.pause = true;
 
         // In memory only: a bot must not overwrite the real player's saved name.
         string botName = string.IsNullOrEmpty(options.Name) ? "Bot " + random.Next(100, 1000) : options.Name;
@@ -223,6 +226,7 @@ public class BotClient : MonoBehaviour
         {
             connecting = false;
             me = null;
+            Debug.Log("[Bot] Disconnected.");
 
             // Wrong version or password will not fix itself: stop instead of
             // knocking on the server forever.
@@ -297,7 +301,7 @@ public class BotClient : MonoBehaviour
 
         nextFindPlayer = Time.unscaledTime + 0.5f;
 
-        foreach (PlayerNetworkSetup setup in FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None))
+        foreach (PlayerNetworkSetup setup in FindObjectsByType<PlayerNetworkSetup>())
         {
             if (setup.IsOwner)
             {
@@ -497,7 +501,7 @@ public class BotClient : MonoBehaviour
 
     private ObjectiveCaptureZone ChooseObjective()
     {
-        ObjectiveCaptureZone[] zones = FindObjectsByType<ObjectiveCaptureZone>(FindObjectsSortMode.None);
+        ObjectiveCaptureZone[] zones = FindObjectsByType<ObjectiveCaptureZone>();
 
         if (zones.Length == 0)
         {
@@ -586,7 +590,7 @@ public class BotClient : MonoBehaviour
         enemy = null;
         float bestDistance = EngageRange;
 
-        foreach (PlayerNetworkSetup other in FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None))
+        foreach (PlayerNetworkSetup other in FindObjectsByType<PlayerNetworkSetup>())
         {
             if (other == me || other.AssignedTeam == me.AssignedTeam || other.AssignedTeam == Team.Neutral)
             {

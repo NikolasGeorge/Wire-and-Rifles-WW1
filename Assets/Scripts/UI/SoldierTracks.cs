@@ -34,7 +34,7 @@ public class SoldierTracks : MonoBehaviour
         {
             nextLook = Time.time + 0.5f;
 
-            foreach (PlayerNetworkSetup man in FindObjectsByType<PlayerNetworkSetup>(FindObjectsSortMode.None))
+            foreach (PlayerNetworkSetup man in FindObjectsByType<PlayerNetworkSetup>())
             {
                 if (!tracks.ContainsKey(man) && man.NetworkObject != null && man.IsClientInitialized)
                 {
@@ -98,7 +98,7 @@ public class SoldierTracks : MonoBehaviour
     public static FlightTrack FindFlight(KillCause cause, Vector3 blast, float hitAt)
     {
         FlightTrack best = null;
-        float nearest = 6f;
+        float nearest = cause == KillCause.Shell ? 6f : 15f;
 
         if (instance != null && cause != KillCause.Shot)
         {
@@ -148,10 +148,18 @@ public class SoldierTracks : MonoBehaviour
 
     public static void NoteSwing(PlayerNetworkSetup man) => Of(man)?.Note(new SoldierAct { Kind = SoldierActKind.Swing });
 
+    public static void NoteHands(PlayerNetworkSetup man, HeldAction task) => Of(man)?.Note(new SoldierAct { Kind = SoldierActKind.Hands, Number = (int)task });
+
     // turn: from how he stood to how he lies (FitFall).
     public static void NoteFall(PlayerNetworkSetup man, int fall, Quaternion turn)
     {
         Of(man)?.Note(new SoldierAct { Kind = SoldierActKind.Fall, Number = fall, Turn = turn });
+    }
+
+    // Gone limp (SoldierRagdoll.Go): the film throws its own the same way.
+    public static void NoteRagdoll(PlayerNetworkSetup man, Vector3 walking, Vector3 push, bool head, int seed)
+    {
+        Of(man)?.Note(new SoldierAct { Kind = SoldierActKind.Ragdoll, Walking = walking, Away = push, Flag = head, Number = seed });
     }
 
     public static void NoteHelmet(PlayerNetworkSetup man, Vector3 away)
@@ -181,16 +189,51 @@ public sealed class FlightTrack
     // there.
     public float StartsAt => IsShell ? float.MinValue : times[0] - EndedAt;
 
+    // When it stopped rolling, likewise.
+    public float RestsAt
+    {
+        get
+        {
+            int last = points.Count - 1;
+
+            while (!IsShell && last > 0 && (points[last - 1] - End).sqrMagnitude < 0.09f)
+            {
+                last--;
+            }
+
+            return IsShell ? 0f : times[last] - EndedAt;
+        }
+    }
+
     public void Add(Vector3 at)
     {
         points.Add(at);
         times.Add(Time.time);
     }
 
+    // The server's went off there. This client's copy of it may have bounced
+    // another way: led over to the right spot, the more the nearer the end.
+    public void LeadTo(Vector3 blast)
+    {
+        Vector3 off = blast - End;
+
+        for (int i = 1; i < points.Count; i++)
+        {
+            points[i] += off * (i / (points.Count - 1f));
+        }
+
+        FindWay();
+    }
+
     public void Burst()
     {
         EndedAt = Time.time;
 
+        FindWay();
+    }
+
+    private void FindWay()
+    {
         if (!IsShell)
         {
             Way = End - points[0];
@@ -225,7 +268,7 @@ public sealed class FlightTrack
     }
 }
 
-public enum SoldierActKind { Shot, Reload, Throw, Swing, Fall, Helmet }
+public enum SoldierActKind { Shot, Reload, Throw, Swing, Fall, Ragdoll, Helmet, Hands }
 
 public struct SoldierAct
 {
@@ -236,6 +279,7 @@ public struct SoldierAct
     public int Number;
     public Quaternion Turn;
     public Vector3 Away;
+    public Vector3 Walking;
 }
 
 // One man, one life: who he is and his last seconds.

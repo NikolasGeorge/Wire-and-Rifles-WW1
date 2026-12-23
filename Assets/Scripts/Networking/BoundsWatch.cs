@@ -21,6 +21,7 @@ public class BoundsWatch : MonoBehaviour
 
     private void Awake()
     {
+        useGUILayout = false; // fixed rects only: the layout pass would be garbage every frame
         health = GetComponent<PlayerNetworkHealth>();
     }
 

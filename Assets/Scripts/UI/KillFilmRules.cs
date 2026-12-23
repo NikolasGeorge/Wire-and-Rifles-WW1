@@ -9,14 +9,15 @@ public enum KillCause : byte
 {
     Shot,
     Grenade,
-    Shell
+    Shell,
+    Gas // nothing to follow, and nobody was looking: the man himself, close
 }
 
 public static class KillFilmRules
 {
     public const float SecondsBefore = 3f;   // seen on the page before the hit
     public const float ShortestSeconds = 1f; // less was recorded: the photograph alone
-    public const float KeepSeconds = 5f;     // remembered of every man
+    public const float KeepSeconds = 5.5f;   // remembered of every man
     public const float SampleSeconds = 0.05f;
     public const float FrameSeconds = 1f / 18f; // as the newsreels ran
     public const int MostOthers = 6;         // men in it besides the two
@@ -84,6 +85,11 @@ public static class KillFilmRules
             return KillCause.Grenade;
         }
 
+        if (method == "Gas" || method == "Gas shell")
+        {
+            return KillCause.Gas;
+        }
+
         for (int i = 0; i < StrikeRules.Count; i++)
         {
             if (StrikeRules.Get((StrikeType)i).KillLabel == method)
@@ -102,8 +108,9 @@ public static class KillFilmRules
     public static float LeftTheHand(float sinceThrown) => Smooth(sinceThrown / LeaveHandSeconds);
 
     // It pulls up as the thing comes down: at rest where the photograph is
-    // taken from when it bursts (time 0).
-    public static float Arrived(float time) => Smooth((time + ArriveSeconds) / ArriveSeconds);
+    // taken from when it bursts (time 0). A grenade that lies still sooner
+    // (restsAt) is left lying, with the man over it in the picture.
+    public static float Arrived(float time, float restsAt = 0f) => Smooth((time - Math.Min(-ArriveSeconds, restsAt)) / ArriveSeconds);
 
     // How far from the spot between the blast and the man the photograph is
     // taken: both of them in it.

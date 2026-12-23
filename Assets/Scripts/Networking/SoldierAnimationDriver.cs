@@ -156,6 +156,11 @@ public class SoldierAnimationDriver : MonoBehaviour
         public float stowScale;
         public bool toEyes;
         public Vector3 eyePoint;
+
+        // For a blow with it: which way it runs, measured once.
+        public bool edged;
+        public ToolShape tool;
+        public float swungAt;
     }
 
     private readonly Prop[] props = new Prop[SoldierPoseRules.MaxSlot + 1]; // by slot, 1-5
@@ -167,6 +172,9 @@ public class SoldierAnimationDriver : MonoBehaviour
     private PlayerNetworkHealth health;
     private PlayerNetworkSetup setup;
     private Vector3 lastPosition;
+
+    // How fast he is moving over the ground (SoldierRagdoll).
+    public Vector3 Velocity { get; private set; }
     private bool hasLastPosition;
     private int holdLayer = -1, leftGripLayer = -1, rightGripLayer = -1, upperLayer = -1;
     private float holdWeight, rightGripWeight, leftHandWeight, eyeWeight;
@@ -179,6 +187,7 @@ public class SoldierAnimationDriver : MonoBehaviour
     private int actionStrokes = 1;
     private bool actionBolt;
     private float pendingBoltAt = -1f, pendingBoltSeconds;
+    private HeldAction pendingBolt = HeldAction.Bolt; // or the pump
     private bool throwHeld, thrownOut, hasThrowSpeed;
     private HeldAction previewAction;
     private float previewTime;
@@ -189,8 +198,12 @@ public class SoldierAnimationDriver : MonoBehaviour
     private static readonly int MoveZId = Animator.StringToHash("MoveZ");
     private static readonly int AimId = Animator.StringToHash("Aim");
     private static readonly int StanceId = Animator.StringToHash("Stance");
+    private const float ThrowClipSeconds = 2.333f;
+
+    // The grenade flies the moment he lets go: the arm must not come after it
+    // (this fast, the rest takes as long as in first person).
+    private const float ThrowPace = 1.8f;
     private static readonly int ThrowId = Animator.StringToHash("Throw");
-    private static readonly int SwingId = Animator.StringToHash("Swing");
     private static readonly int ThrowSpeedId = Animator.StringToHash("ThrowSpeed");
 
     // ---- Falling and getting hit (clips put in by SoldierAnimationSetup) ----
@@ -508,6 +521,7 @@ public class SoldierAnimationDriver : MonoBehaviour
         }
 
         lastPosition = position;
+        Velocity = velocity;
         hasLastPosition = true;
 
         Quaternion yaw = Quaternion.Euler(0f, movementRoot.eulerAngles.y, 0f);
@@ -549,7 +563,7 @@ public class SoldierAnimationDriver : MonoBehaviour
 
             if (action != HeldAction.Reload && action != HeldAction.Draw)
             {
-                StartAction(HeldAction.Bolt, pendingBoltSeconds);
+                StartAction(pendingBolt, pendingBoltSeconds);
             }
         }
 
@@ -560,6 +574,34 @@ public class SoldierAnimationDriver : MonoBehaviour
         }
 
         ApplyToAnimator(dt);
+    }
+
+    // Straight into the pose he is in, having been switched off till now: the
+    // player's own soldier as he dies (PlayerNetworkHealth).
+    public void SnapToPose()
+    {
+        if (animator == null || rightHand == null)
+        {
+            Start();
+        }
+
+        ushort pose = poseSource != null ? poseSource() : setup != null ? setup.PoseBits : (ushort)0;
+        HeldSlot = SoldierPoseRules.HeldSlot(pose);
+        Sprinting = SoldierPoseRules.IsSprinting(pose);
+        Aiming = SoldierPoseRules.IsAiming(pose);
+        CrouchWeight = SoldierPoseRules.IsCrouching(pose) ? 1f : 0f;
+        PitchDegrees = Sprinting ? 0f : SoldierPoseRules.Pitch(pose);
+        action = HeldAction.None;
+        animator.enabled = true;
+
+        // Twice: the arms and the aim blend into each other.
+        for (int i = 0; i < 2; i++)
+        {
+            ApplyToAnimator(0f);
+            animator.Update(0.3f);
+        }
+
+        PostAnimate();
     }
 
     // Stance, aim and layer weights. dt 0 = snap (editor previews).
@@ -590,16 +632,18 @@ public class SoldierAnimationDriver : MonoBehaviour
         }
 
         Prop held = heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot ? props[heldSlot] : null;
-        bool busy = upperLayer >= 0 && (InUpperState(ThrowId) || InUpperState(SwingId));
+        bool busy = upperLayer >= 0 && (InUpperState(ThrowId) || Swinging);
         bool looking = held != null && held.toEyes && Aiming && !Sprinting && !busy;
         eyeWeight = Mathf.Lerp(eyeWeight, looking ? 1f : 0f, dt > 0f ? 1f - Mathf.Exp(-10f * dt) : 1f);
         bool wantLeft = held != null && held.leftHand && !busy && (!held.leftHandOnlyAiming || animator.GetBool(AimId) || looking);
         leftHandWeight = Mathf.Lerp(leftHandWeight, wantLeft ? 1f : 0f, dt > 0f ? 1f - Mathf.Exp(-12f * dt) : 1f);
 
-        // Left fingers close round the fore-end whenever the hand is on it.
+        // Left fingers close round the fore-end whenever the hand is on it, and
+        // round what it loads.
         if (leftGripLayer >= 0)
         {
-            animator.SetLayerWeight(leftGripLayer, leftHandWeight);
+            HeldPose pose = CurrentPose();
+            animator.SetLayerWeight(leftGripLayer, Swinging ? 1f : Mathf.Max(leftHandWeight, Mathf.Max(pose.leftToLoad, pose.leftToPouch)));
         }
     }
 
@@ -632,6 +676,7 @@ public class SoldierAnimationDriver : MonoBehaviour
             if (Time.time - fallStarted < FallGroundSeconds)
             {
                 GroundFeet();
+                GunParts.Settle(gameObject);
             }
 
             ApplyPitch();
@@ -643,9 +688,18 @@ public class SoldierAnimationDriver : MonoBehaviour
         ApplyLook();
         HeldPose pose = CurrentPose();
         HideThrownGrenade();
+
+        if (Swinging)
+        {
+            ApplySwing();
+            return;
+        }
+
         ApplyAction(pose);
         RaiseToEyes();
         PlaceLeftHand(pose);
+        ApplyHands(pose);
+        MoveMask();
     }
 
     // Back to its place in the hand every frame. ApplyAction moves the gun
@@ -788,24 +842,45 @@ public class SoldierAnimationDriver : MonoBehaviour
         Quaternion targetRotation = held.leftHand ? weapon.rotation * held.leftHandRotation : leftHand.rotation;
         WeaponVisuals.HandGrips g = held.grips;
 
-        if (g != null && g.valid && g.load && pose.leftToLoad > 0.001f)
+        if (held.leftHand && g != null)
         {
-            float scale = Mathf.Max(1e-4f, weapon.lossyScale.x);
-            Vector3 point = g.loadPoint + g.loadPush.normalized * (loadTravel / scale * pose.loadPush);
-            WeaponVisuals.HandGrips.Hand(point, g.loadOffset, g.loadEuler, weapon.position, weapon.rotation, scale,
-                out Vector3 loadPosition, out Quaternion loadRotation);
-            target = Vector3.Lerp(target, loadPosition, pose.leftToLoad);
-            targetRotation = Quaternion.Slerp(targetRotation, loadRotation, pose.leftToLoad);
-            weight = Mathf.Max(weight, pose.leftToLoad);
+            target += g.PumpShift(pose, weapon.rotation);
         }
 
-        if (weight < 0.01f)
+        bool gun = g != null && g.valid && g.load && (held.stance == HeldStance.Rifle || held.stance == HeldStance.Pistol);
+
+        if (gun)
         {
-            return;
+            // The pouches at the front of his belt, left of the buckle.
+            Transform root = movementRoot != null ? movementRoot : transform;
+            Transform hips = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Hips) : null;
+            Vector3 belt = (hips != null ? hips.position : root.position + Vector3.up) + root.rotation * PouchFromHips;
+            GunParts.LeftHand(pose, g, weapon, loadTravel, belt,
+                root.rotation * GunParts.LeftHandTurn(new Vector3(0.6f, -0.75f, 0.15f), Vector3.back), ref target, ref targetRotation);
+            weight = Mathf.Max(weight, Mathf.Max(pose.leftToLoad, pose.leftToPouch));
         }
 
-        SolveTwoBone(leftUpperArm, leftForearm, leftHand, target, targetRotation, weight);
+        if (weight >= 0.01f)
+        {
+            GunParts.ReachLeft(leftUpperArm, leftForearm, leftHand, target, targetRotation, weight, gun ? Mathf.Max(pose.leftToLoad, pose.leftToPouch) : 0f);
+        }
+
+        if (gun && poseSource == null && held.grips.HasLegs)
+        {
+            // A player's: the garrison's stand at a window, where there is no room for them.
+            legs = Mathf.MoveTowards(legs, Aiming ? 1f : 0f, Time.deltaTime * 4f);
+            GunParts.Of(weapon, g).Legs = HeldActionRules.Ease(legs);
+        }
+
+        if (gun && (!pose.IsRest || weapon.TryGetComponent(out GunParts _)))
+        {
+            GunParts.Of(weapon, g).Apply(pose, g, leftHand, boltTravel, loadTravel);
+        }
     }
+
+    private float legs;
+    private static readonly Vector3 PistolReady = new Vector3(0.1f, 0.36f, 0.36f);
+    private static readonly Vector3 PouchFromHips = new Vector3(-0.17f, 0.1f, 0.2f);
 
     // ---- Shared actions (HeldActionRules): what the player sees in first person ----
 
@@ -827,11 +902,15 @@ public class SoldierAnimationDriver : MonoBehaviour
         actionBolt = boltAction;
     }
 
+    // The gun in hand has a magazine that comes out.
+    private bool HeldMagazine => heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot && props[heldSlot] != null
+        && props[heldSlot].grips != null && props[heldSlot].grips.HasMagazine;
+
     private HeldPose CurrentPose()
     {
         if (previewAction != HeldAction.None)
         {
-            return HeldActionRules.Evaluate(previewAction, previewTime, previewStrokes, previewBolt);
+            return HeldActionRules.Evaluate(previewAction, previewTime, previewStrokes, previewBolt, HeldMagazine);
         }
 
         if (!Application.isPlaying || action == HeldAction.None)
@@ -847,7 +926,7 @@ public class SoldierAnimationDriver : MonoBehaviour
             return default;
         }
 
-        return HeldActionRules.Evaluate(action, t, actionStrokes, actionBolt);
+        return HeldActionRules.Evaluate(action, t, actionStrokes, actionBolt, HeldMagazine);
     }
 
     // Turns what is held about the right hand's grip (in the weapon's own
@@ -871,6 +950,28 @@ public class SoldierAnimationDriver : MonoBehaviour
         Transform root = movementRoot != null ? movementRoot : transform;
         float scale = w.lossyScale.x;
 
+        if (hasGrips)
+        {
+            pose = g.Canted(pose);
+        }
+
+        // A pistol hangs at his side: up in front of him to be loaded.
+        if (hasGrips && held.stance == HeldStance.Pistol && pose.cant > 0f)
+        {
+            Transform hips = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Hips) : null;
+            Vector3 grip = w.position + w.rotation * (g.rightGrip * scale);
+            Vector3 ready = (hips != null ? hips.position : root.position + Vector3.up) + root.rotation * PistolReady;
+            Quaternion level = root.rotation * Quaternion.Euler(-12f, -28f, 0f) * Quaternion.Inverse(g.Frame(Quaternion.identity));
+            Quaternion raise = Quaternion.Slerp(Quaternion.identity, level * Quaternion.Inverse(w.rotation), pose.cant);
+            Vector3 raised = Vector3.Lerp(grip, ready, pose.cant);
+            Vector3 hand = raised + raise * (rightHand.position - grip);
+            Quaternion handTurn = raise * rightHand.rotation;
+            Vector3 gun = raised + raise * (w.position - grip);
+            Quaternion gunTurn = raise * w.rotation;
+            SolveTwoBone(rightUpperArm, rightForearm, rightHand, hand, handTurn, 1f);
+            w.SetPositionAndRotation(gun, gunTurn);
+        }
+
         Quaternion frame = hasGrips && weapon ? g.Frame(w.rotation) : Quaternion.LookRotation(root.forward, Vector3.up);
         Vector3 pivot = hasGrips ? w.position + w.rotation * (g.rightGrip * scale) : rightHand.position;
         Quaternion local = Quaternion.AngleAxis(pose.yaw, Vector3.up)
@@ -887,7 +988,7 @@ public class SoldierAnimationDriver : MonoBehaviour
         if (hasGrips && g.bolt && pose.rightToBolt > 0.001f)
         {
             Vector3 atBolt = handPosition + weaponRotation * ((g.boltPoint - g.rightGrip) * scale)
-                + turn * frame * (new Vector3(0.012f, 0.035f, 0f) * pose.boltLift + new Vector3(0f, 0f, -boltTravel) * pose.boltPull);
+                + turn * frame * GunParts.BoltShift(pose, g, scale, boltTravel);
             handPosition = Vector3.Lerp(handPosition, atBolt, pose.rightToBolt);
         }
 
@@ -922,7 +1023,7 @@ public class SoldierAnimationDriver : MonoBehaviour
 
         if (animator != null && hasThrowSpeed)
         {
-            animator.SetFloat(ThrowSpeedId, 1f);
+            animator.SetFloat(ThrowSpeedId, ThrowPace);
         }
     }
 
@@ -1040,11 +1141,25 @@ public class SoldierAnimationDriver : MonoBehaviour
     public void PlayFire(bool boltAction = false, float cycleTime = 1f)
     {
         PlayUpper(Stance == HeldStance.Pistol ? "PistolShoot" : "Shoot", 0.05f);
+        Prop fired = heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot ? props[heldSlot] : null;
+
+        if (fired != null && fired.instance != null && fired.grips != null && fired.grips.valid && fired.grips.load)
+        {
+            GunParts.Of(fired.instance.transform, fired.grips).Shot();
+        }
 
         if (boltAction)
         {
+            pendingBolt = HeldAction.Bolt;
             pendingBoltAt = Time.time + HeldActionRules.BoltDelay;
             pendingBoltSeconds = HeldActionRules.BoltSeconds(cycleTime);
+        }
+        else if (heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot && props[heldSlot] != null
+            && props[heldSlot].grips != null && props[heldSlot].grips.HasPump)
+        {
+            pendingBolt = HeldAction.Pump;
+            pendingBoltAt = Time.time + HeldActionRules.PumpDelay;
+            pendingBoltSeconds = HeldActionRules.PumpSeconds;
         }
     }
 
@@ -1064,19 +1179,223 @@ public class SoldierAnimationDriver : MonoBehaviour
 
         if (hasThrowSpeed && animator != null)
         {
-            animator.SetFloat(ThrowSpeedId, 1f);
+            animator.SetFloat(ThrowSpeedId, ThrowPace);
         }
 
-        PlayUpper("Throw", 0.1f);
+        // Not cooked (a supply box, a quick throw): it is already on its way, so
+        // from the wind-up, not from the start of the clip a second earlier.
+        if (animator != null && animator.isActiveAndEnabled && upperLayer >= 0)
+        {
+            WeaponVisuals visuals = WeaponVisuals.Load();
+            animator.CrossFadeInFixedTime(ThrowId, 0.08f, upperLayer, (visuals != null ? visuals.throwWindup : 0.35f) * ThrowClipSeconds);
+        }
     }
 
     // Strikes HeldActionRules.SwingHitSeconds from now, as the damage lands.
     public void PlaySwing()
     {
-        if (animator != null && animator.isActiveAndEnabled && upperLayer >= 0)
+        pendingBoltAt = -1f;
+        StartAction(HeldAction.Swing, HeldActionRules.SwingSeconds);
+    }
+
+    // Mask, bandage, revive (HeldActionRules.IsHands); None = he stopped.
+    public void PlayHands(HeldAction task)
+    {
+        if (HeldActionRules.IsHands(task))
         {
-            animator.CrossFade(SwingId, 0.08f, upperLayer, HeldActionRules.SwingClipStart);
+            pendingBoltAt = -1f;
+            StartAction(task, HeldActionRules.HandsSeconds(task));
+            maskLeftOff = false;
         }
+        else if (HeldActionRules.IsHands(action))
+        {
+            maskLeftOff = (Time.time - actionStart) / actionDuration < HeldActionRules.HandsDone - 0.05f;
+
+            // Eases back from where it is.
+            actionStart = Time.time - HeldActionRules.HandsStopAt(action, (Time.time - actionStart) / actionDuration) * actionDuration;
+        }
+    }
+
+    private WornMask mask;
+    private bool maskLeftOff; // brought down half way
+    private Vector3 maskHand;
+    private Quaternion maskHandTurn;
+    private float maskAtFace;
+
+    // The mask comes out of the pouch in his hand, and goes back into it.
+    private void MoveMask()
+    {
+        bool preview = previewAction != HeldAction.None;
+        HeldAction task = preview ? previewAction : Application.isPlaying ? action : HeldAction.None;
+
+        if ((task != HeldAction.Mask && task != HeldAction.Unmask) || (maskLeftOff && !preview) || leftHand == null)
+        {
+            return;
+        }
+
+        if (mask == null)
+        {
+            mask = GetComponentInParent<WornMask>();
+
+            if (mask == null || mask.mask == null)
+            {
+                return;
+            }
+        }
+
+        float t = preview ? previewTime : (Time.time - actionStart) / actionDuration;
+        HeldActionRules.MaskIs(task, t, out bool onFace, out bool inHand);
+        Vector3 position = mask.FacePosition;
+        Quaternion rotation = mask.FaceRotation;
+
+        if (inHand)
+        {
+            // As it lies in the hand that is at his face, eased onto it.
+            Quaternion back = Quaternion.Inverse(maskHandTurn);
+            float home = maskAtFace * maskAtFace * maskAtFace;
+            position = Vector3.Lerp(leftHand.position + leftHand.rotation * (back * (position - maskHand)), position, home);
+            rotation = Quaternion.Slerp(leftHand.rotation * back * rotation, rotation, home);
+        }
+
+        mask.Show(onFace || inHand, position, rotation);
+    }
+
+    // The hands themselves, whatever he has in them.
+    private void ApplyHands(HeldPose pose)
+    {
+        float left = Mathf.Max(pose.leftToFace, Mathf.Max(pose.wrap, pose.reach));
+        bool masking = pose.leftToFace > 0f || (pose.leftToPouch > 0f && pose.leftToLoad <= 0f && pose.cant <= 0f);
+        Transform neck = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Neck) : null;
+        Transform head = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Head) : null;
+
+        if ((left <= 0f && !masking) || neck == null || head == null || leftUpperArm == null || leftForearm == null
+            || leftHand == null || rightUpperArm == null || rightForearm == null || rightHand == null)
+        {
+            return;
+        }
+
+        Transform root = movementRoot != null ? movementRoot : transform;
+        Vector3 position = leftHand.position;
+        Quaternion rotation = leftHand.rotation;
+        float around = pose.circle * Mathf.Deg2Rad;
+
+        if (masking)
+        {
+            Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+            Vector3 pouch = hips.position + root.rotation * PouchFromHips;
+            Quaternion pouchTurn = root.rotation * GunParts.LeftHandTurn(new Vector3(0.6f, -0.75f, 0.15f), Vector3.back);
+            position = Vector3.Lerp(position, pouch, pose.leftToPouch);
+            rotation = Quaternion.Slerp(rotation, pouchTurn, pose.leftToPouch);
+
+            // Flat over the front of the mask, fingers up along the cheek.
+            Quaternion facing = Quaternion.AngleAxis(PitchDegrees, root.right) * root.rotation;
+            Vector3 face = head.position + facing * new Vector3(0.03f, 0.03f, 0.15f);
+            Quaternion faceTurn = facing * GunParts.LeftHandTurn(new Vector3(0.55f, 0.8f, 0.1f), Vector3.back);
+            position = Vector3.Lerp(position, face - faceTurn * GunParts.LeftHold, pose.leftToFace);
+            rotation = Quaternion.Slerp(rotation, faceTurn, pose.leftToFace);
+            left = Mathf.Max(pose.leftToPouch, pose.leftToFace);
+            maskHand = face - faceTurn * GunParts.LeftHold;
+            maskHandTurn = faceTurn;
+            maskAtFace = pose.leftToFace;
+            GunParts.ReachLeft(leftUpperArm, leftForearm, leftHand, position, rotation, left, left);
+            return;
+        }
+
+        Quaternion look = root.rotation * Quaternion.Euler(Mathf.Clamp(PitchDegrees, -30f, 60f) * 0.7f, 0f, 0f);
+
+        if (pose.wrap > 0f)
+        {
+            // His left forearm across his chest, the right hand round it.
+            Quaternion across = root.rotation * GunParts.LeftHandTurn(new Vector3(0.95f, 0.15f, 0.2f), Vector3.back);
+            GunParts.ReachLeft(leftUpperArm, leftForearm, leftHand, neck.position + root.rotation * new Vector3(0.02f, -0.26f, 0.3f), across, pose.wrap, pose.wrap);
+            Vector3 arm = Vector3.Lerp(leftForearm.position, leftHand.position, 0.6f);
+            Vector3 orbit = root.rotation * new Vector3(0f, Mathf.Cos(around), Mathf.Sin(around)) * 0.09f;
+            Quaternion winding = root.rotation * GunParts.LeftHandTurn(new Vector3(-0.75f, 0f, 0.65f), new Vector3(-0.4f, -0.8f, -0.4f));
+            SolveTwoBone(rightUpperArm, rightForearm, rightHand, arm + orbit - winding * RightHold, winding, pose.wrap);
+            return;
+        }
+
+        // At the man in front of him: a hand, or both when nothing long is in them.
+        Vector3 press = new Vector3(Mathf.Sin(around) * 0.03f, Mathf.Cos(around) * 0.04f, 0f);
+        Quaternion leftTurn = look * GunParts.LeftHandTurn(new Vector3(0.35f, 0f, 0.95f), Vector3.down);
+        GunParts.ReachLeft(leftUpperArm, leftForearm, leftHand, neck.position + look * (new Vector3(-0.08f, -0.24f, 0.5f) + press), leftTurn, pose.reach, pose.reach);
+
+        if (pose.bothReach)
+        {
+            Quaternion rightTurn = look * GunParts.LeftHandTurn(new Vector3(-0.35f, 0f, 0.95f), Vector3.down);
+            SolveTwoBone(rightUpperArm, rightForearm, rightHand, neck.position + look * (new Vector3(0.12f, -0.22f, 0.48f) - press), rightTurn, pose.reach);
+        }
+    }
+
+    // From the wrist to the palm, in the right hand bone's frame.
+    private static readonly Vector3 RightHold = new Vector3(-0.007f, 0.07f, 0.03f);
+
+    private bool Swinging => previewAction == HeldAction.Swing || (Application.isPlaying && action == HeldAction.Swing);
+
+    // From the neck, as he stands and looks (right, up, ahead).
+    private static readonly Vector3 SwingUpHands = new Vector3(0.27f, 0.1f, 0.05f);
+    private static readonly Vector3 SwingOverHands = new Vector3(0.1f, 0.26f, 0.42f);
+    private static readonly Vector3 SwingDownHands = new Vector3(0f, -0.36f, 0.46f);
+    private static readonly Vector3 SwingDownTool = new Vector3(-0.06f, -0.42f, 0.9f);
+
+    // Shovel, pickaxe, axe: up over the right shoulder with both hands and down
+    // in front of him, to where he looks (the ground when he digs).
+    private void ApplySwing()
+    {
+        Prop held = heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot ? props[heldSlot] : null;
+        Transform neck = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Neck) : null;
+
+        if (held == null || held.instance == null || !held.instance.activeSelf || neck == null || rightHand == null
+            || rightUpperArm == null || rightForearm == null || leftUpperArm == null || leftForearm == null || leftHand == null)
+        {
+            return;
+        }
+
+        HeldActionRules.SwingAt(previewAction == HeldAction.Swing ? previewTime : (Time.time - actionStart) / actionDuration,
+            out float up, out float down, out float back);
+        float weight = up * (1f - back);
+        Transform root = movementRoot != null ? movementRoot : transform;
+
+        // His back goes with it.
+        if (spineBones != null && spineBones.Length > 0)
+        {
+            Quaternion step = Quaternion.AngleAxis(Mathf.Lerp(16f, -14f, down) * weight / spineBones.Length, root.up)
+                * Quaternion.AngleAxis(Mathf.Lerp(-10f, 24f, down) * weight / spineBones.Length, root.right);
+
+            foreach (Transform bone in spineBones)
+            {
+                bone.rotation = step * bone.rotation;
+            }
+        }
+
+        Transform tool = held.instance.transform;
+        held.tool ??= ToolShape.Of(tool, held.grips, rightHand.position, held.edged);
+        float scale = tool.lossyScale.x;
+        Quaternion look = root.rotation * Quaternion.Euler(Mathf.Clamp(PitchDegrees, -60f, 60f) * 0.8f * down, 0f, 0f);
+        ToolShape.Arc(SwingUpHands, SwingOverHands, SwingDownHands, SwingDownTool, down, out Vector3 hands, out Vector3 shaft);
+        Vector3 grip = neck.position + look * hands;
+        shaft = look * shaft;
+        Quaternion wanted = held.tool.Turn(shaft, root.right, tool.rotation, held.swungAt != actionStart || up < 0.02f);
+        held.swungAt = actionStart;
+        Quaternion handRotation = wanted * Quaternion.Inverse(held.gripRotation);
+        Vector3 toolPosition = grip - wanted * (held.tool.grip * scale);
+        Vector3 wrist = toolPosition - handRotation * Vector3.Scale(held.gripPosition, rightHand.lossyScale);
+
+        // The hand turns on the shaft so that the wrist stays straight (as far
+        // as the shaft does not run along the forearm, where that means nothing).
+        Vector3 shoulder = rightUpperArm.position;
+        Vector3 elbow = Vector3.Lerp(shoulder, grip, 0.5f) + (root.right * 0.6f - root.up).normalized * 0.12f;
+        Vector3 forearm = Vector3.ProjectOnPlane((grip - elbow).normalized, shaft);
+        Vector3 fingers = Vector3.ProjectOnPlane(handRotation * Vector3.up, shaft);
+        Quaternion eased = Quaternion.AngleAxis(Vector3.SignedAngle(fingers, forearm, shaft) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.1f, 0.4f, forearm.magnitude)), shaft);
+        wrist = grip + eased * (wrist - grip);
+        SolveTwoBone(rightUpperArm, rightForearm, rightHand, wrist, eased * handRotation, weight);
+        Vector3 carried = tool.position + tool.rotation * (held.tool.grip * scale);
+        Quaternion turned = Quaternion.Slerp(tool.rotation, wanted, weight);
+        tool.SetPositionAndRotation(Vector3.Lerp(carried, grip, weight) - turned * (held.tool.grip * scale), turned);
+
+        held.tool.LeftHand(tool, root.right, root.forward, out Vector3 left, out Quaternion leftRotation);
+        GunParts.ReachLeft(leftUpperArm, leftForearm, leftHand, left, leftRotation, weight, weight);
     }
 
     private void PlayUpper(string state, float fade)
@@ -1158,6 +1477,7 @@ public class SoldierAnimationDriver : MonoBehaviour
             prop.grenade = entry.id != null && entry.id.StartsWith("Grenade.");
             prop.grips = entry.grips;
             prop.toEyes = entry.toEyes;
+            prop.edged = entry.Edged;
             prop.eyePoint = entry.eyePoint;
             prop.leftHand = entry.toEyes;
             prop.leftHandOnlyAiming = true;
@@ -1230,6 +1550,7 @@ public class SoldierAnimationDriver : MonoBehaviour
                 continue;
             }
 
+            GunParts.Settle(prop.instance);
             Transform t = prop.instance.transform;
 
             if (slot == heldSlot)

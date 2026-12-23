@@ -69,7 +69,7 @@ public class ObjectiveHUDLayout : MonoBehaviour
             // Fall back to any complete HUD marker in the scene. Require the
             // letter and percent texts so a partial marker (e.g. a world-space
             // objective indicator) is never used as the clone template.
-            foreach (ObjectiveUI candidate in FindObjectsByType<ObjectiveUI>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (ObjectiveUI candidate in FindObjectsByType<ObjectiveUI>(FindObjectsInactive.Include))
             {
                 if (candidate.objectiveLetterText != null && candidate.progressText != null)
                 {
@@ -87,7 +87,7 @@ public class ObjectiveHUDLayout : MonoBehaviour
         // Include inactive: Fish-Net keeps scene zones deactivated on clients
         // until the server spawn message arrives.
         List<ObjectiveCaptureZone> zones = new List<ObjectiveCaptureZone>(
-            FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include, FindObjectsSortMode.None));
+            FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include));
 
         zones.Sort((a, b) => string.Compare(a.objectiveLetter, b.objectiveLetter, StringComparison.Ordinal));
 
@@ -257,11 +257,6 @@ public class ObjectiveHUDLayout : MonoBehaviour
 
     private bool ShouldFlipOrder()
     {
-        if (!flipOrderForCentralPowers || localPlayerTeam == null)
-        {
-            return false;
-        }
-
-        return localPlayerTeam.team == Team.CentralPowers;
+        return flipOrderForCentralPowers && ClassSelectHud.HudTeam(localPlayerTeam) == Team.CentralPowers;
     }
 }

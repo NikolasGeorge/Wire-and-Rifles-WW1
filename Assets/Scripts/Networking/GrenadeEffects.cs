@@ -11,8 +11,8 @@ public static class GrenadeArc
     public const float FuseSeconds = 3f;
 
     // Advances one step; returns true once the projectile has come to rest.
-    // Grenades get one damped bounce; supply boxes (allowBounce false) stick
-    // where they land.
+    // Grenades get one damped bounce; supply boxes (allowBounce false) stay
+    // where they come down.
     public static bool Step(ref Vector3 position, ref Vector3 velocity, float deltaTime, bool allowBounce = true)
     {
         velocity.y += Gravity * deltaTime;
@@ -20,6 +20,29 @@ public static class GrenadeArc
 
         Vector3 travel = nextPosition - position;
         float distance = travel.magnitude;
+
+        // A box is heavy: off a wall it drops at its foot, and it never hangs
+        // on a man. Only what it can stand on stops it.
+        if (!allowBounce)
+        {
+            if (distance > 0.0001f && FortificationManager.FirstSolid(position, travel / distance, distance + 0.1f, out RaycastHit met))
+            {
+                if (met.normal.y > 0.6f)
+                {
+                    position = met.point;
+                    velocity = Vector3.zero;
+                    return true;
+                }
+
+                position = met.point + met.normal * 0.3f;
+                Vector3 off = Vector3.Reflect(velocity, met.normal) * 0.15f;
+                velocity = new Vector3(off.x, Mathf.Min(0f, velocity.y), off.z);
+                return false;
+            }
+
+            position = nextPosition;
+            return false;
+        }
 
         if (distance > 0.0001f
             && Physics.Raycast(position, travel / distance, out RaycastHit hit, distance + 0.1f,
@@ -95,7 +118,8 @@ public static class FlareArc
 // Client-side flare: a burning light drifting down the same arc the server
 // is spotting from, so what players see is where enemies are being revealed.
 // His own side's burns at half strength; the enemy's, the one to get out from
-// under, in full and redder.
+// under, in full and redder. One of an Officer's flare strike hangs from a
+// parachute and trails his coloured smoke (StrikeFlare).
 public class FlareVisual : MonoBehaviour
 {
     private Vector3 velocity;
@@ -103,8 +127,9 @@ public class FlareVisual : MonoBehaviour
     private bool resting;
     private Light flareLight;
     private float baseIntensity;
+    private StrikeFlare chute;
 
-    public static void Spawn(Vector3 origin, Vector3 velocity, float burnSeconds, bool enemy)
+    public static void Spawn(Vector3 origin, Vector3 velocity, float burnSeconds, bool enemy, bool fromStrike = false)
     {
         GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         visual.name = "FlareVisual";
@@ -128,6 +153,7 @@ public class FlareVisual : MonoBehaviour
         flare.lifeRemaining = burnSeconds;
         flare.flareLight = light;
         flare.baseIntensity = light.intensity;
+        flare.chute = fromStrike ? ShellBarrage.HangFlare(visual.transform, enemy) : null;
     }
 
     private void Update()
@@ -136,6 +162,11 @@ public class FlareVisual : MonoBehaviour
 
         if (lifeRemaining <= 0f)
         {
+            if (chute != null)
+            {
+                chute.BurntOut();
+            }
+
             Destroy(gameObject);
             return;
         }
@@ -145,6 +176,11 @@ public class FlareVisual : MonoBehaviour
             Vector3 position = transform.position;
             resting = FlareArc.Step(ref position, ref velocity, Time.deltaTime);
             transform.position = position;
+        }
+
+        if (chute != null)
+        {
+            chute.transform.position = transform.position;
         }
 
         // Guttering flicker, plus a fade over the last two seconds so it dies
@@ -281,10 +317,21 @@ public class GrenadeVisual : MonoBehaviour
 // server-side.
 public class FireCreepFx : MonoBehaviour
 {
+    private struct Flame
+    {
+        public Vector3 at;
+        public float from, size, turn, beat;
+        public bool glow;
+        public Color colour;
+    }
+
+    private static Mesh flameMesh, glowMesh;
+    private static Material material;
     private float duration;
     private float age;
-    private Renderer discRenderer;
-    private readonly System.Collections.Generic.List<Transform> flames = new System.Collections.Generic.List<Transform>();
+    private readonly List<Flame> flames = new List<Flame>();
+    private ParticleSystem fire, glow;
+    private ParticleSystem.Particle[] drawn;
 
     public static void Spawn(Vector3 position, float radius, float duration)
     {
@@ -293,39 +340,146 @@ public class FireCreepFx : MonoBehaviour
 
         FireCreepFx fx = root.AddComponent<FireCreepFx>();
         fx.duration = duration;
+        fx.Plan(FireField.Add(position, radius));
+    }
 
-        Shader shader = Shader.Find("Sprites/Default");
+    // Flames on every bit of floor it gets to (FireField), so that what burns is
+    // what is seen to: the same on every screen.
+    private void Plan(FireField field)
+    {
+        var random = new System.Random(field.Seed);
+        float Roll(float min, float max) => min + (float)random.NextDouble() * (max - min);
+        float cell = field.Flow.Style.Cell;
 
-        GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        Object.Destroy(disc.GetComponent<Collider>());
-        disc.transform.SetParent(root.transform, false);
-        disc.transform.localPosition = new Vector3(0f, 0.04f, 0f);
-        disc.transform.localScale = new Vector3(radius * 2f, 0.006f, radius * 2f);
-        fx.discRenderer = disc.GetComponent<Renderer>();
-        fx.discRenderer.material = new Material(shader) { color = new Color(1f, 0.4f, 0.1f, 0.25f) };
-
-        Random.State state = Random.state;
-        Random.InitState(position.GetHashCode());
-
-        for (int i = 0; i < 10; i++)
+        foreach (FlowCell spot in field.Flow.Cells)
         {
-            GameObject flame = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            Object.Destroy(flame.GetComponent<Collider>());
-            flame.transform.SetParent(root.transform, false);
+            float shake = spot.Solid ? cell * 0.1f : cell * 0.35f;
+            var at = new Vector3(spot.X + Roll(-shake, shake), spot.Floor, spot.Z + Roll(-shake, shake));
+            float big = Mathf.Lerp(0.62f, 0.4f, spot.Share) * Roll(0.75f, 1.25f);
+            flames.Add(new Flame { at = at + Vector3.up * 0.04f, from = spot.At, size = cell * (spot.Solid ? 1.1f : 1.5f), turn = Roll(0f, 360f), beat = Roll(0f, 9f), glow = true, colour = new Color(1f, 0.4f, 0.1f, 0.2f) });
+            flames.Add(new Flame { at = at, from = spot.At, size = big, turn = Roll(0f, 360f), beat = Roll(0f, 9f), colour = new Color(1f, Roll(0.32f, 0.5f), 0.05f, 0.85f) });
 
-            Vector2 offset = Random.insideUnitCircle * radius * 0.85f;
-            flame.transform.localPosition = new Vector3(offset.x, 0.15f, offset.y);
-            flame.transform.localScale = Vector3.one * Random.Range(0.25f, 0.5f);
-
-            flame.GetComponent<Renderer>().material = new Material(shader)
+            if (random.NextDouble() < 0.6)
             {
-                color = new Color(1f, Random.Range(0.35f, 0.65f), 0.05f, 0.8f)
-            };
-
-            fx.flames.Add(flame.transform);
+                Vector3 aside = new Vector3(Roll(-0.16f, 0.16f), 0f, Roll(-0.16f, 0.16f));
+                flames.Add(new Flame { at = at + aside, from = spot.At + 0.1f, size = big * 0.6f, turn = Roll(0f, 360f), beat = Roll(0f, 9f), colour = new Color(1f, Roll(0.62f, 0.78f), 0.12f, 0.9f) });
+            }
         }
 
-        Random.state = state;
+        if (material == null)
+        {
+            material = new Material(Shader.Find("Sprites/Default"));
+            flameMesh = FlameMesh();
+            glowMesh = GlowMesh();
+        }
+
+        drawn = new ParticleSystem.Particle[flames.Count];
+        glow = Drawer("Glow", glowMesh);
+        fire = Drawer("Flames", flameMesh);
+        Draw();
+    }
+
+    private ParticleSystem Drawer(string name, Mesh mesh)
+    {
+        var part = new GameObject(name);
+        part.transform.SetParent(transform, false);
+        ParticleSystem system = part.AddComponent<ParticleSystem>();
+        system.Stop();
+        ParticleSystem.MainModule main = system.main;
+        main.playOnAwake = false;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = flames.Count + 1;
+        ParticleSystem.EmissionModule emission = system.emission;
+        emission.enabled = false;
+        ParticleSystem.ShapeModule shape = system.shape;
+        shape.enabled = false;
+        ParticleSystemRenderer look = part.GetComponent<ParticleSystemRenderer>();
+        look.renderMode = ParticleSystemRenderMode.Mesh;
+        look.alignment = ParticleSystemRenderSpace.World;
+        look.mesh = mesh;
+        look.sharedMaterial = material;
+        look.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        return system;
+    }
+
+    // Each licks up and down by itself; all of it dies down in the last 2 seconds.
+    private void Draw()
+    {
+        float fade = Mathf.Clamp01((duration - age) / 2f);
+
+        foreach (ParticleSystem system in new[] { glow, fire })
+        {
+            int count = 0;
+
+            foreach (Flame flame in flames)
+            {
+                float up = Mathf.Clamp01((age - flame.from) / 0.35f);
+
+                if (flame.glow != (system == glow) || up <= 0f)
+                {
+                    continue;
+                }
+
+                float lick = 0.85f + 0.2f * Mathf.Sin(age * (6f + flame.beat * 0.6f) + flame.beat * 3f) + 0.1f * Mathf.Sin(age * 17f + flame.beat);
+                float wide = flame.size * up * (flame.glow ? 1f : 0.7f + 0.3f * fade);
+                Color colour = flame.colour;
+                colour.a *= flame.glow ? fade : Mathf.Clamp01(fade * 3f);
+                drawn[count++] = new ParticleSystem.Particle
+                {
+                    position = flame.at,
+                    startSize3D = flame.glow ? new Vector3(wide, 1f, wide) : new Vector3(wide, wide * 1.5f * lick * fade, wide),
+                    rotation3D = new Vector3(0f, flame.turn + (flame.glow ? 0f : Mathf.Sin(age * 3f + flame.beat) * 25f), 0f),
+                    startColor = colour,
+                    startLifetime = 10f,
+                    remainingLifetime = 10f
+                };
+            }
+
+            system.SetParticles(drawn, count);
+        }
+    }
+
+    // A tongue of flame with flat sides, 1 wide and 1 high, its tip off to one side.
+    private static Mesh FlameMesh()
+    {
+        const int sides = 5;
+        var points = new Vector3[2 * sides + 2];
+        points[2 * sides] = Vector3.zero;
+        points[2 * sides + 1] = new Vector3(0.12f, 1f, 0.05f);
+
+        for (int i = 0; i < sides; i++)
+        {
+            float angle = i * Mathf.PI * 2f / sides, next = angle + Mathf.PI / sides;
+            points[i] = new Vector3(Mathf.Cos(angle) * 0.36f, 0.06f, Mathf.Sin(angle) * 0.36f);
+            points[sides + i] = new Vector3(Mathf.Cos(next) * 0.42f, 0.34f, Mathf.Sin(next) * 0.42f);
+        }
+
+        var triangles = new List<int>();
+
+        for (int i = 0; i < sides; i++)
+        {
+            int j = (i + 1) % sides;
+            triangles.AddRange(new[] { i, sides + i, j, j, sides + i, sides + j, sides + i, 2 * sides + 1, sides + j });
+        }
+
+        return new Mesh { name = "Flame", vertices = points, triangles = triangles.ToArray() };
+    }
+
+    private static Mesh GlowMesh()
+    {
+        const int sides = 7;
+        var points = new Vector3[sides + 1];
+        var triangles = new int[sides * 3];
+
+        for (int i = 0; i < sides; i++)
+        {
+            float angle = i * Mathf.PI * 2f / sides;
+            points[i + 1] = new Vector3(Mathf.Cos(angle) * 0.5f, 0f, Mathf.Sin(angle) * 0.5f);
+            triangles[i * 3 + 1] = 1 + (i + 1) % sides;
+            triangles[i * 3 + 2] = 1 + i;
+        }
+
+        return new Mesh { name = "Glow", vertices = points, triangles = triangles };
     }
 
     private void Update()
@@ -338,22 +492,14 @@ public class FireCreepFx : MonoBehaviour
             return;
         }
 
-        // Flicker the flame blobs; fade everything in the final 2 seconds.
-        float fade = Mathf.Clamp01((duration - age) / 2f);
+        Draw();
+    }
 
-        for (int i = 0; i < flames.Count; i++)
-        {
-            float pulse = 0.8f + 0.35f * Mathf.Sin(age * (7f + i) + i * 1.7f);
-            Vector3 baseScale = Vector3.one * 0.35f;
-            flames[i].localScale = baseScale * pulse;
-        }
-
-        if (discRenderer != null)
-        {
-            Color color = discRenderer.material.color;
-            color.a = 0.25f * fade;
-            discRenderer.material.color = color;
-        }
+    // The set-up tool's pictures.
+    public void ShowAt(float seconds)
+    {
+        age = seconds;
+        Draw();
     }
 }
 
@@ -531,7 +677,19 @@ public class ExplosionFx : MonoBehaviour
 
     // Short synthesized low boom (same technique as the footstep audio):
     // filtered noise burst with exponential decay.
+    private static AudioClip boom;
+
     public static void PlayBoom(Vector3 position)
+    {
+        if (boom == null)
+        {
+            boom = MakeBoom();
+        }
+
+        AudioSource.PlayClipAtPoint(boom, position, 0.8f * GameSettings.Volume(SoundCategory.Weapons));
+    }
+
+    private static AudioClip MakeBoom()
     {
         const int sampleRate = 44100;
         const float duration = 0.5f;
@@ -553,6 +711,6 @@ public class ExplosionFx : MonoBehaviour
         }
 
         clip.SetData(samples, 0);
-        AudioSource.PlayClipAtPoint(clip, position, 0.8f * GameSettings.Volume(SoundCategory.Weapons));
+        return clip;
     }
 }

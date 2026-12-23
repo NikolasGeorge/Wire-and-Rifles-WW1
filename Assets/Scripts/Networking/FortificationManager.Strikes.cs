@@ -123,7 +123,7 @@ public partial class FortificationManager
     {
         if (spawnAreas == null || spawnAreas.Length == 0 || spawnAreas[0] == null)
         {
-            spawnAreas = FindObjectsByType<TeamSpawnArea>(FindObjectsSortMode.None);
+            spawnAreas = FindObjectsByType<TeamSpawnArea>();
         }
 
         return spawnAreas;
@@ -166,35 +166,46 @@ public partial class FortificationManager
         LayStrike(type, setup.AssignedTeam, setup.transform.position, ref target, out Vector3 ahead);
         TargetStrikeAnswer(sender, type, null, delay, cooldown);
         ObserversStrike(type, target, ahead, setup.AssignedTeam, seed, delay);
-        RunPersistentEffect(ServerStrike(type, target, ahead, setup.AssignedTeam, sender.ClientId, seed, delay));
+        RunPersistentEffect(ServerStrike(type, target, ahead, setup, seed, delay));
 
         if (StrikeRules.Get(type).Effect == StrikeEffect.Gas)
         {
-            RunPersistentEffect(ServerGas(GasField.Add(type, target, ahead, seed, Time.time + delay), setup.AssignedTeam, sender.ClientId));
+            RunPersistentEffect(ServerGas(GasField.Add(type, target, ahead, seed, Time.time + delay), setup));
         }
     }
 
-    // Whoever he is by now: he may have died and come back since.
-    private PlayerNetworkSetup FindCaller(int clientId, Team team)
+    // Whoever he is by now: he may have died and come back since. While he is
+    // dead, the body that called it: still good for the credit.
+    private PlayerNetworkSetup FindCaller(PlayerNetworkSetup officer, Team team)
     {
-        PlayerNetworkSetup caller = FindPlayerByClientId(clientId);
-        return caller != null && caller.AssignedTeam == team ? caller : null;
+        PlayerNetworkSetup caller = officer.ServerStillPlays ? FindPlayerByClientId(officer.ServerClientId) : null;
+        return caller != null && caller.AssignedTeam == team ? caller : officer;
+    }
+
+    // A client id is given out again: whoever gets it next starts afresh.
+    public void ServerForgetCaller(int clientId)
+    {
+        foreach (StrikeType type in System.Enum.GetValues(typeof(StrikeType)))
+        {
+            serverStrikeReadyAt.Remove((clientId, type));
+        }
     }
 
     // Gas knows no sides: everyone in it without a mask, the officer's own men
     // too (their deaths are nobody's kill). Not the downed: they could do
     // nothing about it. The garrison has its masks on.
-    private IEnumerator ServerGas(GasField field, Team team, int clientId)
+    private IEnumerator ServerGas(GasField field, PlayerNetworkSetup officer)
     {
+        Team team = officer.ServerSide;
         var tick = new WaitForSeconds(GasRules.TickSeconds);
 
         while (Time.time < field.Start + GasRules.Seconds)
         {
             yield return tick;
 
-            PlayerNetworkSetup caller = FindCaller(clientId, team);
+            PlayerNetworkSetup caller = FindCaller(officer, team);
 
-            foreach (PlayerNetworkHealth man in FindObjectsByType<PlayerNetworkHealth>(FindObjectsSortMode.None))
+            foreach (PlayerNetworkHealth man in FindObjectsByType<PlayerNetworkHealth>())
             {
                 if (man.State != PlayerLifeState.Alive || !man.TryGetComponent(out PlayerNetworkSetup who))
                 {
@@ -219,8 +230,9 @@ public partial class FortificationManager
         }
     }
 
-    private IEnumerator ServerStrike(StrikeType type, Vector3 target, Vector3 ahead, Team team, int clientId, int seed, float delay)
+    private IEnumerator ServerStrike(StrikeType type, Vector3 target, Vector3 ahead, PlayerNetworkSetup officer, int seed, float delay)
     {
+        Team team = officer.ServerSide;
         StrikeStats stats = StrikeRules.Get(type);
         float start = Time.time + delay;
 
@@ -234,20 +246,20 @@ public partial class FortificationManager
             Vector3 at = StrikeSpot(target, ahead, shell.X, shell.Z);
             at.y = ShellBarrage.SurfaceY(at);
 
-            if (stats.Effect == StrikeEffect.Smoke && GarrisonManager.Instance != null)
+            if (stats.Effect == StrikeEffect.Smoke)
             {
-                GarrisonManager.Instance.ServerSmoke(at, SmokeRules.Shell);
+                SmokeField.Add(at, SmokeRules.Shell); // the garrison shoots badly through it
             }
 
             if (stats.Effect == StrikeEffect.Flare)
             {
-                ServerRunFlare(at + Vector3.up * stats.BurstHeight, Vector3.zero, team, StrikeRules.FlareSeconds, StrikeRules.FlareRadius);
+                ServerRunFlare(at + Vector3.up * stats.BurstHeight, Vector3.zero, team, StrikeRules.FlareSeconds, StrikeRules.FlareRadius, true);
             }
 
             if (stats.DirectHit > 0f)
             {
                 PlayerNetworkSetup.ServerBlast(at + Vector3.up * 0.5f, Mathf.Max(stats.BlastRadius, stats.DirectHit), stats.MaxDamage,
-                    team, FindCaller(clientId, team), stats.KillLabel, stats.DirectHit);
+                    team, FindCaller(officer, team), stats.KillLabel, stats.DirectHit);
             }
 
             if (stats.Effect != StrikeEffect.Blast)
@@ -271,11 +283,7 @@ public partial class FortificationManager
     {
         serverStrikeReadyAt.Clear();
         GasField.ClearAll();
-
-        if (GarrisonManager.Instance != null)
-        {
-            GarrisonManager.Instance.ServerClearSmoke();
-        }
+        SmokeField.ClearAll();
 
         ObserversStrikesCleared();
     }
@@ -328,8 +336,23 @@ public partial class FortificationManager
         ShellBarrage.ShowStrike(type, target, ahead, team, seed, delay);
     }
 
+    // since: seconds since the first shell of it (before it: less than 0).
+    [TargetRpc]
+    private void TargetGasLying(NetworkConnection connection, StrikeType type, Vector3 mark, Vector3 ahead, int seed, float since)
+    {
+        if (!IsServerInitialized && StrikeRules.Exists(type))
+        {
+            ShellBarrage.ShowGas(type, mark, ahead, seed, Time.time - since);
+        }
+    }
+
     [ObserversRpc]
     private void ObserversStrikesCleared()
+    {
+        ClientClearStrikes();
+    }
+
+    private void ClientClearStrikes()
     {
         System.Array.Clear(clientStrikeReadyAt, 0, clientStrikeReadyAt.Length);
         StrikeMessageUntil = 0f;

@@ -44,6 +44,16 @@ public static class GrenadeModelSetup
         visuals.fragGrenade = Fill(visuals.fragGrenade, FragPrefab, "Frag", log);
         visuals.stickGrenade = Fill(visuals.stickGrenade, StickPrefab, "Stick", log);
         visuals.smokeGrenade = Fill(visuals.smokeGrenade, SmokePrefab, "Smoke", log);
+
+        // It once pointed at one of the parts in the prefab: a few specks and no
+        // explosion.
+        if (visuals.explosionFx != null && visuals.explosionFx.transform.parent != null)
+        {
+            log.Append("Explosion: ").Append(visuals.explosionFx.name);
+            visuals.explosionFx = visuals.explosionFx.transform.root.gameObject;
+            log.Append(" is only a part, set to ").Append(visuals.explosionFx.name).Append('\n');
+        }
+
         EditorUtility.SetDirty(visuals);
         AssetDatabase.SaveAssets();
 

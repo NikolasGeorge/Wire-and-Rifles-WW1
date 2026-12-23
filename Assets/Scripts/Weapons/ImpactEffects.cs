@@ -58,13 +58,23 @@ public class ImpactEffects : ScriptableObject
             normal = Vector3.up;
         }
 
-        if (struck == null)
+        // An arm or a leg has no collider to find.
+        bool limb = struck == null && SoldierHitboxes.At(point);
+
+        if (struck == null && !limb)
         {
             struck = ColliderAt(point, normal);
         }
 
         ImpactEffects library = Load();
-        Effect effect = library != null ? library.Get(struck != null ? SurfaceOf(struck) : nothingThere) : null;
+        ImpactSurface surface = limb ? ImpactSurface.Flesh : struck != null ? SurfaceOf(struck) : nothingThere;
+        Effect effect = library != null ? library.Get(surface) : null;
+
+        if (surface == ImpactSurface.Flesh)
+        {
+            BloodSpray.Show(point, -normal);
+        }
+
         GameObject prefab = effect != null ? effect.prefab : fallback;
 
         if (prefab == null)

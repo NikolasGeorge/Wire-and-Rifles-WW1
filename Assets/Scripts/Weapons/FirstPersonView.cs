@@ -21,7 +21,8 @@ using HeldStance = WeaponVisuals.HeldStance;
 public class FirstPersonView : MonoBehaviour
 {
     [Header("Walk bob")]
-    public float stepLength = 0.8f;
+    [Tooltip("Metres a step: as his footsteps sound (FootstepAudio.strideLength).")]
+    public float stepLength = 2.4f;
     public float bobHeight = 0.011f;
     public float bobSide = 0.009f;
     public float bobRollDegrees = 0.8f;
@@ -134,7 +135,7 @@ public class FirstPersonView : MonoBehaviour
 
         // Arms raised as in the rifle or pistol aim (gives the elbows), the
         // fingers closed on what they hold.
-        public void SetStance(HeldStance stance, bool leftHolds)
+        public void SetStance(HeldStance stance, float leftGrip)
         {
             if (animator == null || animator.runtimeAnimatorController == null)
             {
@@ -147,7 +148,27 @@ public class FirstPersonView : MonoBehaviour
 
             if (holdLayer >= 0) animator.SetLayerWeight(holdLayer, rifle ? 1f : 0f);
             if (rightGripLayer >= 0) animator.SetLayerWeight(rightGripLayer, rifle ? 0f : 1f);
-            if (leftGripLayer >= 0) animator.SetLayerWeight(leftGripLayer, leftHolds ? 1f : 0f);
+            if (leftGripLayer >= 0) animator.SetLayerWeight(leftGripLayer, leftGrip);
+        }
+
+        // A hand with its fingers pointing one way and its palm another.
+        public Quaternion HandTurn(bool right, Vector3 fingers, Vector3 palm)
+        {
+            Transform hand = right ? rightHand : leftHand;
+            Transform middle = animator.GetBoneTransform(right ? HumanBodyBones.RightMiddleProximal : HumanBodyBones.LeftMiddleProximal);
+            Transform index = animator.GetBoneTransform(right ? HumanBodyBones.RightIndexProximal : HumanBodyBones.LeftIndexProximal);
+            Transform little = animator.GetBoneTransform(right ? HumanBodyBones.RightLittleProximal : HumanBodyBones.LeftLittleProximal);
+
+            if (middle == null || index == null || little == null)
+            {
+                return hand.rotation;
+            }
+
+            Vector3 along = middle.position - hand.position;
+            Vector3 across = index.position - little.position;
+            Vector3 inner = right ? Vector3.Cross(along, across) : Vector3.Cross(across, along);
+            return Quaternion.LookRotation(Vector3.ProjectOnPlane(palm, fingers), fingers)
+                * Quaternion.Inverse(Quaternion.LookRotation(Vector3.ProjectOnPlane(inner, along), along)) * hand.rotation;
         }
 
         public void Show(bool show)
@@ -190,6 +211,7 @@ public class FirstPersonView : MonoBehaviour
         public WeaponVisuals.HandGrips grips;
         public HeldStance stance;
         public bool weapon; // actions turn about its barrel, not the view
+        public bool edged;  // axe, pickaxe: strikes with the edge
     }
 
     private Camera view;
@@ -211,6 +233,7 @@ public class FirstPersonView : MonoBehaviour
     private int actionStrokes = 1;
     private bool actionBolt;
     private float pendingBoltAt = -1f, pendingBoltSeconds;
+    private HeldAction pendingBolt = HeldAction.Bolt; // or the pump
     private float cookWeight;
     private Renderer[] hiddenForThrow;
 
@@ -280,8 +303,29 @@ public class FirstPersonView : MonoBehaviour
 
     public void PlayBolt(float cycleTime)
     {
+        pendingBolt = HeldAction.Bolt;
         pendingBoltAt = Time.time + HeldActionRules.BoltDelay;
         pendingBoltSeconds = HeldActionRules.BoltSeconds(cycleTime);
+    }
+
+    // What the shot itself moves on the gun.
+    public void PlayShot()
+    {
+        if (ResolveHeld(out Held held) && held.weapon && held.grips != null && held.grips.valid)
+        {
+            GunParts.Of(held.model, held.grips).Shot();
+        }
+    }
+
+    // After a shot with a gun that has one.
+    public void PlayPump()
+    {
+        if (ResolveHeld(out Held held) && held.grips != null && held.grips.HasPump)
+        {
+            pendingBolt = HeldAction.Pump;
+            pendingBoltAt = Time.time + HeldActionRules.PumpDelay;
+            pendingBoltSeconds = HeldActionRules.PumpSeconds;
+        }
     }
 
     public void PlayReload(float seconds, int strokes, bool boltAction)
@@ -297,8 +341,24 @@ public class FirstPersonView : MonoBehaviour
         SoldierTracks.NoteSwing(setup);
     }
 
+    // Bandage and revive (the gas mask takes the whole view down instead).
+    public void PlayHands(HeldAction task)
+    {
+        if (HeldActionRules.IsHands(task))
+        {
+            StartAction(task, HeldActionRules.HandsSeconds(task));
+        }
+        else if (HeldActionRules.IsHands(action))
+        {
+            actionStart = Time.time - HeldActionRules.HandsStopAt(action, (Time.time - actionStart) / actionDuration) * actionDuration;
+        }
+    }
+
+    private float throwFrom; // how far it was wound up as he let go
+
     public void PlayThrow()
     {
+        throwFrom = cookWeight;
         StartAction(HeldAction.Throw, HeldActionRules.ThrowSeconds);
         SoldierTracks.NoteThrow(setup);
     }
@@ -317,7 +377,7 @@ public class FirstPersonView : MonoBehaviour
         if (pendingBoltAt > 0f && Time.time >= pendingBoltAt && action != HeldAction.Reload && action != HeldAction.Draw)
         {
             pendingBoltAt = -1f;
-            StartAction(HeldAction.Bolt, pendingBoltSeconds);
+            StartAction(pendingBolt, pendingBoltSeconds);
         }
 
         if (action != HeldAction.None)
@@ -348,6 +408,8 @@ public class FirstPersonView : MonoBehaviour
         cookWeight = Mathf.MoveTowards(cookWeight, cooking && action == HeldAction.None ? 1f : 0f, dt / 0.25f);
     }
 
+    private bool heldMagazine; // the gun in hand has one that comes out
+
     public HeldPose CurrentPose()
     {
         HeldPose pose;
@@ -359,15 +421,19 @@ public class FirstPersonView : MonoBehaviour
         else
         {
             float t = (Time.time - actionStart) / actionDuration;
-            pose = HeldActionRules.Evaluate(action, t, actionStrokes, actionBolt);
+            pose = HeldActionRules.Evaluate(action, t, actionStrokes, actionBolt, heldMagazine);
+
+            if (action == HeldAction.Throw && throwFrom < 1f && t < HeldActionRules.ThrowRelease)
+            {
+                pose = HeldPose.Lerp(HeldPose.Lerp(default, HeldActionRules.Cook, HeldActionRules.Ease(throwFrom)), pose,
+                    HeldActionRules.Ease(t / HeldActionRules.ThrowRelease));
+            }
         }
 
         // Working the bolt while aimed keeps the sights roughly on.
-        if (action == HeldAction.Bolt && aimBlend > 0f)
+        if ((action == HeldAction.Bolt || action == HeldAction.Pump) && aimBlend > 0f)
         {
-            HeldPose still = HeldPose.Scaled(pose, aimedBoltMotion);
-            pose = HeldPose.Lerp(pose, still, aimBlend);
-            pose.rightToBolt = HeldActionRules.Evaluate(action, (Time.time - actionStart) / actionDuration).rightToBolt;
+            pose = HeldPose.Lerp(pose, HeldPose.Scaled(pose, aimedBoltMotion), aimBlend); // the hands do all of it
         }
 
         return pose;
@@ -379,8 +445,27 @@ public class FirstPersonView : MonoBehaviour
     {
         if (arms != null && ResolveHeld(out Held held))
         {
-            arms.SetStance(held.stance, held.grips != null && held.grips.leftHand);
+            HeldPose pose = CurrentPose();
+
+            if (TryGetMask(out GasMask mask) && mask.Moment.Hands > 0.5f)
+            {
+                arms.SetStance(HeldStance.Kit, 1f); // the fingers of both round the mask
+            }
+            else
+            {
+                arms.SetStance(held.stance, held.grips != null && held.grips.leftHand ? 1f : Mathf.Max(pose.swing, Mathf.Max(pose.leftToLoad, pose.leftToPouch)));
+            }
         }
+    }
+
+    private float fallen;
+    private Transform maskInHands;
+
+    // Being put on or taken off.
+    private bool TryGetMask(out GasMask mask)
+    {
+        mask = GasMask.Local;
+        return mask != null && mask.gameObject == gameObject && mask.Changing;
     }
 
     private void LateUpdate()
@@ -397,13 +482,24 @@ public class FirstPersonView : MonoBehaviour
         aimBlend = Mathf.MoveTowards(aimBlend, rifle != null && rifle.isAiming ? 1f : 0f, dt * 6f);
 
         UpdateActions(dt);
-        HeldPose pose = CurrentPose();
         bool hasHeld = ResolveHeld(out Held held);
+        heldMagazine = hasHeld && held.grips != null && held.grips.HasMagazine;
+        HeldPose pose = CurrentPose();
+
+        if (hasHeld && held.grips != null)
+        {
+            pose = held.grips.Canted(pose);
+        }
+
 
         UpdateBodyMotion(dt, out Vector3 bobShift, out Vector3 bobAngles);
 
         // Down out of the way while he puts his gas mask on or takes it off.
+        // And for good when he is brought down: the gun does not float there
+        // without his hands.
         float lowered = GasMask.Local != null && GasMask.Local.gameObject == gameObject ? GasMask.Local.Lowered : 0f;
+        fallen = Mathf.MoveTowards(fallen, alive ? 0f : 1f, dt * 4f);
+        lowered = Mathf.Max(lowered, HeldActionRules.Ease(fallen) * 1.6f);
         bobShift += Vector3.down * (0.5f * lowered);
         bobAngles.x -= 35f * lowered;
         PlaceMotionRoot(MotionRoot, hasHeld ? held : default, pose, bobShift, bobAngles);
@@ -416,14 +512,70 @@ public class FirstPersonView : MonoBehaviour
             return;
         }
 
-        bool show = alive && hasHeld && held.grips != null && held.grips.valid && Visible(held.model) && !pose.released;
-        arms.Show(show);
+        bool show = (alive || fallen < 1f) && hasHeld && held.grips != null && held.grips.valid && Visible(held.model) && !pose.released;
+        bool masking = alive && TryGetMask(out GasMask _);
+        MaskMoment moment = masking ? GasMask.Local.Moment : default;
+        arms.Show(show || moment.Hands > 0f);
+
+        if (show && held.weapon)
+        {
+            GunParts.Of(held.model, held.grips).Legs = HeldActionRules.Ease(aimBlend);
+        }
 
         if (show)
         {
             PoseArms(arms, held, pose, view.transform, boltTravel, loadTravel);
         }
+
+        if (moment.Hands > 0f && maskInHands == null)
+        {
+            maskInHands = SoldierKit.MaskInHands(armsTeam, view.transform);
+        }
+
+        if (maskInHands != null)
+        {
+            if (maskInHands.gameObject.activeSelf != moment.InHands)
+            {
+                maskInHands.gameObject.SetActive(moment.InHands);
+            }
+
+            if (moment.Hands > 0f)
+            {
+                PoseMask(arms, maskInHands, moment, view.transform);
+            }
+        }
     }
+
+    // The gas mask in both hands: face up at his belt, then up and over his
+    // face (shared with the editor preview). The hands come from where the gun
+    // has them.
+    public static void PoseMask(Arms arms, Transform mask, MaskMoment moment, Transform camera)
+    {
+        float up = moment.Raised;
+        Vector3 at = Vector3.Lerp(Vector3.Lerp(MaskLow, MaskHalfWay, up), Vector3.Lerp(MaskHalfWay, MaskAtFace, up), up);
+        mask.SetPositionAndRotation(camera.TransformPoint(at), camera.rotation * Quaternion.Euler(-105f * (1f - up * up), 0f, 0f));
+        arms.Fold(true, false);
+        arms.Fold(false, false);
+
+        foreach (bool right in new[] { true, false })
+        {
+            Transform hand = right ? arms.rightHand : arms.leftHand;
+            float side = right ? 1f : -1f;
+            Vector3 fingers = camera.rotation * Vector3.Slerp(new Vector3(-0.12f * side, 0.1f, 1f), new Vector3(-0.15f * side, 0.9f, 0.45f), up).normalized;
+            Vector3 palm = camera.rotation * new Vector3(-side, 0f, 0.1f);
+            Quaternion turn = arms.HandTurn(right, fingers, palm);
+            Vector3 position = mask.TransformPoint(new Vector3(0.095f * side, 0.01f, 0.03f)) - fingers * 0.075f - palm.normalized * 0.025f;
+            position = Vector3.Lerp(hand.position, position, moment.Hands);
+            turn = Quaternion.Slerp(hand.rotation, turn, moment.Hands);
+            SoldierAnimationDriver.SolveTwoBone(right ? arms.rightUpper : arms.leftUpper, right ? arms.rightLower : arms.leftLower, hand, position, turn, 1f);
+            arms.Fold(right, Vector3.Distance(camera.position, position) < HandClearance);
+        }
+    }
+
+    // From the eye (right, up, ahead) to the middle of the head it goes on.
+    private static readonly Vector3 MaskLow = new Vector3(0f, -0.62f, 0.3f);
+    private static readonly Vector3 MaskHalfWay = new Vector3(0f, -0.2f, 0.62f);
+    private static readonly Vector3 MaskAtFace = new Vector3(0f, -0.07f, 0.08f);
 
     // Turns the motion root: body motion (about the right hand's grip, in
     // the view's frame) after the action (about the grip, in the held
@@ -460,6 +612,58 @@ public class FirstPersonView : MonoBehaviour
 
         root.localRotation = bobTurn * actionTurn;
         root.localPosition = bobTurn * actionMove + bobMove;
+
+        if (pose.swing > 0f && held.model != null && root.parent != null)
+        {
+            PlaceSwing(root, held, pose);
+        }
+        else if (!held.weapon && Mathf.Max(pose.wrap, pose.reach) > 0f && held.model != null && root.parent != null)
+        {
+            // The roll in his hand round his forearm, or out to the other man.
+            float around = pose.circle * Mathf.Deg2Rad;
+            Vector3 to = pose.wrap > 0f ? ForearmFromEye + new Vector3(0.05f, Mathf.Cos(around) * 0.07f, Mathf.Sin(around) * 0.07f)
+                : ReachFromEye + new Vector3(0.2f - Mathf.Sin(around) * 0.03f, -Mathf.Cos(around) * 0.03f, 0f);
+            root.position += (root.parent.TransformPoint(to) - held.model.position) * Mathf.Max(pose.wrap, pose.reach);
+        }
+    }
+
+    private static readonly Vector3 ForearmFromEye = new Vector3(0f, -0.2f, 0.4f);
+    private static readonly Vector3 ReachFromEye = new Vector3(-0.1f, -0.2f, 0.5f);
+
+    // From the eye (right, up, ahead).
+    private static readonly Vector3 SwingUpHands = new Vector3(0.27f, -0.06f, 0.3f);
+    private static readonly Vector3 SwingOverHands = new Vector3(0.16f, 0.08f, 0.46f);
+    private static readonly Vector3 SwingDownHands = new Vector3(0.06f, -0.21f, 0.42f);
+    private static readonly Vector3 SwingDownTool = new Vector3(-0.14f, -0.2f, 1f);
+
+    private static Transform swungModel;
+    private static ToolShape swungShape;
+
+    // The same blow as others see (SoldierAnimationDriver.ApplySwing), brought
+    // up to where he can see it: it lands just under the crosshair.
+    private static void PlaceSwing(Transform root, Held held, HeldPose pose)
+    {
+        Transform tool = held.model;
+        Transform eye = root.parent;
+        ToolShape shape = Shape(held);
+        ToolShape.Arc(SwingUpHands, SwingOverHands, SwingDownHands, SwingDownTool, pose.swingDown, out Vector3 hands, out Vector3 shaft);
+        Quaternion wanted = shape.Turn(eye.rotation * shaft, eye.right, tool.rotation, pose.swing < 0.05f && pose.swingDown <= 0f);
+        Vector3 grip = shape.grip * tool.lossyScale.x;
+        Quaternion turned = Quaternion.Slerp(tool.rotation, wanted, pose.swing);
+        Vector3 at = Vector3.Lerp(tool.position + tool.rotation * grip, eye.TransformPoint(hands), pose.swing) - turned * grip;
+        Quaternion turn = turned * Quaternion.Inverse(tool.rotation);
+        root.SetPositionAndRotation(at + turn * (root.position - tool.position), turn * root.rotation);
+    }
+
+    private static ToolShape Shape(Held held)
+    {
+        if (swungModel != held.model || swungShape == null)
+        {
+            swungModel = held.model;
+            swungShape = ToolShape.Of(held.model, held.grips, held.model.position, held.edged);
+        }
+
+        return swungShape;
     }
 
     private void UpdateBodyMotion(float dt, out Vector3 shift, out Vector3 angles)
@@ -642,6 +846,7 @@ public class FirstPersonView : MonoBehaviour
         held.grips = worldItem.grips;
         held.stance = worldItem.stance;
         held.weapon = false;
+        held.edged = worldItem.Edged;
         return true;
     }
 
@@ -663,7 +868,7 @@ public class FirstPersonView : MonoBehaviour
         {
             Quaternion frame = g.Frame(m.rotation);
             Vector3 atBolt = rightPosition + m.rotation * ((g.boltPoint - g.rightGrip) * scale)
-                + frame * (new Vector3(0.012f, 0.035f, 0f) * pose.boltLift + new Vector3(0f, 0f, -boltTravel) * pose.boltPull);
+                + frame * GunParts.BoltShift(pose, g, scale, boltTravel);
             rightPosition = Vector3.Lerp(rightPosition, atBolt, pose.rightToBolt);
         }
 
@@ -684,7 +889,7 @@ public class FirstPersonView : MonoBehaviour
 
             // A little lower than seen from outside: the fingertips that curl
             // over a thin fore-end would cover the front sight.
-            leftPosition += g.Frame(m.rotation) * (Vector3.down * LeftHandDrop);
+            leftPosition += g.Frame(m.rotation) * (Vector3.down * LeftHandDrop) + g.PumpShift(pose, m.rotation);
         }
         else
         {
@@ -692,18 +897,40 @@ public class FirstPersonView : MonoBehaviour
             leftRotation = arms.leftHand.rotation;
         }
 
-        if (g.load && pose.leftToLoad > 0.001f)
+        // His belt is below the view, to the left.
+        GunParts.LeftHand(pose, g, m, loadTravel, camera.TransformPoint(PouchFromEye),
+            camera.rotation * GunParts.LeftHandTurn(new Vector3(0.35f, -0.5f, 0.8f), Vector3.right), ref leftPosition, ref leftRotation);
+
+        if (pose.swing > 0f)
         {
-            Vector3 point = g.loadPoint + g.loadPush.normalized * (loadTravel / Mathf.Max(1e-4f, scale) * pose.loadPush);
-            WeaponVisuals.HandGrips.Hand(point, g.loadOffset, g.loadEuler, m.position, m.rotation, scale,
-                out Vector3 loadPosition, out Quaternion loadRotation);
-            leftPosition = Vector3.Lerp(leftPosition, loadPosition, pose.leftToLoad);
-            leftRotation = Quaternion.Slerp(leftRotation, loadRotation, pose.leftToLoad);
+            Shape(held).LeftHand(m, camera.right, camera.forward, out Vector3 onShaft, out Quaternion shaftRotation);
+            leftPosition = Vector3.Lerp(leftPosition, onShaft, pose.swing);
+            leftRotation = Quaternion.Slerp(leftRotation, shaftRotation, pose.swing);
         }
 
-        SoldierAnimationDriver.SolveTwoBone(arms.leftUpper, arms.leftLower, arms.leftHand, leftPosition, leftRotation, 1f);
+        float hands = Mathf.Max(pose.wrap, pose.reach);
+
+        if (hands > 0f)
+        {
+            float around = pose.circle * Mathf.Deg2Rad;
+            Vector3 to = pose.wrap > 0f ? ForearmFromEye + new Vector3(0.12f, 0f, 0.02f)
+                : ReachFromEye + new Vector3(Mathf.Sin(around) * 0.03f, Mathf.Cos(around) * 0.03f, 0f);
+            Quaternion turn = pose.wrap > 0f ? GunParts.LeftHandTurn(new Vector3(0.95f, 0.1f, 0.25f), Vector3.back)
+                : GunParts.LeftHandTurn(new Vector3(0.35f, 0f, 0.95f), Vector3.down);
+            leftPosition = Vector3.Lerp(leftPosition, camera.TransformPoint(to), hands);
+            leftRotation = Quaternion.Slerp(leftRotation, camera.rotation * turn, hands);
+        }
+
+        GunParts.ReachLeft(arms.leftUpper, arms.leftLower, arms.leftHand, leftPosition, leftRotation, 1f, Mathf.Max(Mathf.Max(pose.swing, hands), Mathf.Max(pose.leftToLoad, pose.leftToPouch)));
         arms.Fold(false, Vector3.Distance(camera.position, leftPosition) < HandClearance);
+
+        if (held.weapon)
+        {
+            GunParts.Of(m, g).Apply(pose, g, arms.leftHand, boltTravel, loadTravel);
+        }
     }
+
+    private static readonly Vector3 PouchFromEye = new Vector3(-0.17f, -0.52f, 0.2f);
 
     // Closer than this to the camera a hand (wrist) is folded away.
     public const float HandClearance = 0.16f;

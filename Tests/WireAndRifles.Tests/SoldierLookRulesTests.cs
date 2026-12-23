@@ -21,6 +21,8 @@ namespace WireAndRifles.Tests
         {
             Assert.That(Many(PlayerClass.Officer).All(man => man.Cap && !man.Pack));
             Assert.That(Many(PlayerClass.Assault).Any(man => man.Cap), Is.False);
+            Assert.That(Many(PlayerClass.Scout).All(man => man.Hood && !man.Cap), "the sniper has a hood, no cap and no helmet");
+            Assert.That(Many(PlayerClass.Assault).Any(man => man.Hood), Is.False);
         }
 
         [Test]

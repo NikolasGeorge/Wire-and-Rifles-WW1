@@ -341,12 +341,12 @@ internal static class MapHandEdits
         var placed = new Dictionary<string, Piece>();
         var objects = new List<GameObject>();
 
-        foreach (TeamSpawnArea area in Object.FindObjectsByType<TeamSpawnArea>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (TeamSpawnArea area in Object.FindObjectsByType<TeamSpawnArea>(FindObjectsInactive.Include))
         {
             objects.Add(area.gameObject);
         }
 
-        foreach (ObjectiveCaptureZone zone in Object.FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (ObjectiveCaptureZone zone in Object.FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include))
         {
             objects.Add(zone.gameObject);
         }

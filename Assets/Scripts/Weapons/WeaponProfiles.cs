@@ -139,8 +139,11 @@ public static class WeaponProfiles
                 {
                     displayName = "Semi-Auto Rifle",
                     fireMode = WeaponFireMode.SemiAuto,
-                    // 2-shot down close (140) and mid (100), 3-shot long.
-                    damageClose = 70f,
+                    // Two shots close by (150) or one to the head use up his
+                    // health and the 50 of a downed man: dead at once, no
+                    // revive (74 would only down him). Two down him at mid
+                    // range (100), three far off.
+                    damageClose = 75f,
                     damageMid = 50f,
                     damageLong = 40f,
                     closeRangeEnd = 50f,

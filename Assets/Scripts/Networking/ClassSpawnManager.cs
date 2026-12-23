@@ -59,6 +59,11 @@ public class ClassSpawnManager : NetworkBehaviour
         if (args.ConnectionState == FishNet.Transporting.RemoteConnectionState.Stopped)
         {
             teamAssignments.Remove(connection.ClientId);
+
+            if (FortificationManager.Instance != null)
+            {
+                FortificationManager.Instance.ServerForgetCaller(connection.ClientId);
+            }
         }
     }
 
@@ -116,6 +121,95 @@ public class ClassSpawnManager : NetworkBehaviour
         return OtherTeam(requestedTeam);
     }
 
+    // He comes in looking to the nearest objective.
+    private static bool TryFaceObjective(Vector3 from, Team team, out float yaw)
+    {
+        List<ObjectiveCaptureZone> zones = GetZonesSortedByLetter();
+        var points = new FacingPoint[zones.Count];
+
+        for (int i = 0; i < points.Length; i++)
+        {
+            Vector3 at = zones[i].transform.position;
+            Bounds bounds = zones[i].TryGetComponent(out Collider zone) ? zone.bounds : new Bounds(at, Vector3.one);
+            points[i] = new FacingPoint
+            {
+                X = at.x, Z = at.z, ToTake = zones[i].controllingTeam != team && zones[i].CanBeTakenBy(team),
+                Inside = bounds.SqrDistance(new Vector3(from.x, bounds.center.y, from.z)) < 25f
+            };
+        }
+
+        int pick = SpawnFacingRules.Pick(points, from.x, from.z);
+        yaw = pick >= 0 ? SpawnFacingRules.Yaw(from.x, from.z, points[pick].X, points[pick].Z) : 0f;
+        return pick >= 0;
+    }
+
+    // A base has few points and a round starts for a whole side at once: one
+    // where nobody stands, else free ground a step or two beside one, on the
+    // same floor and not on the other side of a wall.
+    private static bool TryFindBaseSpawn(Team team, out Vector3 position, out float yaw)
+    {
+        List<Transform> points = TeamSpawnArea.GetSpawnPoints(team);
+        position = Vector3.zero;
+        yaw = 0f;
+
+        if (points.Count == 0)
+        {
+            return false;
+        }
+
+        int start = Random.Range(0, points.Count);
+
+        for (float away = 0f; away <= 3f; away += 1f)
+        {
+            for (int i = 0; i < points.Count; i++)
+            {
+                Transform point = points[(start + i) % points.Count];
+
+                // The base points sit at y 0.1 but the ground there is about
+                // 1 m up, and a player that starts inside a terrain collider
+                // can drop straight through the world.
+                Vector3 floor = TryFindGround(point.position, out Vector3 ground) ? ground : point.position;
+
+                if (away == 0f && i == 0)
+                {
+                    position = floor; // if nothing at all is free
+                    yaw = point.eulerAngles.y;
+                }
+
+                for (int step = 0; step < (away == 0f ? 1 : 8); step++)
+                {
+                    Vector3 spot = floor;
+
+                    if (away > 0f)
+                    {
+                        Vector3 aside = Quaternion.Euler(0f, step * 45f, 0f) * Vector3.forward * away;
+
+                        if (!TryFindGround(floor + aside, out spot) || Mathf.Abs(spot.y - floor.y) > 0.5f
+                            || !ServerValidation.HasLineOfSight(floor + Vector3.up * 1.2f, spot + Vector3.up * 1.2f))
+                        {
+                            continue;
+                        }
+                    }
+
+                    if (HasRoom(spot))
+                    {
+                        position = spot;
+                        yaw = point.eulerAngles.y;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static bool HasRoom(Vector3 ground)
+    {
+        return !Physics.CheckCapsule(ground + Vector3.up * 0.45f, ground + Vector3.up * 1.6f, 0.35f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+    }
+
     // One of the objective's own spawn points for the team if it has any,
     // otherwise a spot on the ring around it; either way with ground under it
     // and room for a standing player. Falls back to the last candidate if
@@ -149,8 +243,7 @@ public class ClassSpawnManager : NetworkBehaviour
 
                 last = ground;
 
-                if (!Physics.CheckCapsule(ground + Vector3.up * 0.45f, ground + Vector3.up * 1.6f, 0.35f,
-                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (HasRoom(ground))
                 {
                     return ground;
                 }
@@ -177,10 +270,7 @@ public class ClassSpawnManager : NetworkBehaviour
 
             fallback = ground;
 
-            bool blocked = Physics.CheckCapsule(ground + Vector3.up * 0.45f, ground + Vector3.up * 1.6f, 0.35f,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-
-            if (!blocked)
+            if (HasRoom(ground))
             {
                 return ground;
             }
@@ -236,7 +326,7 @@ public class ClassSpawnManager : NetworkBehaviour
     public static List<ObjectiveCaptureZone> GetZonesSortedByLetter()
     {
         List<ObjectiveCaptureZone> zones = new List<ObjectiveCaptureZone>(
-            FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include, FindObjectsSortMode.None));
+            FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include));
 
         zones.Sort((a, b) => string.CompareOrdinal(a.objectiveLetter, b.objectiveLetter));
 
@@ -293,24 +383,15 @@ public class ClassSpawnManager : NetworkBehaviour
             }
         }
 
-        if (!positioned)
+        if (!positioned && TryFindBaseSpawn(team, out Vector3 basePosition, out float baseYaw))
         {
-            Transform spawnPoint = TeamSpawnArea.GetSpawnPoint(team);
+            position = basePosition;
+            rotation = Quaternion.Euler(0f, baseYaw, 0f);
+        }
 
-            if (spawnPoint != null)
-            {
-                position = spawnPoint.position;
-                rotation = Quaternion.Euler(0f, spawnPoint.eulerAngles.y, 0f);
-
-                // Stand the player on whatever is under the spawn point. The
-                // base points sit at y 0.1 but the ground there is about 1 m
-                // up, and a player that starts inside a terrain collider can
-                // drop straight through the world.
-                if (TryFindGround(spawnPoint.position, out Vector3 ground))
-                {
-                    position = ground;
-                }
-            }
+        if (TryFaceObjective(position, team, out float yaw))
+        {
+            rotation = Quaternion.Euler(0f, yaw, 0f);
         }
 
         NetworkObject instance = Instantiate(playerPrefab, position, rotation);

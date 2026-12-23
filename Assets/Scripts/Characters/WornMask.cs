@@ -8,11 +8,47 @@ public class WornMask : MonoBehaviour
     public Object wearer;
     public System.Func<bool> worn;
 
+    private Vector3 homePosition;
+    private Quaternion homeRotation;
+    private bool home;
+    private int heldUntil = -1;
+
+    // On his face, as SoldierKit has fitted it.
+    public void Fitted()
+    {
+        homePosition = mask.transform.localPosition;
+        homeRotation = mask.transform.localRotation;
+        home = true;
+    }
+
+    public Vector3 FacePosition => mask.transform.parent.TransformPoint(homePosition);
+    public Quaternion FaceRotation => mask.transform.parent.rotation * homeRotation;
+
+    // While he puts it on or takes it off his animation says where it is, frame
+    // by frame (SoldierAnimationDriver).
+    public void Show(bool shown, Vector3 position, Quaternion rotation)
+    {
+        heldUntil = Time.frameCount + 1;
+
+        if (mask.activeSelf != shown)
+        {
+            mask.SetActive(shown);
+        }
+
+        mask.transform.SetPositionAndRotation(position, rotation);
+    }
+
     private void LateUpdate()
     {
-        if (mask == null || wearer == null || worn == null)
+        if (mask == null || wearer == null || worn == null || Time.frameCount <= heldUntil)
         {
             return;
+        }
+
+        if (home && heldUntil >= 0)
+        {
+            heldUntil = -1;
+            mask.transform.SetLocalPositionAndRotation(homePosition, homeRotation);
         }
 
         bool on = worn();

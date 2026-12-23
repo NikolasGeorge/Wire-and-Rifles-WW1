@@ -193,13 +193,25 @@ public static class GameSettings
 
     public static void ApplyGraphics()
     {
-        int levels = QualitySettings.names.Length;
-        QualitySettings.SetQualityLevel(Mathf.Clamp(QualityLevel, 0, levels - 1), true);
+        // Only what is new: this runs every time the menu closes. A new quality
+        // level is a hitch, and the window may have been changed by Alt+Enter.
+        int level = Mathf.Clamp(QualityLevel, 0, QualitySettings.names.Length - 1);
+
+        if (QualitySettings.GetQualityLevel() != level)
+        {
+            QualitySettings.SetQualityLevel(level, true);
+        }
+
         QualitySettings.vSyncCount = VSync ? 1 : 0;
 
-        FullScreenMode mode = Fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
-        Screen.fullScreenMode = mode;
+        if (appliedFullscreen != Fullscreen)
+        {
+            appliedFullscreen = Fullscreen;
+            Screen.fullScreenMode = Fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
+        }
     }
+
+    private static bool? appliedFullscreen;
 
     public static void ApplyAudio()
     {
@@ -233,6 +245,16 @@ public static class GameSettings
     public static void SetKey(GameAction action, Key key)
     {
         Load();
+
+        // One key, one thing: whatever had it gets the one this had.
+        foreach (GameAction other in new List<GameAction>(binds.Keys))
+        {
+            if (other != action && binds[other] == key && key != Key.None)
+            {
+                binds[other] = GetKey(action);
+            }
+        }
+
         binds[action] = key;
     }
 
@@ -250,6 +272,12 @@ public static class GameSettings
     {
         Key key = GetKey(action);
         return key == Key.None ? "—" : key.ToString();
+    }
+
+    // As it stands on the key: for the small badges of the HUD.
+    public static string ShortName(GameAction action)
+    {
+        return DisplayName(action).Replace("Digit", "").Replace("Numpad", "Num ").Replace("Left", "L ").Replace("Right", "R ").ToUpperInvariant();
     }
 
     // ---- Input reads (rebind-aware) ----

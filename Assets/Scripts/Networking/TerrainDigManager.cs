@@ -180,6 +180,28 @@ public class TerrainDigManager : NetworkBehaviour
 
     public bool DiggingAvailable => terrain != null;
 
+    // The next game, hosted or joined, starts on ground nobody has dug.
+    public override void OnStartServer()
+    {
+        base.OnStartServer();
+        serverOps.Clear();
+        serverNextScoopTime.Clear();
+        ResetTerrainLocal();
+    }
+
+    public override void OnStopServer()
+    {
+        base.OnStopServer();
+        serverOps.Clear();
+        ResetTerrainLocal();
+    }
+
+    public override void OnStopClient()
+    {
+        base.OnStopClient();
+        ResetTerrainLocal();
+    }
+
     // Digging next to player-made structures is allowed: structures settle
     // into whatever ground ends up beneath them (see
     // FortificationStructure's terrain adaptation), so undermining one just

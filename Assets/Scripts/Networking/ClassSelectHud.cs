@@ -26,6 +26,20 @@ public class ClassSelectHud : MonoBehaviour
 
     public static Team LastKnownTeam { get; set; } = Team.Neutral;
 
+    // Whose colours the HUD goes by: the spawned player's, and while he is dead
+    // or on the deploy screen those of the team he has picked or last fought for.
+    public static Team HudTeam(PlayerTeam player)
+    {
+        if (player != null && player.team != Team.Neutral)
+        {
+            return player.team;
+        }
+
+        return pickedTeam != Team.Neutral ? pickedTeam : LastKnownTeam;
+    }
+
+    private static Team pickedTeam = Team.Neutral;
+
     [Header("Map Camera")]
     public float minCameraHeight = 60f;
     public float maxCameraHeight = 400f;
@@ -198,6 +212,15 @@ public class ClassSelectHud : MonoBehaviour
             return;
         }
 
+        // Off the server: the side he had there means nothing on the next one.
+        if (!InstanceFinder.IsClientStarted)
+        {
+            LastKnownTeam = Team.Neutral;
+            pickedTeam = Team.Neutral;
+            selectedTeam = Team.Neutral;
+            teamConfirmed = false;
+        }
+
         if (ShouldShow())
         {
             Cursor.lockState = CursorLockMode.None;
@@ -208,6 +231,7 @@ public class ClassSelectHud : MonoBehaviour
         else
         {
             deployWhenRoundStarts = false;
+            openDropdown = 0;
 
             // In the field: the next deploy screen starts from the team he
             // really has (a refused swap leaves him on his old one).
@@ -313,7 +337,7 @@ public class ClassSelectHud : MonoBehaviour
 
     private IEnumerable<Vector3> GetFramingPoints()
     {
-        foreach (ObjectiveCaptureZone zone in FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (ObjectiveCaptureZone zone in FindObjectsByType<ObjectiveCaptureZone>(FindObjectsInactive.Include))
         {
             yield return zone.transform.position;
         }
@@ -386,6 +410,7 @@ public class ClassSelectHud : MonoBehaviour
 
         GuiScale.Begin();
         EnsureLoadout();
+        pickedTeam = selectedTeam;
 
         // The server has the final say on team (balancing can refuse a pick),
         // so once a spawn reports the team actually assigned, show that one.

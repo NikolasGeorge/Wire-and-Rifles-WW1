@@ -26,6 +26,7 @@ public class CrosshairUI : MonoBehaviour
     public float smoothSpeed = 20f;
 
     private float currentGap;
+    private PlayerNetworkHealth health;
 
     private void Awake()
     {
@@ -46,13 +47,21 @@ public class CrosshairUI : MonoBehaviour
     {
         if (rifle == null || playerCamera == null)
         {
+            // Dead, or not in yet: not over the deploy map.
+            SetLineVisibility(false);
+            SetCenterObjectsVisible(false, false);
             return;
         }
 
         // Always hidden while aiming down sights, regardless of the
         // Inspector toggle — iron sights are the aiming reference.
-        // Hidden too on the way down from the deploy map.
-        if (rifle.isAiming || SpawnSwoop.IsPlaying || BinocularView.IsShowing)
+        // Hidden too on the way down from the deploy map, and with him down.
+        if (health == null || health.gameObject != rifle.transform.root.gameObject)
+        {
+            health = rifle.GetComponentInParent<PlayerNetworkHealth>();
+        }
+
+        if (rifle.isAiming || SpawnSwoop.IsPlaying || BinocularView.IsShowing || (health != null && health.State != PlayerLifeState.Alive))
         {
             SetLineVisibility(false);
             SetCenterObjectsVisible(false, false);

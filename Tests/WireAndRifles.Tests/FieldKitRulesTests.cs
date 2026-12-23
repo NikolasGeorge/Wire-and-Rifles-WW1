@@ -65,6 +65,15 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
+        public void ABandageGivesFifteenMoreOverFifteenSeconds()
+        {
+            Assert.That(FieldKitRules.BandageLeft(FieldKitRules.BandageOverTime, 0f), Is.EqualTo(15f).Within(1e-4));
+            Assert.That(FieldKitRules.BandageLeft(FieldKitRules.BandageOverTime, 5f), Is.EqualTo(10f).Within(1e-4));
+            Assert.That(FieldKitRules.BandageLeft(FieldKitRules.BandageOverTime, 15f), Is.EqualTo(0f).Within(1e-4));
+            Assert.That(FieldKitRules.BandageLeft(3f, 60f), Is.EqualTo(0f));
+        }
+
+        [Test]
         public void ThePouchFillsAgainInOneSecondPerRoundOfTheClip()
         {
             Assert.That(FieldKitRules.AmmoPouchRechargeSeconds(5), Is.EqualTo(5f).Within(1e-4));

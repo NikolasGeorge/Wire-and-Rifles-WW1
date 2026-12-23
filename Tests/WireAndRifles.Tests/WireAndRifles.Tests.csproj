@@ -60,12 +60,21 @@
     <Compile Include="../../Assets/Scripts/Networking/FieldKitRules.cs" Link="Game/FieldKitRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/SpawnSwoopRules.cs" Link="Game/SpawnSwoopRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/DeployMapRules.cs" Link="Game/DeployMapRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/SpawnFacingRules.cs" Link="Game/SpawnFacingRules.cs" />
     <Compile Include="../../Assets/Scripts/UI/NewspaperRules.cs" Link="Game/NewspaperRules.cs" />
     <Compile Include="../../Assets/Scripts/UI/KillPhotoRules.cs" Link="Game/KillPhotoRules.cs" />
     <Compile Include="../../Assets/Scripts/UI/KillFilmRules.cs" Link="Game/KillFilmRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/StrikeRules.cs" Link="Game/StrikeRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/GasRules.cs" Link="Game/GasRules.cs" />
+    <Compile Include="../../Assets/Scripts/Characters/RagdollRules.cs" Link="Game/RagdollRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/WeaponProfiles.cs" Link="Game/WeaponProfiles.cs" />
+    <Compile Include="../../Assets/Scripts/World/CloudFlow.cs" Link="Game/CloudFlow.cs" />
+    <Compile Include="../../Assets/Scripts/World/CloudRules.cs" Link="Game/CloudRules.cs" />
+    <Compile Include="../../Assets/Scripts/World/BurialRules.cs" Link="Game/BurialRules.cs" />
+    <Compile Include="../../Assets/Scripts/Characters/HitboxRules.cs" Link="Game/HitboxRules.cs" />
+    <Compile Include="../../Assets/Scripts/Characters/BodyPoseRules.cs" Link="Game/BodyPoseRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/BuildRules.cs" Link="Game/BuildRules.cs" />
+    <Compile Include="../../Assets/Scripts/Weapons/AccuracyRules.cs" Link="Game/AccuracyRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/SurfaceRules.cs" Link="Game/SurfaceRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/HeldActionRules.cs" Link="Game/HeldActionRules.cs" />
     <Compile Include="../../Assets/Editor/BuildVersion.cs" Link="Game/BuildVersion.cs" />

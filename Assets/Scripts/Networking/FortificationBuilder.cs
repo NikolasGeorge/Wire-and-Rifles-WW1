@@ -11,9 +11,8 @@ using UnityEngine.InputSystem;
 public class FortificationBuilder : MonoBehaviour
 {
     public Camera playerCamera;
-    public float maxPlaceDistance = 6f;
-    public float maxGroundAngle = 50f;
-    public float buildInteractRange = 4f;
+    [Tooltip("Metres from him to the nearest bit of a structure he can work on (the server allows a little more).")]
+    public float buildInteractRange = 3f;
 
     private PlayerNetworkHealth health;
     private PlayerNetworkSetup setup;
@@ -29,6 +28,7 @@ public class FortificationBuilder : MonoBehaviour
     private FortificationStructure nearestWorkable;
     private bool workLatched; // tap-to-build latch (see GameSettings.TapToBuild)
     private float workSoundTimer;
+    private float sayBuildingAt;
 
     public float deconstructHoldTime = 2f;
     private float deconstructTimer;
@@ -103,8 +103,7 @@ public class FortificationBuilder : MonoBehaviour
 
     // ---- Build menu ----
     // Too many buildables to keep hanging off number keys, so B opens a
-    // list. Gated on the shovel being out: the tool you build with is the
-    // tool that opens the menu.
+    // list, whatever is in hand.
     // Static like PauseMenu.IsOpen, and for the same reason: movement,
     // looking, firing and slot switching all have to stand down while it is
     // up, and only the local player ever has a builder.
@@ -130,12 +129,12 @@ public class FortificationBuilder : MonoBehaviour
             buildMenuOpen = !buildMenuOpen;
         }
 
-        if (buildMenuOpen && Keyboard.current.escapeKey.wasPressedThisFrame)
+        if (Keyboard.current.escapeKey.wasPressedThisFrame)
         {
-            buildMenuOpen = false;
+            CloseMenuForEscape();
+            wasOpen = buildMenuOpen;
         }
 
-        // Putting the shovel away closes it.
         if (buildMenuOpen && !CanOpenBuildMenu())
         {
             buildMenuOpen = false;
@@ -146,6 +145,24 @@ public class FortificationBuilder : MonoBehaviour
             SetMenuCursor(buildMenuOpen);
         }
     }
+
+    // Escape shuts this menu and nothing else, whichever script reads the key
+    // first in that frame. True when it was open.
+    public static bool CloseMenuForEscape()
+    {
+        if (!buildMenuOpen)
+        {
+            return EscapeTaken;
+        }
+
+        escapeFrame = Time.frameCount;
+        CloseBuildMenu();
+        return true;
+    }
+
+    public static bool EscapeTaken => escapeFrame == Time.frameCount;
+
+    private static int escapeFrame = -1;
 
     // The grid is clicked, so the cursor has to come back while it is up.
     internal static void SetMenuCursor(bool open)
@@ -188,8 +205,8 @@ public class FortificationBuilder : MonoBehaviour
 
         float width = columns * cell + pad * 2f;
         float height = headerHeight + rows * (cell + labelHeight) + pad * 2f;
-        float x = (Screen.width - width) * 0.5f;
-        float y = (Screen.height - height) * 0.5f;
+        float x = (GuiScale.Width - width) * 0.5f;
+        float y = (GuiScale.Height - height) * 0.5f;
 
         // Panel.
         GUI.color = new Color(0.06f, 0.05f, 0.04f, 0.88f);
@@ -328,6 +345,16 @@ public class FortificationBuilder : MonoBehaviour
             return;
         }
 
+        // Both hands are on the mask.
+        if (GasMask.HandsBusy)
+        {
+            workLatched = false;
+            deconstructTimer = 0f;
+            deconstructTarget = null;
+            StopBuilding();
+            return;
+        }
+
         HandlePlacementSelection();
 
         if (ghost != null)
@@ -398,7 +425,8 @@ public class FortificationBuilder : MonoBehaviour
             return;
         }
 
-        FortificationStructure target = FindNearestFriendly();
+        // Thrown boxes cannot be torn down (the server refuses).
+        FortificationStructure target = FindTarget(structure => !FortificationManager.IsDeployableCrate(structure.type));
 
         if (target == null)
         {
@@ -423,31 +451,45 @@ public class FortificationBuilder : MonoBehaviour
         }
     }
 
-    private FortificationStructure FindNearestFriendly()
+    // The friendly piece he looks at, else the nearest one: whatever stands
+    // closer behind his back must not take its place.
+    private FortificationStructure FindTarget(System.Predicate<FortificationStructure> wanted)
     {
-        FortificationStructure nearest = null;
-        float nearestDistance = float.MaxValue;
         Team myTeam = setup != null ? setup.AssignedTeam : Team.Neutral;
+        Vector3 belt = transform.position + Vector3.up * FortificationManager.WorkHeight;
+        Ray view = playerCamera != null ? new Ray(playerCamera.transform.position, playerCamera.transform.forward) : new Ray(belt, transform.forward);
+        FortificationStructure looked = null, nearest = null;
+        float lookedAt = float.MaxValue, nearestAt = float.MaxValue;
 
-        foreach (FortificationStructure structure in FindObjectsByType<FortificationStructure>(FindObjectsSortMode.None))
+        foreach (FortificationStructure structure in FortificationStructure.All)
         {
-            // Thrown crates cannot be torn down (the server refuses), so
-            // never let one steal the hold-G target from a real structure.
-            if (structure.team != myTeam || FortificationManager.IsDeployableCrate(structure.type))
+            // Off by more than any piece is long: nothing to measure.
+            if (structure.team != myTeam || (structure.transform.position - belt).sqrMagnitude > 64f || !wanted(structure))
             {
                 continue;
             }
 
-            float distance = Vector3.Distance(transform.position, structure.transform.position);
+            float distance = structure.DistanceTo(belt);
 
-            if (distance <= buildInteractRange && distance < nearestDistance)
+            if (distance > buildInteractRange)
             {
-                nearestDistance = distance;
+                continue;
+            }
+
+            if (structure.IsOn(view, out float along) && along < lookedAt)
+            {
+                lookedAt = along;
+                looked = structure;
+            }
+
+            if (distance < nearestAt)
+            {
+                nearestAt = distance;
                 nearest = structure;
             }
         }
 
-        return nearest;
+        return looked != null ? looked : nearest;
     }
 
     // Structures are chosen from the B menu now; this only handles cancelling
@@ -460,19 +502,6 @@ public class FortificationBuilder : MonoBehaviour
         }
     }
 
-    // Entry point for gadget slots (ammo/med crate equipment).
-    public void TryToggleGhost(FortificationType type)
-    {
-        if (ghost != null && ghostType == type)
-        {
-            ClearGhost();
-        }
-        else
-        {
-            StartGhost(type);
-        }
-    }
-
     private void StartGhost(FortificationType type)
     {
         ClearGhost();
@@ -480,7 +509,7 @@ public class FortificationBuilder : MonoBehaviour
 
         ghostType = type;
         ghostYaw = transform.eulerAngles.y;
-        ghost = FortificationManager.BuildVisual(type, transform.position, Quaternion.Euler(0f, ghostYaw, 0f), out _);
+        ghost = FortificationManager.BuildVisual(type, transform.position, Quaternion.Euler(0f, ghostYaw, 0f));
         ghost.name = "PlacementGhost";
 
         // Ghost is preview-only: transparent hologram, nothing collides.
@@ -489,46 +518,32 @@ public class FortificationBuilder : MonoBehaviour
             Destroy(collider);
         }
 
-        Shader transparentShader = Shader.Find("Sprites/Default");
-        ghostMaterials.Clear();
-
-        foreach (Renderer ghostRenderer in ghost.GetComponentsInChildren<Renderer>(true))
-        {
-            Material ghostMaterial = new Material(transparentShader)
-            {
-                color = ghostValidColor
-            };
-
-            Material[] materials = new Material[ghostRenderer.sharedMaterials.Length];
-
-            for (int i = 0; i < materials.Length; i++)
-            {
-                materials[i] = ghostMaterial;
-            }
-
-            ghostRenderer.materials = materials;
-            ghostMaterials.Add(ghostMaterial);
-        }
+        ghostParts = ghost.GetComponentsInChildren<Renderer>(true);
+        ghostTinted = null;
     }
 
     [Header("Ghost Colors")]
     public Color ghostValidColor = new Color(0.4f, 0.9f, 1f, 0.2f);
     public Color ghostInvalidColor = new Color(1f, 0.25f, 0.2f, 0.28f);
 
-    // Materials driving the ghost preview, recoloured every frame so an
-    // illegal spot reads as red before you ever press place.
-    private readonly List<Material> ghostMaterials = new List<Material>();
+    private Renderer[] ghostParts;
+    private Material ghostTinted;
 
+    // Red over an illegal spot before he ever presses the key.
     private void ApplyGhostTint(bool valid)
     {
-        Color tint = valid ? ghostValidColor : ghostInvalidColor;
+        Material tint = FortificationManager.Hologram(valid ? ghostValidColor : ghostInvalidColor);
 
-        foreach (Material material in ghostMaterials)
+        if (tint == ghostTinted)
         {
-            if (material != null)
-            {
-                material.color = tint;
-            }
+            return;
+        }
+
+        ghostTinted = tint;
+
+        foreach (Renderer part in ghostParts)
+        {
+            FortificationManager.Dress(part, tint);
         }
     }
 
@@ -567,215 +582,190 @@ public class FortificationBuilder : MonoBehaviour
 
         ghostYaw = Mathf.Round(ghostYaw / 5f) * 5f;
 
-        Vector3 targetPoint;
-        bool grounded = false;
-        FortificationStructure supporting = null;
-        Vector3 groundNormal = Vector3.up;
+        FortificationManager manager = FortificationManager.Instance;
 
-        if (playerCamera != null
-            && Physics.Raycast(playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f)),
-                out RaycastHit hit, maxPlaceDistance + 4f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        if (manager == null || playerCamera == null)
         {
-            targetPoint = hit.point;
-            groundNormal = hit.normal;
-            grounded = true;
-            supporting = hit.collider.GetComponentInParent<FortificationStructure>();
+            return;
+        }
+
+        var view = new Ray(playerCamera.transform.position, playerCamera.transform.forward);
+        bool aimed = FortificationManager.FirstSolid(view.origin, view.direction, manager.maxPlaceDistance + 4f, out RaycastHit hit);
+        Vector3 at;
+
+        // Floors and roofs lock on to their neighbours, so that a walkway or a
+        // roofed stretch comes out flush.
+        if (FortificationManager.KeepsPlacedHeight(ghostType)
+            && SnapToNeighbour(view, aimed ? hit.distance + 1f : float.MaxValue, manager.maxPlaceDistance, out Vector3 beside, out float yaw))
+        {
+            at = beside;
+            ghostYaw = yaw;
+            aimed = true;
+        }
+        else if (aimed)
+        {
+            at = FootOf(hit);
         }
         else
         {
             Vector3 forward = transform.forward;
             forward.y = 0f;
-            targetPoint = transform.position + forward.normalized * 3f;
+            at = transform.position + forward.normalized * 3f;
         }
 
-        // Floors and roofs lock to their neighbours so a walkway or a roofed
-        // stretch comes out flush instead of hand-aligned.
-        if (SnapsToNeighbours(ghostType))
-        {
-            targetPoint = SnapToNeighbour(targetPoint, ghostType);
-        }
+        // The server goes through the very same rules with the same point.
+        ghostValid = manager.TryPlace(ghostType, at, ghostYaw, transform.position, 0f, out Vector3 stands, out ghostInvalidReason);
+        ghost.transform.SetPositionAndRotation(stands, Quaternion.Euler(0f, ghostYaw, 0f));
 
-        ghost.transform.position = targetPoint;
-        ghost.transform.rotation = Quaternion.Euler(0f, ghostYaw, 0f);
-
-        // A trench wall shows where it will really stand: base on the dig limit.
-        if (FortificationManager.LockedToDigLimit(ghostType) && grounded && supporting == null)
-        {
-            ghost.transform.position = new Vector3(targetPoint.x, FortificationManager.TrenchWallBaseY(targetPoint, ghostYaw), targetPoint.z);
-        }
-
-        ghostValid = true;
-        ghostInvalidReason = "";
-
-        if (!grounded || Vector3.Distance(transform.position, targetPoint) > maxPlaceDistance)
+        if (!aimed)
         {
             ghostValid = false;
             ghostInvalidReason = "TOO FAR";
         }
-        // Anything solid counts as a foundation, so there is no on-ground
-        // rule left to fail — only the slope of actual terrain matters.
-        else if (supporting == null && !FortificationManager.KeepsPlacedHeight(ghostType)
-            && Vector3.Angle(groundNormal, Vector3.up) > maxGroundAngle)
+
+        int supplies = setup != null ? manager.GetSupplies(setup.AssignedTeam) : int.MaxValue, cost = FortificationManager.GetCost(ghostType);
+
+        if (ghostValid && supplies < cost)
         {
             ghostValid = false;
-            ghostInvalidReason = "GROUND TOO STEEP";
-        }
-        else if (FortificationManager.LockedToDigLimit(ghostType) && supporting != null)
-        {
-            ghostValid = false;
-            ghostInvalidReason = "TRENCH WALLS GO ON THE GROUND";
-        }
-        else if (CountNearbySameType(targetPoint)
-            >= FortificationManager.GetStackLimit(ghostType, FortificationManager.Instance != null ? FortificationManager.Instance.maxSameTypeStack : 2))
-        {
-            bool isWire = ghostType == FortificationType.LowWire || ghostType == FortificationType.HighWire;
-            ghostValid = false;
-            ghostInvalidReason = isWire ? "WIRE ALREADY HERE — OFFSET IT" : "STACK LIMIT (MAX 2)";
-        }
-        else if (setup != null && FortificationManager.Instance != null
-            && FortificationManager.Instance.GetSupplies(setup.AssignedTeam) < FortificationManager.GetCost(ghostType))
-        {
-            ghostValid = false;
-            ghostInvalidReason = "NOT ENOUGH SUPPLIES ("
-                + FortificationManager.Instance.GetSupplies(setup.AssignedTeam) + "/"
-                + FortificationManager.GetCost(ghostType) + ")";
+            ghostInvalidReason = "NOT ENOUGH SUPPLIES (" + supplies + "/" + cost + ")";
         }
 
         ApplyGhostTint(ghostValid);
 
         // Confirm.
-        if (ghostValid && GameSettings.Pressed(GameAction.Interact) && FortificationManager.Instance != null)
+        if (ghostValid && GameSettings.Pressed(GameAction.Interact))
         {
-            // Trench walls send the ground point; the server sinks them itself.
-            FortificationManager.Instance.RequestPlace(ghostType,
-                FortificationManager.LockedToDigLimit(ghostType) ? targetPoint : ghost.transform.position, ghostYaw);
+            manager.RequestPlace(ghostType, at, ghostYaw);
             ClearGhost();
         }
     }
 
-    [Header("Snapping")]
-    [Tooltip("How close a matching neighbour must be before the ghost locks to it (floors and roofs).")]
-    public float floorSnapRange = 3.5f;
-
-    private static bool SnapsToNeighbours(FortificationType type)
+    // Where a piece goes that is aimed at this: there, if it is level; on top of
+    // a structure whose side is looked at; at the foot of any other wall. A
+    // ladder turns to what it is put against and leans on it.
+    private Vector3 FootOf(RaycastHit hit)
     {
-        return type == FortificationType.MakeshiftFloor
-            || type == FortificationType.CorrugatedRoof;
-    }
-
-    // Tile pitch for the snap grid. The floor's is fixed because it also
-    // drives its collider; the roof's is measured off the ghost, so it stays
-    // correct whatever prop is assigned to it.
-    private float TileSizeFor(FortificationType type)
-    {
-        if (type == FortificationType.MakeshiftFloor)
+        if (hit.normal.y > 0.7f || FortificationManager.KeepsPlacedHeight(ghostType))
         {
-            return FortificationManager.MakeshiftFloorTileSize;
+            return hit.point;
         }
 
-        if (ghost != null)
-        {
-            Bounds bounds = new Bounds(ghost.transform.position, Vector3.zero);
-            bool found = false;
+        Vector3 off = hit.normal;
+        off.y = 0f;
+        off = off.sqrMagnitude > 0.001f ? off.normalized : -transform.forward;
 
-            foreach (Renderer renderer in ghost.GetComponentsInChildren<Renderer>(true))
+        if (ghostType == FortificationType.Ladder)
+        {
+            ghostYaw = Quaternion.LookRotation(-off).eulerAngles.y;
+            return LadderFoot(hit.point, off);
+        }
+
+        // A steep bank: there, and TryPlace says no if it is too steep.
+        if (hit.collider is TerrainCollider)
+        {
+            return hit.point;
+        }
+
+        FortificationStructure side = hit.collider.GetComponentInParent<FortificationStructure>();
+
+        if (side != null)
+        {
+            float top = side.transform.position.y + side.Shape.max.y;
+            Vector3 over = hit.point - off * Mathf.Min(0.15f, Mathf.Min(side.Shape.extents.x, side.Shape.extents.z));
+            over.y = top + 0.1f;
+            return FortificationManager.FirstSolid(over, Vector3.down, 1f, out RaycastHit upper) ? upper.point : hit.point;
+        }
+
+        float thick = FortificationManager.ShapeOf(ghostType).extents.z;
+        return FortificationManager.FirstSolid(hit.point + off * (thick + 0.05f) + Vector3.up * 0.1f, Vector3.down, 10f, out RaycastHit foot) ? foot.point : hit.point;
+    }
+
+    // Down to the foot of the wall or bank, and out from it as far as the lean
+    // needs for the top to rest on its edge.
+    private static Vector3 LadderFoot(Vector3 wall, Vector3 off)
+    {
+        Vector3 foot = wall + off * 0.1f;
+
+        for (int i = 0; i < 16 && FortificationManager.FirstSolid(foot + Vector3.up * 0.4f, Vector3.down, 10f, out RaycastHit ground); i++)
+        {
+            foot = ground.point;
+
+            // Still on the slope of a bank: on down it.
+            if (ground.normal.y > 0.85f)
             {
-                if (!found)
-                {
-                    bounds = renderer.bounds;
-                    found = true;
-                }
-                else
-                {
-                    bounds.Encapsulate(renderer.bounds);
-                }
+                break;
             }
 
-            if (found)
+            foot += off * 0.15f;
+        }
+
+        float lean = Mathf.Tan(FortificationManager.LadderLean * Mathf.Deg2Rad), needed = 0f;
+        float length = FortificationManager.ShapeOf(FortificationType.Ladder).max.y;
+
+        for (float up = 0.3f; up < length; up += 0.2f)
+        {
+            // How far the wall is at that height, from a metre out.
+            if (FortificationManager.FirstSolid(foot + off + Vector3.up * up, -off, 2f, out RaycastHit there))
             {
-                return Mathf.Max(0.5f, Mathf.Max(bounds.size.x, bounds.size.z));
+                needed = Mathf.Max(needed, up * lean - (there.distance - 1f) + 0.06f);
             }
         }
 
-        return 3f;
+        foot += off * Mathf.Clamp(needed, 0f, 1f);
+        return FortificationManager.FirstSolid(foot + Vector3.up * 0.5f, Vector3.down, 3f, out RaycastHit floor) ? floor.point : foot;
     }
 
-    // Snaps the ghost to the nearest matching neighbour's grid: same yaw,
-    // same height, and offset by a whole number of tiles along that
-    // neighbour's own axes. Because it adopts the neighbour's rotation, a run
-    // stays aligned no matter which way the player is facing while placing.
-    private Vector3 SnapToNeighbour(Vector3 desired, FortificationType type)
+    // The place beside the piece of the same kind he looks at or just past the
+    // edge of, on the side he looks at: same height, same angle, edge to edge.
+    // Judged where his view passes the height of that piece, so a roof can be
+    // carried on into thin air.
+    private bool SnapToNeighbour(Ray view, float solidAt, float reach, out Vector3 beside, out float yaw)
     {
-        FortificationStructure nearest = null;
-        float nearestDistance = floorSnapRange;
+        Bounds shape = FortificationManager.ShapeOf(ghostType);
+        Team myTeam = setup != null ? setup.AssignedTeam : Team.Neutral;
+        float nearest = BuildRules.SnapReach;
+        beside = Vector3.zero;
+        yaw = 0f;
+        bool found = false;
 
         foreach (FortificationStructure structure in FortificationStructure.All)
         {
-            if (structure == null || structure.type != type)
+            if (structure.type != ghostType || structure.team != myTeam || (structure.transform.position - transform.position).sqrMagnitude > 144f)
             {
                 continue;
             }
 
-            float distance = Vector3.Distance(structure.transform.position, desired);
+            Transform anchor = structure.transform;
+            float height = anchor.position.y + shape.center.y - view.origin.y;
+            float along = Mathf.Abs(view.direction.y) > 0.02f ? height / view.direction.y : -1f;
 
-            if (distance < nearestDistance)
+            if (along <= 0f || along > solidAt || along > reach + 3f)
             {
-                nearestDistance = distance;
-                nearest = structure;
+                // Level with it, or seen against something nearer.
+                if (!structure.IsOn(view, out along) || along > solidAt)
+                {
+                    continue;
+                }
             }
-        }
 
-        if (nearest == null)
-        {
-            return desired;
-        }
+            Vector3 at = anchor.InverseTransformPoint(view.GetPoint(along));
+            float away = BuildRules.DistanceToBox(at.x, 0f, at.z, shape.min.x, 0f, shape.min.z, shape.max.x, 0f, shape.max.z);
 
-        float tile = TileSizeFor(type);
-        Transform anchor = nearest.transform;
-
-        // Offset from the neighbour expressed in ITS local axes, rounded to
-        // whole tiles, then rebuilt as a world position.
-        Vector3 local = anchor.InverseTransformPoint(desired);
-        local.x = Mathf.Round(local.x / tile) * tile;
-        local.z = Mathf.Round(local.z / tile) * tile;
-        local.y = 0f;
-
-        // Never snap exactly on top of the neighbour.
-        if (Mathf.Approximately(local.x, 0f) && Mathf.Approximately(local.z, 0f))
-        {
-            local.x = Mathf.Abs(local.x) >= Mathf.Abs(local.z) ? tile : 0f;
-            local.z = Mathf.Approximately(local.x, 0f) ? tile : 0f;
-        }
-
-        ghostYaw = anchor.eulerAngles.y;
-        return anchor.TransformPoint(local);
-    }
-
-    // Client-side mirror of the server's same-type stacking rule so the ghost
-    // turns red before a doomed request is sent.
-    private int CountNearbySameType(Vector3 position)
-    {
-        int count = 0;
-        float radius = FortificationManager.Instance != null ? FortificationManager.Instance.stackCheckRadius : 1.5f;
-
-        foreach (FortificationStructure structure in FindObjectsByType<FortificationStructure>(FindObjectsSortMode.None))
-        {
-            if (structure.type != ghostType)
+            if (away >= nearest)
             {
                 continue;
             }
 
-            Vector3 flat = structure.transform.position - position;
-            float vertical = Mathf.Abs(flat.y);
-            flat.y = 0f;
-
-            if (flat.magnitude <= radius && vertical <= 4f)
-            {
-                count++;
-            }
+            BuildRules.Snap(at.x, at.z, shape.min.x, shape.max.x, shape.min.z, shape.max.z,
+                ghostType == FortificationType.CorrugatedRoof ? BuildRules.SheetOverlap : 0f, out float x, out float z);
+            nearest = away;
+            beside = anchor.TransformPoint(new Vector3(x, 0f, z));
+            yaw = anchor.eulerAngles.y;
+            found = true;
         }
 
-        return count;
+        return found;
     }
 
     // ---- Shovel work: build blueprints, repair damaged structures ----
@@ -787,7 +777,7 @@ public class FortificationBuilder : MonoBehaviour
         if (structureScanTimer <= 0f)
         {
             structureScanTimer = 0.25f;
-            nearestWorkable = FindNearestWorkable();
+            nearestWorkable = FindTarget(structure => !structure.complete || structure.health < structure.maxHealth - 1f);
         }
 
         bool interactActive;
@@ -833,9 +823,12 @@ public class FortificationBuilder : MonoBehaviour
             workSoundTimer = 0f;
         }
 
-        if (targetId != buildingStructureId)
+        // Said again now and then: the server lets go of him when he was a step
+        // too far off for a moment.
+        if (targetId != buildingStructureId || (targetId != -1 && Time.time >= sayBuildingAt))
         {
             buildingStructureId = targetId;
+            sayBuildingAt = Time.time + 1f;
 
             if (FortificationManager.Instance != null)
             {
@@ -865,38 +858,6 @@ public class FortificationBuilder : MonoBehaviour
         }
     }
 
-    private FortificationStructure FindNearestWorkable()
-    {
-        FortificationStructure nearest = null;
-        float nearestDistance = float.MaxValue;
-        Team myTeam = setup != null ? setup.AssignedTeam : Team.Neutral;
-
-        foreach (FortificationStructure structure in FindObjectsByType<FortificationStructure>(FindObjectsSortMode.None))
-        {
-            if (structure.team != myTeam)
-            {
-                continue;
-            }
-
-            bool needsWork = !structure.complete || structure.health < structure.maxHealth - 1f;
-
-            if (!needsWork)
-            {
-                continue;
-            }
-
-            float distance = Vector3.Distance(transform.position, structure.transform.position);
-
-            if (distance <= buildInteractRange && distance < nearestDistance)
-            {
-                nearestDistance = distance;
-                nearest = structure;
-            }
-        }
-
-        return nearest;
-    }
-
     // ---- HUD ----
 
     private void OnGUI()
@@ -905,6 +866,8 @@ public class FortificationBuilder : MonoBehaviour
         {
             return;
         }
+
+        GuiScale.Begin();
 
         if (FortificationManager.Instance == null)
         {
@@ -915,7 +878,7 @@ public class FortificationBuilder : MonoBehaviour
                 alignment = TextAnchor.LowerCenter
             };
             warning.normal.textColor = Color.red;
-            GUI.Label(new Rect(0f, Screen.height - 90f, Screen.width, 24f),
+            GUI.Label(new Rect(0f, GuiScale.Height - 90f, GuiScale.Width, 24f),
                 "FORTIFICATION MANAGER MISSING — add the FortificationManager component to the ClassSpawnManager object",
                 warning);
             return;
@@ -935,8 +898,8 @@ public class FortificationBuilder : MonoBehaviour
 
         float barWidth = 220f;
         float barHeight = 10f;
-        float x = (Screen.width - barWidth) * 0.5f;
-        float y = Screen.height * 0.68f;
+        float x = (GuiScale.Width - barWidth) * 0.5f;
+        float y = GuiScale.Height * 0.68f;
 
         GUIStyle labelStyle = new GUIStyle(GUI.skin.label)
         {
@@ -946,7 +909,7 @@ public class FortificationBuilder : MonoBehaviour
         };
         labelStyle.normal.textColor = new Color(1f, 0.6f, 0.4f);
 
-        GUI.Label(new Rect(0f, y - 20f, Screen.width, 18f),
+        GUI.Label(new Rect(0f, y - 20f, GuiScale.Width, 18f),
             "DECONSTRUCTING " + deconstructTarget.displayName.ToUpper(), labelStyle);
 
         GUI.color = new Color(0f, 0f, 0f, 0.55f);
@@ -976,22 +939,20 @@ public class FortificationBuilder : MonoBehaviour
         style.normal.textColor = new Color(1f, 1f, 1f, 0.75f);
 
         int supplies = setup != null ? FortificationManager.Instance.GetSupplies(setup.AssignedTeam) : 0;
-        string text = "SUPPLIES: " + supplies
-            + (CanOpenBuildMenu() ? "    [B] BUILD MENU" : "    " + (setup != null ? LoadoutData.GetDigToolName(setup.AssignedDigTool).ToUpper() : "SHOVEL") + " OUT TO BUILD");
-
+        string text = "SUPPLIES: " + supplies + "    [B] BUILD MENU";
 
         if (ghost != null)
         {
             style.normal.textColor = ghostValid ? new Color(0.5f, 1f, 0.6f) : new Color(1f, 0.45f, 0.35f);
             text = ghostValid
-                ? "F = PLACE " + FortificationManager.GetDisplayName(ghostType).ToUpper()
+                ? GameSettings.DisplayName(GameAction.Interact) + " = PLACE " + FortificationManager.GetDisplayName(ghostType).ToUpper()
                     + " (" + FortificationManager.GetCost(ghostType) + " supplies)   scroll or [ ] = rotate (5°)   X = cancel"
                 : ghostInvalidReason + "   X = cancel";
         }
 
         // Just above the health panel (PlayerNetworkHealth.DrawHealthBar).
-        float bottom = (GuiScale.Height - PlayerNetworkHealth.HealthPanelTop - 6f) * GuiScale.Factor;
-        GUI.Label(new Rect(28f * GuiScale.Factor, bottom - 22f, Screen.width - 56f * GuiScale.Factor, 22f), text, style);
+        float bottom = GuiScale.Height - PlayerNetworkHealth.HealthPanelTop - 6f;
+        GUI.Label(new Rect(28f, bottom - 22f, GuiScale.Width - 56f, 22f), text, style);
     }
 
     // Red hint when the player is trying to dig but the dig is blocked.
@@ -1010,7 +971,7 @@ public class FortificationBuilder : MonoBehaviour
         };
         style.normal.textColor = new Color(1f, 0.45f, 0.35f);
 
-        GUI.Label(new Rect(0f, Screen.height * 0.6f, Screen.width, 20f), digBlockedReason, style);
+        GUI.Label(new Rect(0f, GuiScale.Height * 0.6f, GuiScale.Width, 20f), digBlockedReason, style);
     }
 
     // Progress/health bar for the nearest structure needing work, with the
@@ -1024,8 +985,8 @@ public class FortificationBuilder : MonoBehaviour
 
         float barWidth = 260f;
         float barHeight = 14f;
-        float x = (Screen.width - barWidth) * 0.5f;
-        float y = Screen.height * 0.62f;
+        float x = (GuiScale.Width - barWidth) * 0.5f;
+        float y = GuiScale.Height * 0.62f;
 
         string label;
         float fill;
@@ -1054,7 +1015,7 @@ public class FortificationBuilder : MonoBehaviour
         };
         labelStyle.normal.textColor = Color.white;
 
-        GUI.Label(new Rect(0f, y - 22f, Screen.width, 20f), label, labelStyle);
+        GUI.Label(new Rect(0f, y - 22f, GuiScale.Width, 20f), label, labelStyle);
 
         GUI.color = new Color(0f, 0f, 0f, 0.55f);
         GUI.DrawTexture(new Rect(x - 2f, y - 2f, barWidth + 4f, barHeight + 4f), Texture2D.whiteTexture);
