@@ -151,6 +151,7 @@ public sealed class GunParts : MonoBehaviour
     // How far the bolt handle has moved, in the gun's own frame.
     public static Vector3 BoltShift(HeldPose pose, WeaponVisuals.HandGrips g, float scale, float travel)
     {
+        travel = g.boltTravel > 0f ? g.boltTravel : travel;
         Vector3 handle = Quaternion.Inverse(g.Frame(Quaternion.identity)) * (g.boltPoint - g.boltAxis) * scale;
         return Quaternion.AngleAxis(BoltTurn * pose.boltLift, Vector3.forward) * handle - handle + Vector3.back * (travel * pose.boltPull);
     }
@@ -166,6 +167,7 @@ public sealed class GunParts : MonoBehaviour
     // The left hand bone at the loading point. push: 0 to 1, home.
     private static void AtLoad(WeaponVisuals.HandGrips g, Transform model, float travel, float push, out Vector3 position, out Quaternion rotation)
     {
+        travel = g.loadTravel > 0f ? g.loadTravel : travel;
         float scale = Mathf.Max(1e-4f, model.lossyScale.x);
         WeaponVisuals.HandGrips.Hand(g.loadPoint + g.loadPush.normalized * (travel / scale * push), g.loadOffset, g.loadEuler,
             model.position, model.rotation, scale, out position, out rotation);
@@ -219,10 +221,47 @@ public sealed class GunParts : MonoBehaviour
         }
     }
 
+    // Turns the arm about the line from shoulder to hand till the elbow lies towards `to`; the hand stays as it is.
+    public static void SwingElbow(Transform upper, Transform lower, Transform hand, Vector3 to, float weight)
+    {
+        Vector3 line = (hand.position - upper.position).normalized, elbow = Vector3.ProjectOnPlane(lower.position - upper.position, line), there = Vector3.ProjectOnPlane(to, line);
+        if (weight <= 0f || elbow.sqrMagnitude < 1e-6f || there.sqrMagnitude < 1e-6f) return;
+        Quaternion held = hand.rotation;
+        upper.rotation = Quaternion.AngleAxis(Vector3.SignedAngle(elbow, there, line) * weight, line) * upper.rotation;
+        hand.rotation = held;
+    }
+
+    // Over the gun to a handle on top of it: the elbow out to `to`, the forearm above, the wrist bent no
+    // further than one can; half of the hand's turn is taken by the forearm. over: 0 = the arm as it is.
+    public static void ReachOver(Transform upper, Transform lower, Transform hand, Vector3 position, Quaternion rotation, Vector3 to, float weight, float over)
+    {
+        Quaternion before = Quaternion.Inverse(lower.rotation) * hand.rotation;
+
+        for (int i = 0; i < 3; i++)
+        {
+            SoldierAnimationDriver.SolveTwoBone(upper, lower, hand, position, rotation, weight);
+            SwingElbow(upper, lower, hand, to, over);
+            Vector3 fingers = hand.rotation * Vector3.up, forearm = hand.position - lower.position;
+            float bend = Vector3.Angle(fingers, forearm);
+            if (bend <= WristLimit || i == 2) break;
+            Quaternion eased = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(fingers, forearm), (bend - WristLimit) / bend) * rotation;
+            position += rotation * LeftHold - eased * LeftHold;
+            rotation = eased;
+        }
+
+        Vector3 along = (hand.position - lower.position).normalized;
+        Quaternion held = hand.rotation, turned = held * Quaternion.Inverse(lower.rotation * before);
+        float twist = 2f * Mathf.Atan2(Vector3.Dot(new Vector3(turned.x, turned.y, turned.z), along), turned.w) * Mathf.Rad2Deg;
+        lower.rotation = Quaternion.AngleAxis(Mathf.DeltaAngle(0f, twist) * 0.5f * over, along) * lower.rotation;
+        hand.rotation = held;
+    }
+
     // After the hands are where they belong.
     public void Apply(HeldPose pose, WeaponVisuals.HandGrips g, Transform leftHand, float boltTravel, float loadTravel)
     {
         float scale = Mathf.Max(1e-4f, transform.lossyScale.x);
+        boltTravel = g.boltTravel > 0f ? g.boltTravel : boltTravel;
+        loadTravel = g.loadTravel > 0f ? g.loadTravel : loadTravel;
 
         Quaternion frame = g.Frame(transform.rotation);
 

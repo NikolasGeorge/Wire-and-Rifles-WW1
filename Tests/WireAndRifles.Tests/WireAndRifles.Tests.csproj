@@ -34,6 +34,7 @@
     <Compile Include="../../Assets/Scripts/Networking/PositionHistory.cs" Link="Game/PositionHistory.cs" />
     <Compile Include="../../Assets/Scripts/Characters/DownedPoseRules.cs" Link="Game/DownedPoseRules.cs" />
     <Compile Include="../../Assets/Scripts/Characters/LookRules.cs" Link="Game/LookRules.cs" />
+    <Compile Include="../../Assets/Scripts/Characters/OctopusRules.cs" Link="Game/OctopusRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/ClimbPoseRules.cs" Link="Game/ClimbPoseRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/TurnSteps.cs" Link="Game/TurnSteps.cs" />
     <Compile Include="../../Assets/Scripts/Networking/BodyExposure.cs" Link="Game/BodyExposure.cs" />
@@ -70,10 +71,17 @@
     <Compile Include="../../Assets/Scripts/UI/NewspaperRules.cs" Link="Game/NewspaperRules.cs" />
     <Compile Include="../../Assets/Scripts/UI/KillPhotoRules.cs" Link="Game/KillPhotoRules.cs" />
     <Compile Include="../../Assets/Scripts/UI/KillFilmRules.cs" Link="Game/KillFilmRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/BoostRules.cs" Link="Game/BoostRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/ChargeRules.cs" Link="Game/ChargeRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/EliteRules.cs" Link="Game/EliteRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/StrikeRules.cs" Link="Game/StrikeRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/GasRules.cs" Link="Game/GasRules.cs" />
     <Compile Include="../../Assets/Scripts/Characters/RagdollRules.cs" Link="Game/RagdollRules.cs" />
+    <Compile Include="../../Assets/Scripts/World/BurnRules.cs" Link="Game/BurnRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/WeaponProfiles.cs" Link="Game/WeaponProfiles.cs" />
+    <Compile Include="../../Assets/Scripts/Weapons/Bf1Guns.cs" Link="Game/Bf1Guns.cs" />
+    <Compile Include="../../Assets/Scripts/Weapons/FlameRules.cs" Link="Game/FlameRules.cs" />
+    <Compile Include="../../Assets/Scripts/Weapons/PierceRules.cs" Link="Game/PierceRules.cs" />
     <Compile Include="../../Assets/Scripts/World/CloudFlow.cs" Link="Game/CloudFlow.cs" />
     <Compile Include="../../Assets/Scripts/World/CloudRules.cs" Link="Game/CloudRules.cs" />
     <Compile Include="../../Assets/Scripts/World/BurialRules.cs" Link="Game/BurialRules.cs" />
@@ -84,7 +92,10 @@
     <Compile Include="../../Assets/Scripts/Weapons/AccuracyRules.cs" Link="Game/AccuracyRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/SurfaceRules.cs" Link="Game/SurfaceRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/HeldActionRules.cs" Link="Game/HeldActionRules.cs" />
+    <Compile Include="../../Assets/Scripts/Weapons/GunSoundRules.cs" Link="Game/GunSoundRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/TracerRules.cs" Link="Game/TracerRules.cs" />
+    <Compile Include="../../Assets/Scripts/World/WaterCut.cs" Link="Game/WaterCut.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/SightRules.cs" Link="Game/SightRules.cs" />
     <Compile Include="../../Assets/Scripts/UI/Eased.cs" Link="Game/Eased.cs" />
     <Compile Include="../../Assets/Editor/BuildVersion.cs" Link="Game/BuildVersion.cs" />
   </ItemGroup>

@@ -103,6 +103,8 @@ public class WeaponVisuals : ScriptableObject
         public Vector3 leftGrip;
         public Vector3 leftOffset;
         public Vector3 leftEuler;
+        [Tooltip("A machine gun carried by a handle on top of it: held low, never at the shoulder, no sights.")]
+        public bool fromAbove;
 
         [Tooltip("Bolt actions: the bolt handle (the right hand works it).")]
         public bool bolt;
@@ -120,8 +122,16 @@ public class WeaponVisuals : ScriptableObject
         public Vector3 cantTurn = new Vector3(12f, 0f, -24f);
 
         [Tooltip("Parts of the model that move: how their names begin, empty = none. A gun whose magazine comes out is reloaded that way.")]
+        // The muzzle end, under the barrel, where the bayonet's guard sits (Bayonet).
+        public bool bayonet;
+        public Vector3 bayonetPoint;
+        [Tooltip("Its own, in metres, guard at the middle and point along +z. None = his side's.")]
+        public GameObject bayonetModel;
+
         public string boltPart = "";
         public string magPart = "";
+        [Tooltip("How far the bolt comes back and how far what is loaded is pushed home (m). 0 = as with every other gun.")]
+        public float boltTravel, loadTravel;
         [Tooltip("A magazine that turns with every shot (the Lewis gun's): how far, and a point on the line it turns about.")]
         public float magTurn;
         public Vector3 magAxis;
@@ -255,6 +265,9 @@ public class WeaponVisuals : ScriptableObject
         [Tooltip("Pistols: only while aiming (two-handed aim).")]
         public bool leftHandOnlyAiming;
 
+        [Tooltip("Long guns: how far he holds it further out than his animation does, so that the butt is against him and not in him (m): out from his chest at the hip, along the barrel when aimed. Measured by SoldierAnimationSetup.ShouldersFromCommandLine.")]
+        public Vector2 shoulder;
+
         [Tooltip("Carried when another item is in hand: rifle on the back, pistol in the holster.")]
         public bool stow;
         public HumanBodyBones stowBone = HumanBodyBones.Chest;
@@ -267,9 +280,10 @@ public class WeaponVisuals : ScriptableObject
     public class WorldItem
     {
         // Strikes with the edge, not the flat.
-        public bool Edged => id == "Axe" || id == "Pickaxe";
+        public bool Edged => id == "Axe" || id == "Pickaxe" || OneHanded;
+        public bool OneHanded => id == AlliedSword || id == CentralSword;
 
-        [Tooltip("Shovel, Pickaxe, Axe, FlareGun, AmmoCrate, MedicalKit, Toolbox, Bandages(.Medic), Binoculars.<side>, or Grenade.<type>.")]
+        [Tooltip("Shovel, Pickaxe, Axe, FlareGun, AmmoCrate, MedicalKit, Toolbox, Bandages(.Medic), Binoculars.<side>, Sword.<side>, or Grenade.<type>.")]
         public string id;
         public GameObject model;
         public HeldStance stance;
@@ -287,7 +301,13 @@ public class WeaponVisuals : ScriptableObject
         public Vector3 fpEuler;
         public float fpScale;
 
-        [Tooltip("Binoculars: lifted to the eyes with both hands while aiming (third person).")]
+        [Tooltip("The sword: on his belt while it is not in his hand, and what it hangs in there (the same place, always seen).")]
+        public GameObject sheath;
+        public Vector3 stowPosition; // relative to the hips
+        public Vector3 stowEuler;
+        public float stowScale = 1f;
+
+        [Tooltip("Binoculars, periscope: lifted to the eyes with both hands while aiming (third person).")]
         public bool toEyes;
 
         [Tooltip("Between the two eyepieces, in the model's own space.")]
@@ -297,6 +317,10 @@ public class WeaponVisuals : ScriptableObject
         public Vector3 leftHandPosition;
         public Vector3 leftHandEuler;
     }
+
+    [Header("On every rifle, shotgun and submachine gun")]
+    public GameObject alliedBayonet;
+    public GameObject centralBayonet;
 
     [Header("Weapons and items in other players' hands (third person)")]
     public WorldWeapon[] worldWeapons = new WorldWeapon[0];
@@ -320,8 +344,17 @@ public class WeaponVisuals : ScriptableObject
         return null;
     }
 
+    public const string Periscope = "Periscope", AlliedPouch = "AmmoPouch.Allied", CentralPouch = "AmmoPouch.Central";
+    public const string AlliedSword = "Sword.Allied", CentralSword = "Sword.Central";
+
+    // Slot 3 as held in the hand: each side has its own sword.
+    public static string ToolItemId(DigTool tool, Team team) =>
+        tool == DigTool.Sword ? team == Team.CentralPowers ? CentralSword : AlliedSword : LoadoutData.GetDigToolName(tool);
+
     // Slot 4 and 5 equipment as held in the hand. Each side has its own
-    // binoculars, and the medic's dressing has the red cross on it.
+    // binoculars and ammo pouch, and the medic's dressing has the red cross on it.
+    public const string Satchel = "GrenadeSatchel";
+
     public static string EquipmentItemId(EquipmentType equipment, Team team, PlayerClass playerClass)
     {
         switch (equipment)
@@ -330,10 +363,14 @@ public class WeaponVisuals : ScriptableObject
             case EquipmentType.Bandages when playerClass == PlayerClass.Medic: return "Bandages.Medic";
             case EquipmentType.Axe: return "Axe";
             case EquipmentType.FlareGun: return "FlareGun";
+            case EquipmentType.CommandWhistle: return "Whistle";
+            case EquipmentType.Morphine: return "Morphine";
+            case EquipmentType.Periscope: return Periscope;
             case EquipmentType.MedicalKit: return "MedicalKit";
             case EquipmentType.Bandages: return "Bandages";
-            case EquipmentType.AmmoCrate:
-            case EquipmentType.AmmoPouch: return "AmmoCrate";
+            case EquipmentType.GrenadeSatchel: return Satchel;
+            case EquipmentType.AmmoCrate: return "AmmoCrate";
+            case EquipmentType.AmmoPouch: return team == Team.CentralPowers ? CentralPouch : AlliedPouch;
             case EquipmentType.FragGrenade:
             case EquipmentType.SmokeGrenade:
             case EquipmentType.StickGrenade:

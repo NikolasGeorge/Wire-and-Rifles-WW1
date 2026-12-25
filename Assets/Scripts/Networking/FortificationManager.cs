@@ -664,6 +664,7 @@ public partial class FortificationManager : NetworkBehaviour
         TerrainDigManager.GroundReset -= ServerGroundReset;
         ServerManager.OnRemoteConnectionState -= ServerSomebodyLeft;
         StopAllCoroutines();
+        serverEliteClock = -1f;
         ServerForget();
         ForgetStructures();
     }
@@ -1042,6 +1043,15 @@ public partial class FortificationManager : NetworkBehaviour
         }
     }
 
+    // One call for all of them: 750 Updates a frame were the dearest script there was.
+    private void LateUpdate()
+    {
+        for (int i = FortificationStructure.All.Count - 1; i >= 0; i--)
+        {
+            if (i < FortificationStructure.All.Count) FortificationStructure.All[i].Tick();
+        }
+    }
+
     private void Update()
     {
         if (!IsServerInitialized)
@@ -1057,6 +1067,7 @@ public partial class FortificationManager : NetworkBehaviour
 
         AdvanceBuilders(Time.deltaTime);
         ServerWatchDugouts();
+        ServerTickElites();
 
         // Supply pools grow as the game goes on.
         supplyTimer += Time.deltaTime;
@@ -1144,7 +1155,7 @@ public partial class FortificationManager : NetworkBehaviour
                 continue;
             }
 
-            float multiplier = Mathf.Max(1f, PlayerClasses.Get(builder.AssignedClass).buildDigMultiplier);
+            float multiplier = Mathf.Max(1f, PlayerClasses.Get(builder.AssignedClass).buildDigMultiplier) * EliteRules.WorkSpeed(builder.EliteStats);
 
             // A friendly toolbox in range doubles build and repair speed.
             if (HasToolboxCoverage(record))
@@ -1937,7 +1948,10 @@ public partial class FortificationManager : NetworkBehaviour
     [ObserversRpc]
     public void ObserversWorldCrateVisual(Vector3 origin, Vector3 velocity, FortificationType crateType)
     {
-        GrenadeVisual.Spawn(origin, velocity, true, crateType: crateType);
+        if (!GrenadeVisual.ConfirmBox(origin))
+        {
+            GrenadeVisual.Spawn(origin, velocity, true, crateType: crateType);
+        }
     }
 
     [ObserversRpc]
@@ -1954,7 +1968,10 @@ public partial class FortificationManager : NetworkBehaviour
     [ObserversRpc]
     private void ObserversWorldFlareVisual(Vector3 origin, Vector3 velocity, float burnSeconds, Team team, bool fromStrike)
     {
-        FlareVisual.Spawn(origin, velocity, burnSeconds, team != ClassSelectHud.LastKnownTeam, fromStrike);
+        if (fromStrike || !FlareVisual.Confirm(origin))
+        {
+            FlareVisual.Spawn(origin, velocity, burnSeconds, team != ClassSelectHud.LastKnownTeam, fromStrike);
+        }
     }
 
     // A burning flare that keeps revealing enemies underneath it for as long
@@ -2029,9 +2046,9 @@ public partial class FortificationManager : NetworkBehaviour
     }
 
     [ObserversRpc]
-    public void ObserversWorldFireFx(Vector3 position, float radius, float duration)
+    public void ObserversWorldFireFx(Vector3 position, float radius, float duration, Team whose)
     {
-        FireCreepFx.Spawn(position, radius, duration);
+        FireCreepFx.Spawn(position, radius, duration, whose);
     }
 
     // ---- Client-side visuals ----
@@ -2292,7 +2309,8 @@ public class FortificationStructure : MonoBehaviour
 
     private int halfSeen = -1;
 
-    private void Update()
+    // Every frame, from FortificationManager.
+    public void Tick()
     {
         // Sandbags: is the other half there, or more on top?
         if (span.x != 0f && halfSeen != Changes && FortificationManager.IsHalf(type, span))
@@ -2322,8 +2340,15 @@ public class FortificationStructure : MonoBehaviour
             if (span.x != 0f) Tell();
         }
 
-        if (!hasTargetY || Mathf.Abs(targetY - transform.position.y) < 0.005f)
+        if (!hasTargetY)
         {
+            return;
+        }
+
+        // There: nothing more to do till the ground changes.
+        if (Mathf.Abs(targetY - transform.position.y) < 0.005f)
+        {
+            hasTargetY = false;
             return;
         }
 

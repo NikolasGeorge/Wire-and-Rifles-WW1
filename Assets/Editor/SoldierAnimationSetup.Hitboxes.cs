@@ -13,12 +13,18 @@ using HeldStance = WeaponVisuals.HeldStance;
 // the game and looked at from the front, the side and aslant, a ray every
 // centimetre. Builds/soldier-shots/hitboxes.png: green = body and hitbox (bright =
 // a headshot, turquoise = arms and legs), red = body that a bullet goes through, blue = a hitbox where there
-// is nothing of him, grey = headgear without a hitbox. The log has the shares.
+// is nothing of him, grey = headgear without a hitbox. The log has the shares. The elites, with all
+// they wear: batch EliteHitboxesFromCommandLine, hitboxes-elites.png (a row each, orange = what he
+// wears that a bullet goes through).
 public static partial class SoldierAnimationSetup
 {
     private const float HitCell = 0.01f;
 
-    public static void HitboxesFromCommandLine()
+    public static void HitboxesFromCommandLine() => Hitboxes(new[] { EliteKind.None }, "hitboxes");
+
+    public static void EliteHitboxesFromCommandLine() => Hitboxes(new[] { EliteKind.TrenchRaider, EliteKind.FieldSurgeon, EliteKind.Sentry, EliteKind.FlameTrooper, EliteKind.TankHunter, EliteKind.Infiltrator }, "hitboxes-elites");
+
+    private static void Hitboxes(EliteKind[] kinds, string picture)
     {
         EditorSceneManager.OpenScene("Assets/Test Area.unity");
         var log = new StringBuilder("[Hitboxes]\n");
@@ -31,11 +37,15 @@ public static partial class SoldierAnimationSetup
             ("running", new Vector2(0f, 1f), false, 0f, 0f), ("crouched, aiming", Vector2.zero, true, 1f, 0f),
             ("looking up", Vector2.zero, true, 0f, -35f)
         };
+        if (kinds[0] != EliteKind.None) poses = new[] { poses[0], poses[2], poses[3] };
         const int wide = 170, high = 215, views = 3;
-        var sheet = new Texture2D(wide * poses.Length * views, high * 2, TextureFormat.RGB24, false);
+        int rows = 2 * kinds.Length;
+        var sheet = new Texture2D(wide * poses.Length * views, high * rows, TextureFormat.RGB24, false);
 
-        for (int side = 0; side < 2; side++)
+        for (int row = 0; row < rows; row++)
         {
+            int side = row % 2;
+            EliteKind kind = kinds[row / 2];
             Team team = side == 0 ? Team.AlliedPowers : Team.CentralPowers;
             HealthComponent dummy = GarrisonSoldierView.FindDummySource(team);
             GameObject root = Object.Instantiate(dummy.gameObject);
@@ -43,7 +53,7 @@ public static partial class SoldierAnimationSetup
             root.transform.SetPositionAndRotation(new Vector3(0f, 500f, 0f), Quaternion.identity);
             Object.DestroyImmediate(root.GetComponent<HealthComponent>());
             HelmetPopOff pop = root.GetComponentInChildren<HelmetPopOff>(true);
-            log.Append(team).Append(": dummy '").Append(dummy.name).Append("', helmet '").Append(pop != null && pop.helmet != null
+            log.Append(team).Append(kind != EliteKind.None ? " " + kind : "").Append(": dummy '").Append(dummy.name).Append("', helmet '").Append(pop != null && pop.helmet != null
                 ? AnimationUtility.CalculateTransformPath(pop.helmet, root.transform) : "NONE").Append("'\n");
 
             Animator animator = root.GetComponentInChildren<Animator>(true);
@@ -66,7 +76,8 @@ public static partial class SoldierAnimationSetup
             man.driver.movementRoot = root.transform;
             man.driver.groundFeet = false;
             man.driver.CacheRig();
-            man.driver.SetPrimary(visuals.GetWorld(WeaponId.BoltAction, team));
+            man.driver.SetPrimary(visuals.GetWorld(kind == EliteKind.None ? WeaponId.BoltAction : EliteRules.Gun(EliteRules.Get(kind), team) ?? WeaponId.BoltAction, team));
+            if (kind != EliteKind.None) SoldierKit.DressElite(root, animator, pop != null ? pop.helmet : null, team, kind, man.driver);
 
             SoldierHitboxes limbs = SoldierHitboxes.Fit(root, animator);
             Collider[] boxes = root.GetComponentsInChildren<Collider>(true).Where(c => !c.isTrigger && c.enabled && c.gameObject.activeInHierarchy
@@ -76,6 +87,16 @@ public static partial class SoldierAnimationSetup
             {
                 HitboxDamageZone zone = box.GetComponentInParent<HitboxDamageZone>();
                 Vector3 s = box.transform.lossyScale;
+
+                if (box.name == "BodyHitbox")
+                {
+                    float hips = animator.GetBoneTransform(HumanBodyBones.Hips).position.y;
+                    float Above(float y) => box.transform.TransformPoint(0f, y, 0f).y - hips;
+                    log.Append("  Trunk, metres above his hips: ").Append(Above(-0.375f).ToString("0.00")).Append(" to ").Append(Above(0.375f).ToString("0.00"))
+                        .Append(", chest from ").Append(Above(HitboxRules.ChestFrom).ToString("0.00")).Append("; his neck is at ")
+                        .Append((animator.GetBoneTransform(HumanBodyBones.Neck).position.y - hips).ToString("0.00")).Append('\n');
+                }
+
                 log.Append("  ").Append(box.name).Append(" on ").Append(box.transform.parent.name).Append(": ").Append(box switch
                 {
                     BoxCollider b => "box " + Vector3.Scale(b.size, s).ToString("0.00") + " centre " + b.center.ToString("0.00"),
@@ -108,6 +129,7 @@ public static partial class SoldierAnimationSetup
                 var pose = poses[p];
                 man.Pose(pose.move, pose.aim, pose.crouch, pose.pitch, null, 0f, HeldStance.Rifle);
                 Physics.SyncTransforms();
+                SoldierHitboxes.Moved();
                 var corners = new List<(Vector3 a, Vector3 b, Vector3 c, string name)>();
                 var baked = new Mesh();
 
@@ -122,7 +144,36 @@ public static partial class SoldierAnimationSetup
                     for (int i = 0; i < triangles.Length; i += 3) corners.Add((at[triangles[i]], at[triangles[i + 1]], at[triangles[i + 2]], of[weights[triangles[i]].boneIndex0]));
                 }
 
-                if (pop != null && pop.helmet != null)
+                // All the elite wears, as he is seen from close by.
+                if (kind != EliteKind.None)
+                {
+                    foreach (Transform piece in root.GetComponentsInChildren<Transform>().Where(t => t.name.StartsWith(SoldierKit.EliteName)))
+                    foreach (Renderer worn in piece.GetComponentsInChildren<Renderer>().Where(r => r.enabled && !(r is ParticleSystemRenderer)))
+                    {
+                        LODGroup levels = worn.GetComponentInParent<LODGroup>();
+                        if (levels != null && levels.transform.IsChildOf(piece) && !levels.GetLODs()[0].renderers.Contains(worn)) continue;
+                        Vector3[] at;
+                        int[] triangles;
+
+                        if (worn is SkinnedMeshRenderer cloth)
+                        {
+                            cloth.BakeMesh(baked);
+                            Matrix4x4 world = Matrix4x4.TRS(cloth.transform.position, cloth.transform.rotation, Vector3.one);
+                            at = baked.vertices.Select(v => world.MultiplyPoint3x4(v)).ToArray();
+                            triangles = baked.triangles;
+                        }
+                        else
+                        {
+                            Mesh mesh = worn.GetComponent<MeshFilter>().sharedMesh;
+                            at = mesh.vertices.Select(v => worn.transform.TransformPoint(v)).ToArray();
+                            triangles = mesh.triangles;
+                        }
+
+                        string of = "worn: " + piece.name.Substring(SoldierKit.EliteName.Length);
+                        for (int i = 0; i < triangles.Length; i += 3) corners.Add((at[triangles[i]], at[triangles[i + 1]], at[triangles[i + 2]], of));
+                    }
+                }
+                else if (pop != null && pop.helmet != null)
                 {
                     foreach (MeshFilter filter in pop.helmet.GetComponentsInChildren<MeshFilter>().Where(f => f.name.Contains("LOD0") || f.GetComponentInParent<LODGroup>() == null))
                     {
@@ -176,9 +227,9 @@ public static partial class SoldierAnimationSetup
                         string zoneHit = hit != null ? hit.name : null;
                         bool past = hit == null;
 
-                        if (hit == null && limbs.Strike(new Ray(from, into), 10f, out _, out _, out bool limb))
+                        if (hit == null && (kind == EliteKind.None || name[x, y] != null) && limbs.Strike(new Ray(from, into), 10f, out _, out _, out BodyPart struck))
                         {
-                            zoneHit = limb ? "limbs" : "sides";
+                            zoneHit = struck == BodyPart.Limb ? "limbs" : "sides";
                         }
 
                         string seen = name[x, y];
@@ -194,7 +245,7 @@ public static partial class SoldierAnimationSetup
                         {
                             Count(part, seen, 0);
                             if (zoneHit == null) Count(part, seen, 1); else if (zoneHit == seen) Count(part, seen, 2);
-                            colour = zoneHit == null ? Color.red : head ? new Color(0.6f, 1f, 0.3f) : zoneHit == "limbs" ? new Color(0.1f, 0.6f, 0.6f) : new Color(0.15f, 0.5f, 0.2f);
+                            colour = zoneHit == null ? seen.StartsWith("worn") ? new Color(1f, 0.55f, 0.1f) : Color.red : head ? new Color(0.6f, 1f, 0.3f) : zoneHit == "limbs" ? new Color(0.1f, 0.6f, 0.6f) : new Color(0.15f, 0.5f, 0.2f);
                         }
 
                         if (zoneHit != null)
@@ -203,7 +254,7 @@ public static partial class SoldierAnimationSetup
                             if (seen == null) { Count(zoneSeen, zoneHit, 1); colour = head ? new Color(0.9f, 0.3f, 1f) : new Color(0.2f, 0.35f, 0.9f); }
                         }
 
-                        sheet.SetPixel((p * views + view) * wide + x, (1 - side) * high + y, colour);
+                        sheet.SetPixel((p * views + view) * wide + x, (rows - 1 - row) * high + y, colour);
                     }
                 }
 
@@ -220,7 +271,7 @@ public static partial class SoldierAnimationSetup
                 .Append((100f * gear[1] / Mathf.Max(1, gear[0] + gear[1])).ToString("0")).Append("%\n");
 
             // Does what is on his head fly off?
-            if (pop != null && pop.helmet != null)
+            if (pop != null && pop.helmet != null && kind == EliteKind.None)
             {
                 foreach (PlayerClass who in new[] { PlayerClass.Officer, PlayerClass.Scout })
                 {
@@ -242,8 +293,9 @@ public static partial class SoldierAnimationSetup
 
         sheet.Apply();
         Directory.CreateDirectory("Builds/soldier-shots");
-        File.WriteAllBytes("Builds/soldier-shots/hitboxes.png", sheet.EncodeToPNG());
+        File.WriteAllBytes("Builds/soldier-shots/" + picture + ".png", sheet.EncodeToPNG());
         Debug.Log(log.ToString());
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        Finished();
     }
 }

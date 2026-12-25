@@ -23,7 +23,8 @@ public enum GameAction
     Slot4,
     Slot5,
     Revive,
-    GasMask
+    GasMask,
+    Charge
 }
 
 // Central, persistent client settings (Graphics / Audio / Keybinds /
@@ -67,6 +68,7 @@ public static class GameSettings
     public static float MouseSensitivity = 1f; // multiplier on the player's base look speed
     public static float AimSensitivity = 1f;   // extra multiplier while zoomed in (look already slows by the zoom)
     public static bool ShowPerformance = true;  // FPS and ping in the top-right corner
+    public static bool Funny = true;            // "The Funny": eyes on the field glasses (LensEyes)
 
     public const float MinSensitivity = 0.2f;
     public const float MaxSensitivity = 3f;
@@ -100,7 +102,8 @@ public static class GameSettings
         { GameAction.Slot4, Key.Digit4 },
         { GameAction.Slot5, Key.Digit5 },
         { GameAction.Revive, Key.E },
-        { GameAction.GasMask, Key.Q }
+        { GameAction.GasMask, Key.Q },
+        { GameAction.Charge, Key.V }
     };
 
     // Apply saved settings at startup, before any scene input runs.
@@ -139,6 +142,7 @@ public static class GameSettings
         MouseSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat("gp_sensitivity", 1f), MinSensitivity, MaxSensitivity);
         AimSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat("gp_aimsensitivity", 1f), MinSensitivity, MaxSensitivity);
         ShowPerformance = PlayerPrefs.GetInt("gp_showperf", 1) == 1;
+        Funny = PlayerPrefs.GetInt("gp_funny", 1) == 1;
         PlayerName = PlayerNameRules.Sanitize(PlayerPrefs.GetString("net_player_name", ""));
 
         binds.Clear();
@@ -148,6 +152,29 @@ public static class GameSettings
             int stored = PlayerPrefs.GetInt("kb_" + pair.Key, (int)pair.Value);
             binds[pair.Key] = (Key)stored;
         }
+
+        // An action newer than his settings, on a key he has given to something else: it has
+        // none till he picks one, or that key would do both.
+        foreach (GameAction action in Defaults.Keys)
+        {
+            if (!PlayerPrefs.HasKey("kb_" + action) && IsTaken(binds[action], action))
+            {
+                binds[action] = Key.None;
+            }
+        }
+    }
+
+    private static bool IsTaken(Key key, GameAction by)
+    {
+        foreach (KeyValuePair<GameAction, Key> pair in binds)
+        {
+            if (pair.Key != by && pair.Value == key && PlayerPrefs.HasKey("kb_" + pair.Key))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Saved on its own: the connection panel changes it without touching
@@ -180,6 +207,7 @@ public static class GameSettings
         PlayerPrefs.SetFloat("gp_sensitivity", MouseSensitivity);
         PlayerPrefs.SetFloat("gp_aimsensitivity", AimSensitivity);
         PlayerPrefs.SetInt("gp_showperf", ShowPerformance ? 1 : 0);
+        PlayerPrefs.SetInt("gp_funny", Funny ? 1 : 0);
 
         foreach (KeyValuePair<GameAction, Key> pair in binds)
         {

@@ -81,6 +81,11 @@ public static class EyeRules
         return sinceBlink > 7f || dice < way * 0.6f;
     }
 
+    // On the lenses of field glasses (LensEyes): round as they are, half shut when he is hurt.
+    public static float LensOpen(EyeLook look) => look.height <= 0.3f ? Shut : MathF.Min(1f, look.height / 0.68f);
+
+    public static float LensPupil(EyeLook look) => 0.45f + 0.65f * look.pupil;
+
     // Above this he shows the round shape, below it the usual one.
     public const float Wide = 1.15f;
 

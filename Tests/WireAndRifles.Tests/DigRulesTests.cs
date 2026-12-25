@@ -188,6 +188,17 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
+        public void TheSwordDigsLikeTheShovelAndTakes100()
+        {
+            foreach (bool fill in new[] { false, true })
+            {
+                Assert.That(DigRules.ScoopStrength(DigTool.Sword, fill), Is.EqualTo(DigRules.ScoopStrength(DigTool.Shovel, fill)));
+            }
+
+            Assert.That(DigRules.SwordDamage, Is.EqualTo(100f));
+        }
+
+        [Test]
         public void TrenchWallBaseIsTheDigLimitOnFlatGround()
         {
             Assert.That(DigRules.TrenchWallBase(-0.4f, -0.4f, 0.6f), Is.EqualTo(-0.4f).Within(0.0001f));

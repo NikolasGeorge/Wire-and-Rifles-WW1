@@ -221,6 +221,17 @@ namespace WireAndRifles.Tests
             Assert.That(StrikeRules.DistanceTo(StrikeType.Creeping, 0f, -110f), Is.EqualTo(10f).Within(0.001f));
         }
 
+        // The first one waits as ever; from the second on everybody half as long again for each.
+        [TestCase(0, 240f)]
+        [TestCase(1, 240f)]
+        [TestCase(2, 360f)]
+        [TestCase(3, 480f)]
+        [TestCase(5, 720f)]
+        public void MoreOfficersWaitLonger(int officers, float seconds)
+        {
+            Assert.That(StrikeRules.Cooldown(StrikeType.Howitzer, officers), Is.EqualTo(seconds).Within(0.001f));
+        }
+
         [Test]
         public void TheMarkerRunsRoundTheEdge()
         {

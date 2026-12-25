@@ -72,7 +72,7 @@ public static class GrenadeModelSetup
 
         if (model == null)
         {
-            model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            model = SoldierAnimationSetup.OrFinished(path);
             log.Append(label).Append(": ").Append(model != null ? "set to " + model.name : "MISSING " + path);
         }
         else

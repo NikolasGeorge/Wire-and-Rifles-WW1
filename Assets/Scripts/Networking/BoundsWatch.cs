@@ -30,7 +30,7 @@ public class BoundsWatch : MonoBehaviour
         MapBounds bounds = MapBounds.Current;
 
         // NetworkObject is null in a build until the network has set it up.
-        if (health == null || bounds == null || health.NetworkObject == null)
+        if (health == null || bounds == null || health.NetworkObject == null || TestRange.On)
         {
             outsideFor = 0f;
             return;

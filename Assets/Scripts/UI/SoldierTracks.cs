@@ -36,9 +36,10 @@ public class SoldierTracks : MonoBehaviour
 
             foreach (PlayerNetworkSetup man in FindObjectsByType<PlayerNetworkSetup>())
             {
-                if (!tracks.ContainsKey(man) && man.NetworkObject != null && man.IsClientInitialized)
+                // Anew for one who has taken an elite's kit: other weapon, other clothes.
+                if ((!tracks.TryGetValue(man, out SoldierTrack known) || known.Elite != man.Elite) && man.NetworkObject != null && man.IsClientInitialized)
                 {
-                    tracks.Add(man, new SoldierTrack(man));
+                    tracks[man] = new SoldierTrack(man);
                 }
             }
         }
@@ -143,6 +144,11 @@ public class SoldierTracks : MonoBehaviour
     {
         Of(man)?.Note(new SoldierAct { Kind = SoldierActKind.Reload, Flag = boltAction, Seconds = seconds, Number = strokes });
     }
+
+    public static void NoteReloadStopped(PlayerNetworkSetup man) => Of(man)?.Note(new SoldierAct { Kind = SoldierActKind.ReloadStopped });
+
+    // allied: whose fire it is.
+    public static void NoteBurn(PlayerNetworkSetup man, float seconds, bool allied) => Of(man)?.Note(new SoldierAct { Kind = SoldierActKind.Burn, Seconds = seconds, Flag = allied });
 
     public static void NoteThrow(PlayerNetworkSetup man) => Of(man)?.Note(new SoldierAct { Kind = SoldierActKind.Throw });
 
@@ -268,7 +274,7 @@ public sealed class FlightTrack
     }
 }
 
-public enum SoldierActKind { Shot, Reload, Throw, Swing, Fall, Ragdoll, Helmet, Hands }
+public enum SoldierActKind { Shot, Reload, Throw, Swing, Fall, Ragdoll, Helmet, Hands, ReloadStopped, Burn }
 
 public struct SoldierAct
 {
@@ -302,6 +308,7 @@ public sealed class SoldierTrack
     public readonly EquipmentType Equipment1;
     public readonly EquipmentType Equipment2;
     public readonly DigTool DigTool;
+    public readonly EliteKind Elite;
     public readonly int Seed;
     public readonly Avatar Avatar;
     public readonly RuntimeAnimatorController Controller;
@@ -326,6 +333,7 @@ public sealed class SoldierTrack
         Equipment1 = man.AssignedEquipment1;
         Equipment2 = man.AssignedEquipment2;
         DigTool = man.AssignedDigTool;
+        Elite = man.Elite;
         Seed = man.SoldierSeed;
         Avatar = man.soldierAvatar;
         Controller = man.soldierAnimatorController;
@@ -353,6 +361,7 @@ public sealed class SoldierTrack
         Equipment1 = man.Equipment1;
         Equipment2 = man.Equipment2;
         DigTool = man.DigTool;
+        Elite = man.Elite;
         Seed = man.Seed;
         Avatar = man.Avatar;
         Controller = man.Controller;

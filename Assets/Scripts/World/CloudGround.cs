@@ -160,6 +160,21 @@ public sealed class CloudGround : ICloudGround
         return nearest < float.MaxValue;
     }
 
+    // How far something flies that way before it meets the ground or anything solid.
+    public static bool Reaches(Vector3 from, Vector3 way, float metres, out float reach)
+    {
+        bool stopped = FirstSolid(from, way, metres, out RaycastHit hit);
+        reach = stopped ? hit.distance : metres;
+
+        if (Terrain.activeTerrain != null && Terrain.activeTerrain.TryGetComponent(out TerrainCollider ground) && ground.Raycast(new Ray(from, way), out hit, reach))
+        {
+            reach = hit.distance;
+            stopped = true;
+        }
+
+        return stopped;
+    }
+
     public float Hollow(float x, float y, float z)
     {
         // Up on something: a roof, a bridge.

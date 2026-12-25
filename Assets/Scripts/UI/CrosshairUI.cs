@@ -61,7 +61,7 @@ public class CrosshairUI : MonoBehaviour
             health = rifle.GetComponentInParent<PlayerNetworkHealth>();
         }
 
-        if (rifle.isAiming || SpawnSwoop.IsPlaying || BinocularView.IsShowing || (health != null && health.State != PlayerLifeState.Alive))
+        if ((rifle.isAiming && !rifle.fromTheHip && !rifle.Burns) || SpawnSwoop.IsPlaying || BinocularView.IsShowing || (health != null && health.State != PlayerLifeState.Alive))
         {
             SetLineVisibility(false);
             SetCenterObjectsVisible(false, false);
@@ -124,7 +124,7 @@ public class CrosshairUI : MonoBehaviour
 
     private float CalculateGapFromAccuracy()
     {
-        float inaccuracyAngle = rifle.CurrentInaccuracyAngle;
+        float inaccuracyAngle = rifle.CurrentInaccuracyAngle * rifle.ChargedSpread;
 
         if (inaccuracyAngle <= 0f)
         {

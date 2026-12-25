@@ -5,6 +5,10 @@ namespace WireAndRifles.Tests
 {
     public class RagdollRulesTests
     {
+        // Our own numbers; Battlefield 1's are in Bf1GunsTests.
+        [SetUp] public void Ours() => Bf1Guns.On = false;
+        [TearDown] public void Theirs() => Bf1Guns.On = true;
+
         private static float Speed(RagdollCause cause, float strength = 1f)
         {
             RagdollRules.Push(cause, strength, out float along, out float up);
@@ -17,6 +21,22 @@ namespace WireAndRifles.Tests
             Assert.That(Speed(RagdollCause.Headshot), Is.GreaterThan(7f), "well off his feet");
             Assert.That(Speed(RagdollCause.Bullet), Is.LessThan(Speed(RagdollCause.Headshot) * 0.4f));
             Assert.That(Speed(RagdollCause.Slump), Is.Zero);
+        }
+
+        [Test]
+        public void TheMoreDamageTheFurtherHeIsThrown()
+        {
+            foreach (RagdollCause cause in new[] { RagdollCause.Bullet, RagdollCause.Headshot })
+            {
+                float By(WeaponId gun) => Speed(cause, RagdollRules.ShotStrength(WeaponProfiles.Get(gun).damageClose));
+                Assert.That(By(WeaponId.SemiAutoRifle), Is.InRange(Speed(cause) * 0.7f, Speed(cause)), "about as they all did before");
+                Assert.That(By(WeaponId.BoltAction), Is.GreaterThan(By(WeaponId.SemiAutoRifle) * 1.1f));
+                Assert.That(By(WeaponId.TankGewehr), Is.GreaterThan(By(WeaponId.BoltAction) * 1.4f), "the most of all");
+                Assert.That(By(WeaponId.Mp18), Is.LessThan(By(WeaponId.Pistol)));
+                Assert.That(By(WeaponId.TankGewehr), Is.LessThan(Speed(RagdollCause.Blast)), "but no gun like a shell");
+            }
+
+            Assert.That(RagdollRules.BuckshotStrength(20f), Is.LessThan(RagdollRules.BuckshotStrength(110f)));
         }
 
         [Test]

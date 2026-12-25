@@ -46,7 +46,8 @@ public static class MuzzleFlash
 
         foreach (MeshFilter part in gun.GetComponentsInChildren<MeshFilter>())
         {
-            if (part.sharedMesh == null)
+            // Out of the barrel, not off the point of the bayonet under it.
+            if (part.sharedMesh == null || Bayonet.Is(part.transform, gun.transform))
             {
                 continue;
             }

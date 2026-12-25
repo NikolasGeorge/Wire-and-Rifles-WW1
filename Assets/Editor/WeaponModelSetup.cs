@@ -45,6 +45,7 @@ public static class WeaponModelSetup
         public bool hasPresetAim;       // an aim pose already tuned by hand
         public Vector3 presetAim;
         public Vector3 presetAimTurn;
+        public float scale = 1f;        // some of the packs are too big
         public string[] woodParts = new string[0];  // get the Weapon Wood material
     }
 
@@ -58,6 +59,11 @@ public static class WeaponModelSetup
     {
         new Choice { weapon = WeaponId.ScopedBoltAction, prefab = SeriesV4 + "WWII_Recon_B.prefab",
             optic = "WWII_Recon_B_Optic", scopeOverlay = true },
+        // Each side's own (SoldierAnimationSetup.SetUpSideRiflesFromCommandLine).
+        new Choice { weapon = WeaponId.ScopedGewehr, prefab = SoldierAnimationSetup.ScopedGewehrPath, optic = "ScopedGewehr98_Optic", scopeOverlay = true },
+        new Choice { weapon = WeaponId.LeeEnfield, prefab = SoldierAnimationSetup.LeeEnfieldPath,
+            // As far off as the other rifles; its rear sight is higher than the front one.
+            hasPresetAim = true, presetAim = new Vector3(0f, -0.0498f, 0.43f), presetAimTurn = new Vector3(-0.65f, 0f, 0f) },
         new Choice { weapon = WeaponId.SemiAutoRifle, prefab = SeriesV4 + "WWII_Rifle_A.prefab",
             hasPresetAim = true, presetAim = new Vector3(0f, -0.032f, 0.35f) },
         new Choice { weapon = WeaponId.Shotgun, prefab = Shotguns + "ShotGun_B.prefab", hide = new[] { "ShotGun_B_Rail" },
@@ -75,6 +81,25 @@ public static class WeaponModelSetup
         // Held and aimed as far off as that one (SoldierAnimationSetup.HoldLikeThePistol).
         new Choice { weapon = WeaponId.M1911, prefab = SoldierAnimationSetup.M1911Path, atHolderOrigin = true },
         new Choice { weapon = WeaponId.C96, prefab = SoldierAnimationSetup.C96Path, atHolderOrigin = true },
+        new Choice { weapon = WeaponId.K98k, prefab = Ww2Pack + "WWII_Recon_A.prefab", scale = 0.8f,
+            hasPresetAim = true, presetAim = new Vector3(0f, -0.0364f, 0.45f) },
+        new Choice { weapon = WeaponId.Garand, prefab = SeriesV4 + "WWII_Rifle_B.prefab", scale = 0.85f },
+        new Choice { weapon = WeaponId.Bar, prefab = SeriesV4 + "WWII_LMG_B.prefab", scale = 0.9f, woodParts = new[] { "WWII_LMG_B_Stock", "WWII_LMG_B_BarrelGuard" } },
+        new Choice { weapon = WeaponId.Mp18, prefab = SoldierAnimationSetup.Mp18Path,
+            hasPresetAim = true, presetAim = new Vector3(0f, -0.0376f, 0.42f) },
+        new Choice { weapon = WeaponId.Mp40, prefab = Ww2Pack + "WWII_SMG_A.prefab", scale = 0.8f,
+            hasPresetAim = true, presetAim = new Vector3(0f, -0.0492f, 0.44f) },
+        new Choice { weapon = WeaponId.Thompson, prefab = SeriesV4 + "WWII_SMG_B.prefab", scale = 0.9f,
+            woodParts = new[] { "WWII_SMG_B_Stock", "WWII_SMG_B_Grip", "WWII_SMG_B_BarrelGuard" } },
+        new Choice { weapon = WeaponId.Stg44, prefab = Ww2Pack + "WWII_AR_A.prefab", scale = 0.83f },
+        new Choice { weapon = WeaponId.HuntingShotgun, prefab = Shotguns + "ShotGun_E.prefab", scale = 0.9f, hide = new[] { "ShotGun_E_Rail" },
+            hasPresetAim = true, presetAim = new Vector3(0f, -0.0388f, 0.2f) },
+        // The elites' (SoldierAnimationSetup.Elites.cs).
+        new Choice { weapon = WeaponId.TankGewehr, prefab = SoldierAnimationSetup.TankGewehrPath,
+            optic = "TankGewehr_Optic", scopeOverlay = true },
+        new Choice { weapon = WeaponId.Flamethrower, prefab = SoldierAnimationSetup.FlamethrowerPath,
+            hasPresetAim = true, presetAim = new Vector3(0.02f, -0.15f, 0.42f) },
+        new Choice { weapon = WeaponId.SawnOff, prefab = SoldierAnimationSetup.SawnOffPath },
     };
 
     private sealed class Shape
@@ -115,6 +140,7 @@ public static class WeaponModelSetup
     internal static string SetUp(bool remeasure)
     {
         SoldierAnimationSetup.LewisGun();
+        SoldierAnimationSetup.EliteGuns();
         var log = new StringBuilder("[WeaponModels]\n");
         WeaponVisuals visuals = AssetDatabase.LoadAssetAtPath<WeaponVisuals>(AssetPath);
 
@@ -134,7 +160,9 @@ public static class WeaponModelSetup
 
         foreach (Choice choice in Choices)
         {
-            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(choice.prefab);
+            // In our paint, if it has been made: no rails on that, and its own wood (PackGuns.cs).
+            GameObject prefab = SoldierAnimationSetup.OrFinished(choice.prefab);
+            if (SoldierAnimationSetup.IsFinished(prefab)) (choice.hide, choice.woodParts) = (new string[0], new string[0]);
 
             if (prefab == null)
             {
@@ -165,7 +193,7 @@ public static class WeaponModelSetup
             Shape shape = Measure(instance, choice.hide, choice.optic);
             Object.DestroyImmediate(instance);
 
-            const float scale = 1f;
+            float scale = choice.scale;
             Vector3 offset = choice.atHolderOrigin ? choice.presetOffset
                 : new Vector3(gewehr.muzzle.x - scale * shape.muzzle.x, gewehr.muzzle.y - scale * shape.muzzle.y,
                     gewehr.min.z - scale * shape.min.z);
@@ -209,7 +237,7 @@ public static class WeaponModelSetup
 
         if (visuals.shovel == null)
         {
-            visuals.shovel = AssetDatabase.LoadAssetAtPath<GameObject>(ShovelPrefab);
+            visuals.shovel = SoldierAnimationSetup.OrFinished(ShovelPrefab);
             log.AppendLine("Shovel: " + (visuals.shovel != null ? visuals.shovel.name : "MISSING " + ShovelPrefab));
         }
 

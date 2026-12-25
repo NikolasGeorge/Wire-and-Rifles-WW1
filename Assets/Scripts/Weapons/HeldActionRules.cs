@@ -25,7 +25,12 @@ public enum HeldAction : byte
     BandageMate,
     Revive,
     Pump,        // a pump shotgun, after every shot
-    Build        // at work on something that is being built, for as long as it takes
+    Build,       // at work on something that is being built, for as long as it takes
+    Inject,      // morphine, into his own arm, into a teammate
+    InjectMate,
+    Whistle,     // the Officer's, up to his mouth
+    Charge,      // the bayonet levelled, for as long as he runs; then into the man
+    Thrust
 }
 
 public struct HeldPose
@@ -48,7 +53,9 @@ public struct HeldPose
     public float wrap;        // 1 = winding a bandage round his left forearm
     public float reach;       // 1 = hands on the man in front of him
     public bool bothReach;    // the right one too, with what is in it
+    public float toMouth;     // 1 = what is in the right hand is at his lips
     public float circle;      // degrees: where the winding hand is
+    public float level;       // 1 = for others: the barrel level, straight ahead of him
     public float cant;        // 1 = the gun turned over to be loaded (how far: WeaponVisuals.HandGrips)
     public bool released;     // a throw has let go of the item
 
@@ -72,12 +79,14 @@ public struct HeldPose
             loadPush = a.loadPush + (b.loadPush - a.loadPush) * t,
             holding = t < 0.5f ? a.holding : b.holding,
             cant = a.cant + (b.cant - a.cant) * t,
+            level = a.level + (b.level - a.level) * t,
             swing = a.swing + (b.swing - a.swing) * t,
             swingDown = b.swingDown,
             leftToFace = a.leftToFace + (b.leftToFace - a.leftToFace) * t,
             wrap = a.wrap + (b.wrap - a.wrap) * t,
             reach = a.reach + (b.reach - a.reach) * t,
             circle = b.circle,
+            toMouth = a.toMouth + (b.toMouth - a.toMouth) * t,
             bothReach = b.bothReach,
             released = t < 0.5f ? a.released : b.released
         };
@@ -96,7 +105,7 @@ public struct HeldPose
 
     public bool IsRest => x == 0f && y == 0f && z == 0f && pitch == 0f && yaw == 0f && roll == 0f
         && rightToBolt == 0f && pump == 0f && open == 0f && leftToLoad == 0f && leftToPouch == 0f && cant == 0f && swing == 0f
-        && leftToFace == 0f && wrap == 0f && reach == 0f && !released;
+        && leftToFace == 0f && wrap == 0f && reach == 0f && level == 0f && !released;
 }
 
 public static class HeldActionRules
@@ -123,7 +132,18 @@ public static class HeldActionRules
     // A pump shotgun: back and forth, done before the next shot can go.
     public const float PumpDelay = 0.14f;
     public const float PumpSeconds = 0.5f;
+    public static float PumpTakes(float interval) => Clamp(interval - PumpDelay - 0.01f, 0.2f, PumpSeconds); // quicker on one that fires faster
     public const float PumpOpen = 0.4f; // share of it at which the case comes out
+
+    // Moments that are heard as well (GunSoundRules), as shares of the action: the bolt all
+    // the way back after a shot; a clip loaded; a magazine changed; one round pushed in.
+    public const float BoltBack = 0.46f;
+    public const float ClipBoltOpen = 0.19f, ClipHome = 0.64f, ClipBoltShut = 0.88f;
+    public const float MagazineOut = 0.22f, MagazineHome = 0.76f, MagazineBreechShut = 0.88f;
+    public const float RoundHome = 0.82f;
+
+    // A reload broken off: his hands are back where they belong after this long.
+    public const float BreakOffSeconds = 0.2f;
 
     // Wind-up while a grenade is cooked (held at full weight): up beside his
     // head, never back into his face.
@@ -169,6 +189,11 @@ public static class HeldActionRules
             case HeldAction.Bandage:
             case HeldAction.BandageMate:
             case HeldAction.Revive:
+            case HeldAction.Inject:
+            case HeldAction.InjectMate:
+            case HeldAction.Whistle:
+            case HeldAction.Charge:
+            case HeldAction.Thrust:
             case HeldAction.Build: return Hands(action, Clamp01(t));
             default: return default;
         }
@@ -185,7 +210,7 @@ public static class HeldActionRules
             roll = -14f * cant,
             rightToBolt = Window(t, 0f, 0.22f, 0.8f, 1f),
             boltLift = Window(t, 0.22f, 0.32f, 0.68f, 0.78f),
-            boltPull = Window(t, 0.32f, 0.46f, 0.54f, 0.68f)
+            boltPull = Window(t, 0.32f, BoltBack, 0.54f, 0.68f)
         };
     }
 
@@ -210,10 +235,10 @@ public static class HeldActionRules
         HeldPose pose = new HeldPose { cant = Window(t, 0f, 0.12f, 0.88f, 1f) };
         pose.rightToBolt = Window(t, 0.02f, 0.1f, 0.19f, 0.26f) + Window(t, 0.74f, 0.82f, 0.92f, 1f);
         pose.boltLift = Window(t, 0.1f, 0.13f, 0.88f, 0.91f);
-        pose.boltPull = Window(t, 0.13f, 0.19f, 0.82f, 0.88f);
+        pose.boltPull = Window(t, 0.13f, ClipBoltOpen, 0.82f, ClipBoltShut);
         pose.leftToPouch = Window(t, 0.22f, 0.34f, 0.39f, 0.53f);
         pose.leftToLoad = Window(t, 0.39f, 0.53f, 0.66f, 0.77f);
-        pose.loadPush = Window(t, 0.54f, 0.64f, 0.66f, 0.77f);
+        pose.loadPush = Window(t, 0.54f, ClipHome, 0.66f, 0.77f);
         pose.holding = t > 0.36f && t < 0.655f;
         return pose;
     }
@@ -224,9 +249,9 @@ public static class HeldActionRules
         HeldPose pose = new HeldPose { cant = Window(t, 0f, 0.15f, 0.82f, 1f) };
         pose.leftToLoad = Window(t, 0.02f, 0.16f, 0.24f, 0.4f) + Window(t, 0.46f, 0.64f, 0.8f, 0.95f);
         pose.leftToPouch = Window(t, 0.24f, 0.4f, 0.46f, 0.64f);
-        pose.loadPush = Window(t, 0.02f, 0.03f, 0.19f, 0.25f) + Window(t, 0.66f, 0.76f, 0.8f, 0.95f);
+        pose.loadPush = Window(t, 0.02f, 0.03f, 0.19f, 0.25f) + Window(t, 0.66f, MagazineHome, 0.8f, 0.95f);
         pose.holding = t > 0.18f && t < 0.765f;
-        pose.open = Window(t, 0f, 0.05f, 0.85f, 0.88f);
+        pose.open = Window(t, 0f, 0.05f, 0.85f, MagazineBreechShut);
         return pose;
     }
 
@@ -252,7 +277,7 @@ public static class HeldActionRules
         HeldPose pose = new HeldPose { cant = Window(at, 0f, 0.3f, strokes - 0.2f, strokes) };
         pose.leftToPouch = first ? Window(u, 0f, 0.28f, 0.36f, 0.62f) : 0.35f * (1f - Ease((u - 0.3f) / 0.3f));
         pose.leftToLoad = Ease((u - 0.36f) / 0.28f) * (last ? 1f - Ease((u - 0.88f) / 0.12f) : 1f);
-        pose.loadPush = Window(u, 0.66f, 0.82f, 0.88f, 1f);
+        pose.loadPush = Window(u, 0.66f, RoundHome, 0.88f, 1f);
 
         if (!first)
         {
@@ -274,7 +299,8 @@ public static class HeldActionRules
         return HeldPose.Lerp(Lowered, default, EaseOut(t));
     }
 
-    public static bool IsHands(HeldAction action) => action >= HeldAction.Mask && action <= HeldAction.Revive || action == HeldAction.Build;
+    public static bool IsHands(HeldAction action) => action >= HeldAction.Mask && action <= HeldAction.Revive
+        || action >= HeldAction.Build && action <= HeldAction.Thrust;
 
     // What his hands are busy with for a while: it is done at HandsDone of the
     // time, then they ease back.
@@ -284,6 +310,11 @@ public static class HeldActionRules
     {
         float done = action == HeldAction.Bandage ? FieldKitRules.BandageSeconds(false)
             : action == HeldAction.BandageMate ? FieldKitRules.BandageSeconds(true)
+            : action == HeldAction.Inject ? BoostRules.InjectSeconds(false)
+            : action == HeldAction.InjectMate ? BoostRules.InjectSeconds(true)
+            : action == HeldAction.Whistle ? WhistleSeconds
+            : action == HeldAction.Charge ? ChargeRules.Seconds + ChargeRules.Grace
+            : action == HeldAction.Thrust ? ChargeRules.TakedownSeconds
             : action == HeldAction.Revive ? ReviveSeconds : action == HeldAction.Build ? LongestWorkSeconds : GasRules.MaskSeconds;
         return done / HandsDone;
     }
@@ -299,6 +330,8 @@ public static class HeldActionRules
     private const float HandsUpSeconds = 0.3f;
     private const float LongestWorkSeconds = 240f;
     public const float WorkBeatSeconds = 0.55f; // a blow and the sound it makes (FortificationBuilder)
+    public const float WhistleSeconds = 1.2f; // up, one long blow (ProceduralAudio.Whistle), down
+    public const float WhistleUp = 0.22f;     // seconds till it sounds
     public const float ReviveSeconds = 3f; // how long the key is held (ReviveInteractor)
 
     private static HeldPose Hands(HeldAction action, float t)
@@ -317,11 +350,27 @@ public static class HeldActionRules
 
             // Round and round the arm, a turn in 0.8 s.
             case HeldAction.Bandage: return new HeldPose { wrap = busy, circle = seconds / 0.8f * 360f };
+            // Held to it, with a slow push of the thumb; not wound round it.
+            case HeldAction.Inject: return new HeldPose { wrap = busy, circle = 40f + 25f * Ease(t / HandsDone) };
+            case HeldAction.InjectMate: return new HeldPose { reach = busy, bothReach = true, circle = 60f * Ease(t / HandsDone) };
+            case HeldAction.Whistle: return new HeldPose { toMouth = Math.Min(Ease(seconds / WhistleUp), busy) };
+            case HeldAction.Charge: return Levelled(busy);
+
+            // From there straight in, held, and drawn out again.
+            case HeldAction.Thrust:
+                HeldPose stab = Levelled(1f - Ease((t - HandsDone) / (1f - HandsDone)));
+                float deep = Ease(t / 0.1f) * (1f - Ease((t - 0.5f) / 0.3f));
+                stab.z += 0.1f * deep; // twice that in his own view: the arms of others reach no further
+                stab.pitch += 4f * deep;
+                return stab;
+
             case HeldAction.BandageMate: return new HeldPose { reach = busy, bothReach = true, circle = seconds / 0.6f * 360f };
             case HeldAction.Build: return new HeldPose { reach = busy, circle = seconds / WorkBeatSeconds * 360f };
             default: return new HeldPose { reach = busy, circle = seconds / 1.1f * 360f };
         }
     }
+
+    private static HeldPose Levelled(float w) => new HeldPose { y = -0.03f * w, z = 0.05f * w, pitch = 2f * w, roll = -14f * w, level = w };
 
     // Where the mask itself is meanwhile, for others to see: on his face, in his
     // left hand, or (neither) in the pouch.

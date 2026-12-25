@@ -279,7 +279,8 @@ public class BotClient : MonoBehaviour
 
     private void TryConnect()
     {
-        if (connecting || Time.unscaledTime < nextConnectTime)
+        // One that draws looks at the menu first, as a player does.
+        if (connecting || Time.unscaledTime < nextConnectTime || !Application.isBatchMode && WarmUp.Busy)
         {
             return;
         }
@@ -345,8 +346,16 @@ public class BotClient : MonoBehaviour
         PlayerClass[] classes = (PlayerClass[])Enum.GetValues(typeof(PlayerClass));
         PlayerClass playerClass = classes[random.Next(classes.Length)];
 
-        ClassSpawnManager.Instance.RequestSpawn(Team.Neutral, playerClass, random.Next(PlayerClasses.Get(playerClass).weaponOptions.Length),
-            GrenadeType.Frag, EquipmentType.AmmoPouch, EquipmentType.Bandages, DigTool.Shovel, -1, -1);
+        // One that draws begins as an Engineer, for his build menu (LookAtMenu); one whose name
+        // ends in 2 as an Assault, for the flare gun.
+        if (!Application.isBatchMode && !hasBeenEngineer)
+        {
+            hasBeenEngineer = true;
+            playerClass = GameSettings.PlayerName.EndsWith("2") ? PlayerClass.Assault : PlayerClass.Engineer;
+        }
+
+        ClassSpawnManager.Instance.RequestSpawn(Team.Neutral, playerClass, random.Next(PlayerClasses.Options(playerClass, Team.AlliedPowers).Length),
+            GrenadeType.Frag, Application.isBatchMode ? EquipmentType.AmmoPouch : EquipmentType.FlareGun, EquipmentType.Bandages, DigTool.Sword, -1, -1); // the sword is for Officers only: the rest get the shovel
     }
 
     private void GiveUpWhenAllowed()
@@ -386,6 +395,30 @@ public class BotClient : MonoBehaviour
         }
 
         ThrowGrenade(ref fire);
+        LookAtMenu(ref fire);
+    }
+
+    private bool hasBeenEngineer;
+
+    // One that draws opens the build or fire support menu now and then and shuts it again.
+    private void LookAtMenu(ref bool fire)
+    {
+        float at = Mathf.Repeat(Time.time, 40f);
+
+        if (!Application.isBatchMode && ((at > 20f && at < 20.15f) || (at > 22f && at < 22.15f)))
+        {
+            keys.Add(Key.B);
+        }
+
+        fire &= !FortificationBuilder.MenuOpen;
+
+        // What he carries in slot 4: a box is thrown, a flare fired.
+        if (!Application.isBatchMode && at > 28f && at < 30.2f)
+        {
+            if (at < 28.15f) keys.Add(GameSettings.GetKey(GameAction.Slot4));
+            if (at > 30f) keys.Add(GameSettings.GetKey(GameAction.Slot1));
+            fire = at > 29f && at < 29.1f;
+        }
     }
 
     // Now and then a grenade, wherever he looks: slot 2, hold, let go, weapon back in hand.
@@ -492,7 +525,8 @@ public class BotClient : MonoBehaviour
         {
             keys.Add(GameSettings.GetKey(GameAction.MoveForward));
 
-            if (toDestination.magnitude > 20f)
+            // Not while loading: that would break it off (BoltActionRifle.BreakOffReload).
+            if (toDestination.magnitude > 20f && !(me.TryGetComponent(out BoltActionRifle gun) && gun.IsReloading))
             {
                 keys.Add(GameSettings.GetKey(GameAction.Sprint));
             }

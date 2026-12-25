@@ -593,7 +593,7 @@ public partial class FortificationManager
         }
 
         Vector3 middle = dugout.position + turn * new Vector3(0f, 0.1f - DugoutRules.Down, 4.3f);
-        bool foul = GasField.At(middle) > 0.05f || FireField.At(middle, 1.5f, 10f);
+        bool foul = GasField.At(middle) > 0.05f || FireField.At(middle, 1.5f);
         return DugoutRules.StateOf(dugout.Complete, dugout.BlownUp, point != null && point.controllingTeam == dugout.team, enemy, foul, inside);
     }
 

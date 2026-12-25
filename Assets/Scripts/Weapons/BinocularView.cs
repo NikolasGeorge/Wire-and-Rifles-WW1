@@ -10,6 +10,8 @@ using UnityEngine.InputSystem;
 // (SoldierPoseRules.AimBit -> SoldierAnimationDriver.RaiseToEyes). Look speed
 // follows the zoom by itself (PlayerController.LookSpeed). They only show
 // what is there: they do not mark anyone.
+// The Scout's trench periscope is looked through the same way (LookRules.Periscope...): it
+// lifts his view over his own head, so that he sees over the edge and stays under it.
 // Runs after the item slots, so a switch lowers them in the same frame.
 [DefaultExecutionOrder(500)]
 public class BinocularView : MonoBehaviour
@@ -40,6 +42,14 @@ public class BinocularView : MonoBehaviour
     private bool zoomed;
     private static Texture2D fields;
 
+    // The periscope: how far his eye has gone from its own place (0) to the upper mirror (1).
+    // Dark half way, where the picture changes.
+    private const float MirrorSeconds = 0.22f, MirrorShape = 1.32f, MirrorScreenHeight = 0.7f, LiftSpeed = 4f;
+    private bool periscope;
+    private float mirrors;
+    private float times = 2f; // kept between looks
+    private static Texture2D window;
+
     private void Awake()
     {
         useGUILayout = false; // fixed rects only: the layout pass would be garbage every frame
@@ -51,6 +61,8 @@ public class BinocularView : MonoBehaviour
 
     private void OnDisable()
     {
+        mirrors = 0f;
+        if (controller != null) controller.CameraLift = 0f;
         SetRaised(false);
         SetShowing(false);
         ZoomOut(true);
@@ -58,13 +70,24 @@ public class BinocularView : MonoBehaviour
 
     private void Update()
     {
-        bool inHand = slots != null && slots.BinocularsReady;
+        if (!Raised && mirrors <= 0f)
+        {
+            periscope = slots != null && slots.PeriscopeReady;
+        }
+
+        bool inHand = slots != null && (periscope ? slots.PeriscopeReady : slots.BinocularsReady);
         SetRaised(inHand && WantsUp());
 
         Camera view = rifle != null ? rifle.playerCamera : null;
 
         if (view == null)
         {
+            return;
+        }
+
+        if (periscope)
+        {
+            LookThroughMirrors(view, inHand);
             return;
         }
 
@@ -81,6 +104,36 @@ public class BinocularView : MonoBehaviour
 
         SetShowing(Raised && view.fieldOfView < LookRules.FieldOfViewAtShare(scopeFov, LookRules.BinocularMinShare) * 1.6f);
     }
+
+    private void LookThroughMirrors(Camera view, bool inHand)
+    {
+        // Put away, or he has fallen: his own eyes at once.
+        mirrors = inHand ? Mathf.MoveTowards(mirrors, Raised ? 1f : 0f, Time.deltaTime / MirrorSeconds) : 0f;
+        bool up = mirrors > 0.5f;
+
+        if (up)
+        {
+            zoomed = true;
+            if (Raised) times = LookRules.StepPeriscope(times, Mouse.current.scroll.ReadValue().y);
+            view.fieldOfView = Mathf.Lerp(showing ? view.fieldOfView : LookRules.FieldOfViewAt(rifle.HipFieldOfView, times),
+                LookRules.FieldOfViewAt(rifle.HipFieldOfView, times), 1f - Mathf.Exp(-zoomSpeed * Time.deltaTime));
+        }
+        else
+        {
+            ZoomOut(true);
+        }
+
+        if (controller != null)
+        {
+            float lift = up ? LookRules.PeriscopeLift(AirOver(view.transform.position - Vector3.up * controller.CameraLift)) : 0f;
+            controller.CameraLift = up && showing ? Mathf.MoveTowards(controller.CameraLift, lift, LiftSpeed * Time.deltaTime) : lift;
+        }
+
+        SetShowing(up);
+    }
+
+    private static float AirOver(Vector3 eyes) => Physics.SphereCast(eyes, 0.06f, Vector3.up, out RaycastHit roof, LookRules.PeriscopeUp + 0.1f,
+        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? roof.distance : LookRules.PeriscopeUp + 0.1f;
 
     private bool WantsUp()
     {
@@ -173,7 +226,18 @@ public class BinocularView : MonoBehaviour
 
     private void OnGUI()
     {
-        if (!showing || Event.current.type != EventType.Repaint)
+        if (Event.current.type != EventType.Repaint)
+        {
+            return;
+        }
+
+        if (periscope)
+        {
+            if (mirrors > 0f) DrawMirror();
+            return;
+        }
+
+        if (!showing)
         {
             return;
         }
@@ -191,6 +255,67 @@ public class BinocularView : MonoBehaviour
         GUI.DrawTexture(picture, Fields());
         DrawReticle(height);
         GUI.color = previous;
+    }
+
+    // What the lower mirror shows him: one window, no marks to range by.
+    private void DrawMirror()
+    {
+        Color previous = GUI.color;
+
+        if (showing)
+        {
+            float high = Screen.height * MirrorScreenHeight, wide = high * MirrorShape;
+            var picture = new Rect((Screen.width - wide) * 0.5f, (Screen.height - high) * 0.5f, wide, high);
+            GUI.color = new Color(0.025f, 0.025f, 0.022f, 1f);
+            GUI.DrawTexture(new Rect(0f, 0f, picture.xMin + 1f, Screen.height), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(picture.xMax - 1f, 0f, Screen.width - picture.xMax + 1f, Screen.height), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(picture.xMin, 0f, wide, picture.yMin + 1f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(picture.xMin, picture.yMax - 1f, wide, Screen.height - picture.yMax + 1f), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            GUI.DrawTexture(picture, Window());
+        }
+
+        float dark = 1f - Mathf.Abs(mirrors * 2f - 1f);
+
+        if (dark > 0f)
+        {
+            GUI.color = new Color(0.025f, 0.025f, 0.022f, Mathf.Clamp01(dark * 1.6f));
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+        }
+
+        GUI.color = previous;
+    }
+
+    // Rounded corners, the tube's walls dark round it, the glass a little dull towards its edge.
+    private static Texture2D Window()
+    {
+        if (window != null)
+        {
+            return window;
+        }
+
+        const int height = 512;
+        int width = Mathf.RoundToInt(height * MirrorShape);
+        window = new Texture2D(width, height, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var pixels = new Color32[width * height];
+        const float corner = 46f;
+
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                // Pixels inside its edge.
+                float across = Mathf.Abs(x + 0.5f - width * 0.5f) - (width * 0.5f - corner), down = Mathf.Abs(y + 0.5f - height * 0.5f) - (height * 0.5f - corner);
+                float inside = corner - new Vector2(Mathf.Max(across, 0f), Mathf.Max(down, 0f)).magnitude - Mathf.Min(Mathf.Max(across, down), 0f);
+                float rim = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(2f, 9f, inside));
+                float dull = 0.42f * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(9f, 105f, inside)));
+                pixels[y * width + x] = new Color32(6, 6, 5, (byte)(Mathf.Max(rim, dull) * 255f));
+            }
+        }
+
+        window.SetPixels32(pixels);
+        window.Apply();
+        return window;
     }
 
     // A thin cross with marks to range by, open in the middle, on the exact

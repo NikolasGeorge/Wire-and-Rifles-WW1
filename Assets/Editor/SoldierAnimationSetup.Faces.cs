@@ -50,14 +50,6 @@ public static partial class SoldierAnimationSetup
     private static readonly (float x, float top, float foot)[] Lash = { (0.0165f, -0.0018f, -0.0028f), (0.0225f, -0.0034f, -0.0049f), (0.032f, -0.0032f, -0.0047f), (0.0405f, -0.0008f, -0.0018f) };
     private static readonly (float x, float top, float foot)[] Brow = { (0.0095f, 0.014f, 0.0084f), (0.025f, 0.0174f, 0.0114f), (0.0455f, 0.0162f, 0.0126f) };
 
-    private static readonly (float x, float top, float foot)[][] Moustaches =
-    {
-        null, null,
-        new[] { (0f, -0.0535f, -0.0655f), (0.013f, -0.0545f, -0.067f), (0.0255f, -0.0605f, -0.0685f) },                                            // trimmed
-        new[] { (0f, -0.052f, -0.069f), (0.012f, -0.0525f, -0.0715f), (0.026f, -0.0585f, -0.077f), (0.0345f, -0.069f, -0.0825f) },                 // a walrus's
-        new[] { (0f, -0.0535f, -0.066f), (0.016f, -0.055f, -0.0685f), (0.032f, -0.0605f, -0.0685f), (0.043f, -0.0575f, -0.0625f), (0.0475f, -0.05f, -0.053f) }   // Kitchener's
-    };
-
     private static readonly Color[] Hair = { new Color(0.2f, 0.13f, 0.08f), new Color(0.09f, 0.075f, 0.065f), new Color(0.45f, 0.32f, 0.17f), new Color(0.42f, 0.25f, 0.13f) };
 
     public static void FacesFromCommandLine()
@@ -198,10 +190,30 @@ public static partial class SoldierAnimationSetup
             var faces = new List<Mesh>();
             var brows = new List<(List<Vector3> points, List<Vector2> spots)>();
 
-            // One more: his eyelids. And with the cartoon eyes the brows by themselves.
-            for (int kind = 0; kind <= Moustaches.Length + (cartoon ? 1 : 0); kind++)
+            // His head from all round, for beards: the radius that way, that high from the eyes.
+            float inside = front - 0.085f;
+
+            float Round1(float turn, float y)
             {
-                bool asleep = kind == Moustaches.Length;
+                Vector3 axis = new Vector3(head.position.x, eyes + y, inside), way = Way(turn);
+                return feel.Raycast(new Ray(axis + way * 0.2f, -way), out RaycastHit hit, 0.2f) ? 0.2f - hit.distance : 0f;
+            }
+
+            // Under his chin it goes on as the chin is, not back to his neck.
+            Vector3 Skin(float turn, float y, float off)
+            {
+                float far = 0f;
+                for (int i = 0; i <= 5; i++) far = Mathf.Max(far, Round1(turn, y + i * 0.006f) - i * 0.0035f);
+                if (y < -0.104f) far = Mathf.Max(far, Round1(turn, -0.104f) - (-0.104f - y) * 0.35f);
+                return new Vector3(head.position.x, eyes + y, inside) + Way(turn) * (far + off);
+            }
+
+            // One more: his eyelids. And with the cartoon eyes the brows by themselves.
+            int kinds = WhiskersOf(allied).Length;
+
+            for (int kind = 0; kind <= kinds + (cartoon ? 1 : 0); kind++)
+            {
+                bool asleep = kind == kinds;
 
                 for (int hair = 0; hair < (asleep ? 1 : Hair.Length); hair++)
                 {
@@ -209,7 +221,7 @@ public static partial class SoldierAnimationSetup
                     var spots = new List<Vector2>();
                     Vector2 dark = Spot(palette, Hair[hair], log), lip = Spot(palette, skinColour * new Color(0.55f, 0.45f, 0.42f), log);
 
-                    if (kind > Moustaches.Length)
+                    if (kind > kinds)
                     {
                         // Level at rest: how he feels turns them.
                         Strip(System.Array.ConvertAll(Brow, b => (b.x, b.top + 0.0032f, b.foot + 0.002f)), 0.0066f, dark);
@@ -251,7 +263,7 @@ public static partial class SoldierAnimationSetup
                         }
 
                         if (mouthIs) Strip(MouthLine, 0.0014f, lip);
-                        if (Moustaches[kind] != null) Strip(Moustaches[kind], 0.0075f, dark);
+                        GrowWhiskers(allied, kind, Skin, (a, b, c, towards) => Tri(a, b, c, towards, dark));
                         Nose();
                     }
 
@@ -442,7 +454,7 @@ public static partial class SoldierAnimationSetup
 
         EditorUtility.SetDirty(kit);
         AssetDatabase.SaveAssets();
-        log.AppendFormat("  {0} faces a side, {1} triangles at most\n", kit.sides[0].faces.Length, kit.sides[0].faces.Max(f => f.triangles.Length / 3));
+        foreach (SoldierKit.Side side in kit.sides) log.AppendFormat("  {0}: {1} faces, {2} triangles at most\n", side.team, side.faces.Length, side.faces.Max(f => f.triangles.Length / 3));
     }
 
     private static int SubmeshOf(Mesh mesh, int triangle)

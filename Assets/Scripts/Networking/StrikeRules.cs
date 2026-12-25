@@ -111,7 +111,7 @@ public sealed class StrikeStats
     // Seconds from the first shell to the last.
     public float Lasts;
 
-    // Seconds before the same officer can call this one again.
+    // Seconds before the same officer can call this one again, if he is the only one.
     public float Cooldown;
 
     // A shell this close to a man, in metres, kills him outright: no downed
@@ -212,6 +212,15 @@ public static class StrikeRules
     public static bool Exists(StrikeType type) => (int)type < Table.Length;
 
     public static StrikeStats Get(StrikeType type) => Table[Exists(type) ? (int)type : 0];
+
+    // Each Officer has cooldowns of his own; for every one on a side after the first they are
+    // this much longer, for each of them (the user's rule, in place of a limit on how many
+    // there may be).
+    public const float SlowerPerOfficer = 0.5f;
+
+    public static float CooldownFactor(int officers) => 1f + SlowerPerOfficer * Math.Max(0, officers - 1);
+
+    public static float Cooldown(StrikeType type, int officers) => Get(type).Cooldown * CooldownFactor(officers);
 
     // Seconds from the call to the first shell.
     public static float Delay(StrikeType type, float metres)

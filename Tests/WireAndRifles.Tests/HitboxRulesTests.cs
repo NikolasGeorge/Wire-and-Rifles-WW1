@@ -53,6 +53,19 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
+        public void WhatAnEliteWearsIsStruckFromEitherSide()
+        {
+            Vec a = new Vec(-1f, 0f, 5f), b = new Vec(1f, 0f, 5f), c = new Vec(0f, 2f, 5f);
+            Assert.That(HitboxRules.RayTriangle(new Vec(0f, 0.5f, 0f), Vec.UnitZ, a, b, c, out float at), Is.True);
+            Assert.That(at, Is.EqualTo(5f).Within(1e-4));
+            Assert.That(HitboxRules.RayTriangle(new Vec(0f, 0.5f, 9f), -Vec.UnitZ, a, b, c, out at), Is.True);
+            Assert.That(at, Is.EqualTo(4f).Within(1e-4));
+            Assert.That(HitboxRules.RayTriangle(new Vec(1f, 1f, 0f), Vec.UnitZ, a, b, c, out _), Is.False);
+            Assert.That(HitboxRules.RayTriangle(new Vec(0f, 0.5f, 6f), Vec.UnitZ, a, b, c, out _), Is.False, "behind him");
+            Assert.That(HitboxRules.RayTriangle(new Vec(0f, 0.5f, 0f), Vec.UnitX, a, b, c, out _), Is.False, "along it");
+        }
+
+        [Test]
         public void ALimbTakesThreeQuarters()
         {
             Assert.That(HitboxRules.LimbDamage, Is.EqualTo(0.75f));

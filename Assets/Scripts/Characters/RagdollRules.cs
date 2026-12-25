@@ -5,7 +5,7 @@ public enum RagdollCause : byte
 {
     Slump = 0,        // bled out, gas, fire, wire: he just goes limp
     Bullet = 1,
-    Headshot = 2,     // from any gun: thrown over backwards
+    Headshot = 2,     // thrown over backwards
     Buckshot = 4,
     Blow = 5,         // shovel, pickaxe, axe
     Blast = 6
@@ -24,15 +24,26 @@ public static class RagdollRules
     public const float BlastFar = 6.5f;
     public const float BlastNear = 14f;
 
-    // Metres a second, away from what hit him and up. strength: 0 to 1, for
-    // blasts only (BlastStrength).
+    // Bullets throw a man by the damage they do (the user's rule): 75 is the usual, 1 (the
+    // semi-auto's when he tuned it, now 60 and a little less); a pistol's or submachine gun's
+    // less, the bolt-action's more, the Tankgewehr's most of all.
+    public const float UsualDamage = 75f;
+    private const float LeastShot = 0.3f, MostShot = 2.7f;
+    public static float ShotStrength(float damage) => Math.Max(LeastShot, Math.Min(MostShot, damage / UsualDamage));
+
+    // A load of buckshot, by how much of it hit him.
+    public static float BuckshotStrength(float damage) => Math.Max(0.4f, Math.Min(1.2f, damage / 100f));
+
+    // Metres a second, away from what hit him and up. strength: for a shot 1 is the
+    // usual one (ShotStrength), for a blast 0 to 1 (BlastStrength).
     public static void Push(RagdollCause cause, float strength, out float along, out float up)
     {
         switch (cause)
         {
-            case RagdollCause.Bullet: along = 1.6f; up = 0.2f; return;
-            case RagdollCause.Headshot: along = 7.5f; up = 2.4f; return;
-            case RagdollCause.Buckshot: along = 4.6f; up = 1f; return;
+            case RagdollCause.Bullet: along = 1.6f * (float)Math.Pow(strength, 1.2); up = 0.2f * strength * strength; return;
+            // Not twice as far for twice the damage: he would be off the map.
+            case RagdollCause.Headshot: along = 7.5f * (float)Math.Pow(strength, 0.55); up = 2.4f * (float)Math.Pow(strength, 0.55); return;
+            case RagdollCause.Buckshot: along = 4.6f * strength; up = strength; return;
             case RagdollCause.Blow: along = 2f; up = 0.3f; return;
             case RagdollCause.Blast: break;
             default: along = 0f; up = 0f; return;

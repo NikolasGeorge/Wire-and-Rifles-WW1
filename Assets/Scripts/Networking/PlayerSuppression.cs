@@ -34,6 +34,19 @@ public class PlayerSuppression : MonoBehaviour
     // FindObjectsByType call on every single bullet.
     private static readonly List<PlayerSuppression> all = new List<PlayerSuppression>();
 
+    public static IEnumerable<PlayerNetworkSetup> Players
+    {
+        get
+        {
+            foreach (PlayerSuppression man in all) yield return man.setup;
+        }
+    }
+
+    // A flamethrower's fire is counted by itself: no cover helps against it (the user: nothing
+    // in the game is to pin like it).
+    private const int Fires = -1000;
+    public static int FireOf(int clientId) => Fires - Mathf.Max(0, clientId);
+
     [Header("Detection")]
     [Tooltip("How close a bullet must pass to count as suppressing fire.")]
     public float nearMissRadius = 3f;
@@ -253,7 +266,7 @@ public class PlayerSuppression : MonoBehaviour
     // The same for a shooter that is not a player's rifle (garrison
     // soldiers): weightAt gives the suppression weight at a distance.
     public static void ServerApplyShotSuppression(System.Func<float, float> weightAt, Vector3 start, Vector3 end,
-        Team shooterTeam, int attackerClientId, NetworkObject hitTarget = null)
+        Team shooterTeam, int attackerClientId, NetworkObject hitTarget = null, bool fire = false)
     {
         if (weightAt == null)
         {
@@ -307,7 +320,7 @@ public class PlayerSuppression : MonoBehaviour
                     potentialDamage *= victim.hitSuppressionMultiplier;
                 }
 
-                victimSetup.ServerNotifySuppression(attackerClientId, potentialDamage);
+                victimSetup.ServerNotifySuppression(fire ? FireOf(attackerClientId) : attackerClientId, potentialDamage);
             }
         }
     }
@@ -480,7 +493,7 @@ public class PlayerSuppression : MonoBehaviour
         // Every shooter's pool bleeds off continuously. A bolt-action lands
         // one big pulse that has mostly drained before the next round; an
         // LMG's small rounds arrive faster than the bleed and pile up.
-        float target = 0f;
+        float target = 0f, burning = 0f;
         expired.Clear();
 
         foreach (KeyValuePair<int, Suppressor> entry in suppressors)
@@ -494,7 +507,7 @@ public class PlayerSuppression : MonoBehaviour
                 continue;
             }
 
-            target += entry.Value.amount;
+            if (entry.Key <= Fires) burning += entry.Value.amount; else target += entry.Value.amount;
         }
 
         foreach (int key in expired)
@@ -514,7 +527,7 @@ public class PlayerSuppression : MonoBehaviour
             Exposure * trenchMultiplier * classMultiplier, ref multiplierVelocity,
             multiplierSmoothing);
 
-        target = Mathf.Clamp01(target) * smoothedMultiplier;
+        target = Mathf.Max(Mathf.Clamp01(target) * smoothedMultiplier, Mathf.Clamp01(burning) * Mathf.Min(1f, classMultiplier));
 
         // A headshot death overrides everything: cover, exposure and how much
         // fire was actually coming your way are all irrelevant once your head

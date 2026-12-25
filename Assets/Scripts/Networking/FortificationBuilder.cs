@@ -323,6 +323,8 @@ public class FortificationBuilder : MonoBehaviour
 
     private void Update()
     {
+        StructureIcons.MakeNext();
+
         if (Keyboard.current == null)
         {
             return;
@@ -1511,8 +1513,22 @@ public class FortificationBuilder : MonoBehaviour
 
     // ---- Shovel work: build blueprints, repair damaged structures ----
 
+    // A blueprint in his hands has the Interact key before anything else.
+    public bool Placing => ghost != null;
+
     private void HandleBuildInteraction()
     {
+        // An elite's box has it before work does, and a mate who has something for him: one
+        // press, one thing.
+        if (setup != null && (setup.AtEliteCrate || setup.CanTakeNow))
+        {
+            workLatched = false;
+            nearestWorkable = null;
+            structureScanTimer = 0f;
+            StopBuilding();
+            return;
+        }
+
         structureScanTimer -= Time.deltaTime;
 
         if (structureScanTimer <= 0f)

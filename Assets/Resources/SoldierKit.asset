@@ -15,9 +15,10 @@ MonoBehaviour:
   sides:
   - team: 1
     cap: {fileID: 6299242191185190726, guid: e972d8be7959cf34ab8446be6b6c497d, type: 3}
+    net: {fileID: 6976229472023915391, guid: c323988cbbc23eb4d8f9b3957522b679, type: 3}
     hood: {fileID: 5549412470185418131, guid: c2d6d45c1937b2d408b77c9544aede72, type: 3}
     hat: {fileID: 1664637031419704495, guid: ec379dd358cc7dd4698dd961d32885c5, type: 3}
-    gasMask: {fileID: 2154059933182896760, guid: aa69cf7d07c6f0e45b1fbe7ba52f7281, type: 3}
+    gasMask: {fileID: 52236632552957591, guid: a59918f13dc42e448894e948ddeaa190, type: 3}
     gasMaskInHands: {fileID: 4300000, guid: e0555b8c29893c4408c296e38883568a, type: 2}
     faces:
     - {fileID: 7826883511167058813, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
@@ -40,6 +41,18 @@ MonoBehaviour:
     - {fileID: -4965900331933436761, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
     - {fileID: -131369680385307854, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
     - {fileID: -6788494109095036333, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 3068991779250186221, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 2873010267505670034, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -1584361556441422590, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -1573534833263733157, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 8376587001482528351, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -2963543754189248030, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -6170332899251151003, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 1824498583134682313, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -4425351381675866878, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: 4197582586024421728, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -8274603315870651112, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
+    - {fileID: -3632794758781483473, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
     lids: {fileID: -6091551657179045076, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
     eyes:
     - {fileID: 487905921573434376, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
@@ -73,24 +86,39 @@ MonoBehaviour:
     eyeTop: 1
     eyeCorner: 0.55
     facePaint: {fileID: 2100000, guid: 465823d08de23564ea9d310652803282, type: 2}
-    dressings:
-    - bone: 13
-      mesh: {fileID: 403590659803132410, guid: 34cdb0f72147ddb47b6a2ab32e2c7f34, type: 2}
-    - bone: 14
-      mesh: {fileID: 8514197017148774862, guid: 34cdb0f72147ddb47b6a2ab32e2c7f34, type: 2}
-    - bone: 1
-      mesh: {fileID: 2218728764819556461, guid: 34cdb0f72147ddb47b6a2ab32e2c7f34, type: 2}
+    dressings: []
     pack: {fileID: 2479484966219729382, guid: f8863e2832789874ab1f5e6ddec3eb2a, type: 3}
     packPosition: {x: 0.00000036499037, y: 0.03709491, z: -0.041335896}
     packEuler: {x: 5.5754285, y: 0, z: 0}
     packDepth: 0.12117794
+    underCap:
+      name: 
+      prefab: {fileID: 0}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
+      bone: 0
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
     items:
     - name: Water bottle
       prefab: {fileID: 648500332980332559, guid: 3b10dab1babca6b45ab77b20f275dc87, type: 3}
       classes: 0001030405
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.1126591, y: -0.045381308, z: -0.13547435}
       euler: {x: -0.0000032146295, y: 138, z: 0.0000028944653}
@@ -100,7 +128,12 @@ MonoBehaviour:
       classes: 02
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.19011818, y: -0.055381298, z: -0.030336376}
       euler: {x: -0.0000004521609, y: 96.00001, z: 0.000004302014}
@@ -110,7 +143,12 @@ MonoBehaviour:
       classes: 000204
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0, y: 0.18822908, z: -0.010569015}
       euler: {x: 0.000004325711, y: 0, z: 0}
@@ -120,7 +158,12 @@ MonoBehaviour:
       classes: 00
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.008954854, y: 0.11381769, z: -0.13636908}
       euler: {x: -0.0000043151736, y: 176, z: 0.0000003017463}
@@ -130,7 +173,12 @@ MonoBehaviour:
       classes: 01
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.16731979, y: 0.11381769, z: -0.039712567}
       euler: {x: -0.0000007511518, y: 99.99999, z: 0.0000042599936}
@@ -140,7 +188,12 @@ MonoBehaviour:
       classes: 01
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.107552074, y: 0.11381769, z: -0.12193283}
       euler: {x: -0.000003111656, y: 224, z: -0.0000030048911}
@@ -150,7 +203,12 @@ MonoBehaviour:
       classes: 03
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.17346774, y: 0.11381769, z: -0.0165542}
       euler: {x: -0.00000015096491, y: 268, z: -0.0000043230757}
@@ -160,7 +218,12 @@ MonoBehaviour:
       classes: 03
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.14386374, y: 0.11381769, z: -0.08700924}
       euler: {x: -0.0000020307984, y: 242, z: -0.000003819376}
@@ -170,7 +233,12 @@ MonoBehaviour:
       classes: 03
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.008954854, y: 0.11381769, z: -0.13636908}
       euler: {x: -0.0000043151736, y: 176, z: 0.0000003017463}
@@ -180,7 +248,12 @@ MonoBehaviour:
       classes: 04
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.11694856, y: 0.11381769, z: -0.115846984}
       euler: {x: -0.000002894466, y: 228, z: -0.0000032146295}
@@ -190,7 +263,12 @@ MonoBehaviour:
       classes: 05
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.008954854, y: 0.11381769, z: -0.13636908}
       euler: {x: -0.0000043151736, y: 176, z: 0.0000003017463}
@@ -200,127 +278,192 @@ MonoBehaviour:
       classes: 05
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.06628439, y: 0.11381769, z: -0.13532081}
       euler: {x: -0.000003819376, y: 208, z: -0.0000020307984}
       scale: 1
     - name: Grenade
-      prefab: {fileID: 7389431462545359409, guid: 015ccf6faae2e92488353d9bca615885, type: 3}
+      prefab: {fileID: 2707017175095498507, guid: 5675d735de5c0c248956e452bac7782c, type: 3}
       classes: 00
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.20084287, y: 0.007387817, z: -0.055507723}
       euler: {x: -0.0000007511518, y: 260, z: -0.0000042599936}
       scale: 0.9
     - name: Grenade
-      prefab: {fileID: 7389431462545359409, guid: 015ccf6faae2e92488353d9bca615885, type: 3}
+      prefab: {fileID: 2707017175095498507, guid: 5675d735de5c0c248956e452bac7782c, type: 3}
       classes: 00
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.14788064, y: 0.007387817, z: -0.121670604}
       euler: {x: -0.0000024189062, y: 236, z: -0.000003586177}
       scale: 0.9
     - name: Knife
-      prefab: {fileID: 8063924053998386341, guid: 9b8881c0fbb3d8045bc78f4ee5cd112c, type: 3}
+      prefab: {fileID: 5809876284562868743, guid: 4fd0f6711dbbad64098439c818fd6634, type: 3}
       classes: 0003
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.07251738, y: 0.08594346, z: -0.1477294}
       euler: {x: 0.0000020307984, y: 298, z: 180}
       scale: 0.8
     - name: First aid kit
-      prefab: {fileID: 7888358981939075044, guid: f281bc33191a33d48aaa6b157ebaa913, type: 3}
+      prefab: {fileID: 5558730943188776549, guid: 514d4d97127179f41bb2ad16b8c22758, type: 3}
       classes: 01
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
-      position: {x: -0.19406042, y: -0.0165748, z: -0.037627622}
+      position: {x: -0.22020583, y: 0.004707694, z: -0.041262098}
       euler: {x: -0.0000006020225, y: 262, z: -0.0000042836136}
-      scale: 0.38
+      scale: 0.33
     - name: First aid kit
-      prefab: {fileID: 7888358981939075044, guid: f281bc33191a33d48aaa6b157ebaa913, type: 3}
+      prefab: {fileID: 5558730943188776549, guid: 514d4d97127179f41bb2ad16b8c22758, type: 3}
       classes: 01
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
-      position: {x: 0.00000035131657, y: -0.0165748, z: -0.16676417}
+      position: {x: -0.00003928063, y: 0.004707694, z: -0.19316095}
       euler: {x: -0.000004325711, y: 180, z: -3.7816565e-13}
-      scale: 0.38
+      scale: 0.33
     - name: Ammo pouches
       prefab: {fileID: 7181481835807072532, guid: e6576dbe0ffb4e04d96b637daa24e90b, type: 3}
       classes: 02
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.0000007493388, y: 0.105621934, z: 0.0002220124}
       euler: {x: -0.000004325711, y: 180, z: 0}
       scale: 1.08
     - name: Toolbox
-      prefab: {fileID: 4337980536727441498, guid: 59acd335cbd226f44ade069d962cfb82, type: 3}
+      prefab: {fileID: 1587054724484091392, guid: 7217f79c126c7c24bbc576c953e6655d, type: 3}
       classes: 04
       oneIn: 1
       onPack: 1
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 8
-      position: {x: -0.03789626, y: -0.4105906, z: 0.8934327}
+      position: {x: 0.000306487, y: -0.24862202, z: -0.2417028}
       euler: {x: 354.42456, y: 180, z: 0}
-      scale: 0.43069655
+      scale: 0.4280534
     - name: Shovel
       prefab: {fileID: 1155893467027323807, guid: 47e4f7be24ecdf341928ed4f52d205c6, type: 3}
       classes: 04
       oneIn: 1
       onPack: 1
+      depth: 0
       digTool: 0
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 8
       position: {x: 0.0000014565004, y: -0.0874116, z: -0.30757755}
       euler: {x: 354.42456, y: 180, z: 0}
       scale: 0.9
     - name: Pickaxe
-      prefab: {fileID: 8978983383766714750, guid: 0e151afd0475c5c45b6331fb71a5e266, type: 3}
+      prefab: {fileID: 2294819019448531860, guid: caa818390453af5409745a61f227699d, type: 3}
       classes: 04
       oneIn: 1
       onPack: 1
+      depth: 0
       digTool: 1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 8
       position: {x: -0.003878422, y: -0.09059227, z: -0.31545573}
       euler: {x: -0, y: 270, z: 354.42456}
       scale: 0.75
     - name: Axe
-      prefab: {fileID: 3885292357096256467, guid: ec111016c7e18aa489bc3f43c8c544f9, type: 3}
+      prefab: {fileID: 6271753932802291246, guid: bfc532ce000b49a4a91c98cba2801798, type: 3}
       classes: 04
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
-      position: {x: -0.15269142, y: -0.12809217, z: -0.09749849}
-      euler: {x: 0.0000041581397, y: 344, z: -0.0000011923279}
+      position: {x: -0.15739286, y: -0.017343163, z: -0.08074343}
+      euler: {x: 270, y: 164, z: 0}
       scale: 0.72
     - name: Field glasses
-      prefab: {fileID: 5684970396014016621, guid: 460b2cd5c1c269541bc634da9060437f, type: 3}
+      prefab: {fileID: 8649670077015368401, guid: f159d376b22329b4d8399ce94af9fcb3, type: 3}
       classes: 0305
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 8
-      position: {x: 0.00000036499037, y: -0.041504987, z: 0.20474327}
+      position: {x: 0.00000036499037, y: -0.03202376, z: 0.18266732}
       euler: {x: 275.57544, y: 0, z: 0}
-      scale: 0.72
+      scale: 1.25
     - name: Satchel
       prefab: {fileID: 5367395815095865130, guid: 3b8b528f039b18d4bb44d17465c5be27, type: 3}
       classes: 05
       oneIn: 1
       onPack: 0
-      digTool: -1
+      depth: 0
+      digTool: 0
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.09899641, y: 0.0069437623, z: -0.027810192}
       euler: {x: -0.0000007511518, y: 260, z: -0.0000042599936}
@@ -330,16 +473,821 @@ MonoBehaviour:
       classes: 
       oneIn: 3
       onPack: 1
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 8
       position: {x: 0.15328585, y: -0.083044745, z: -0.22941282}
       euler: {x: -0, y: 90, z: 5.575429}
       scale: 0.62
+    elites:
+    - name: Tank
+      prefab: {fileID: 6929500147488684748, guid: 5aee957005a8d1c47ab0359ac4bdb58e, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 1
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 0
+      face: -1
+      hides: []
+      bone: 8
+      position: {x: 0.0000003526244, y: 0.042455837, z: -0.23060864}
+      euler: {x: 5.5754285, y: 0.0000050327653, z: 0.0000004889638}
+      scale: 1
+    - name: Breastplate
+      prefab: {fileID: 8748527103053871914, guid: de90af9f11295d34ab5fa0868882a556, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides:
+      - Upper pouches
+      - Field glasses
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Lames
+      prefab: {fileID: 1206311746689097568, guid: 589a33f3729fdaf4785a92a7a308c183, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides:
+      - Belt pouches
+      bone: 7
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Holster
+      prefab: {fileID: 8373293672740459557, guid: 190d82c15347ea645b0f2236558fbcd3, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Cuirass
+      prefab: {fileID: 2177156525820507604, guid: 88941daa6f59ec943abd5e9a7663d1a5, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 0
+      face: -1
+      hides:
+      - Upper pouches
+      - Field glasses
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Grenade Rack
+      prefab: {fileID: 65151847357177557, guid: e9b69c37515a5d748845e359376f9cc6, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 1
+      depth: 0.1
+      digTool: -1
+      elite: 1
+      place: 0
+      face: -1
+      hides:
+      - Grenade
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Low Belts
+      prefab: {fileID: 2927464397725510253, guid: 631fab926f1fc854692fe79fa6145829, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 0
+      face: -1
+      hides: []
+      bone: 0
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Service Tunic
+      prefab: {fileID: 2150198984275844018, guid: cf919a367c1e8dc4c87ae2c5f293ceb1, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 0
+      face: 4
+      hides:
+      - Upper pouches
+      - Field glasses
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Waist Belt
+      prefab: {fileID: 2538002439989619220, guid: 376449453402c4941827d0aeb397268c, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 0
+      face: -1
+      hides:
+      - Belt pouches
+      - Pouch
+      - Water bottle
+      bone: 7
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Cross Strap
+      prefab: {fileID: 7397332057261250173, guid: 841cac30b2ae06a4f8149e15721553eb, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 0
+      face: -1
+      hides: []
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Rank Cuff L
+      prefab: {fileID: 1836349434674266655, guid: 2f61ed1af3eec274c9a43bfcab68977f, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 0
+      face: -1
+      hides: []
+      bone: 15
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Rank Cuff R
+      prefab: {fileID: 5462122393932124376, guid: 1105bf07abfda1847b8c1c7c4e7b00d6, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 0
+      face: -1
+      hides: []
+      bone: 16
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Slouch Hat
+      prefab: {fileID: 6723273167960672607, guid: 738acf49c01d6fc45a3c2a59117a961a, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 1
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Monocle
+      prefab: {fileID: 7950477508232793474, guid: d85d0a70f3c5eaf49a7c8af4db3578c9, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 4
+      face: 4
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Shoulder L
+      prefab: {fileID: 4703943048795690301, guid: 4b43c31515cba6a4aaf506bc7e6d2311, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 13
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Shoulder R
+      prefab: {fileID: 6293773950753058345, guid: 727ea604f5243024d9657444bdcb4637, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 14
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Thigh Plate L
+      prefab: {fileID: 7599968283835536535, guid: b116387a88c20c74cb44d33b9d77456a, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 1
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Thigh Plate R
+      prefab: {fileID: 3609426020798569192, guid: dac233c8702592e4a80a35595187a528, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 2
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Raider Shoulder L
+      prefab: {fileID: 8969386576476681892, guid: 08069456708841b4fac97f26dde341a4, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 0
+      face: -1
+      hides: []
+      bone: 13
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Raider Shoulder R
+      prefab: {fileID: 7933766975566990456, guid: 0621cbe74ade8fb45a54e0eedc658a03, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 0
+      face: -1
+      hides: []
+      bone: 14
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Gauntlet L
+      prefab: {fileID: 3066163702319713367, guid: 3283ca431d8ae044d9fe224651ca7ca0, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 15
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Gauntlet L
+      prefab: {fileID: 3066163702319713367, guid: 3283ca431d8ae044d9fe224651ca7ca0, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 0
+      face: -1
+      hides: []
+      bone: 15
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Gauntlet R
+      prefab: {fileID: 741028765430131082, guid: 98656653cb2c3cf43981e9f2d328db2e, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 16
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Gauntlet R
+      prefab: {fileID: 741028765430131082, guid: 98656653cb2c3cf43981e9f2d328db2e, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 0
+      face: -1
+      hides: []
+      bone: 16
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Bandolier
+      prefab: {fileID: 7891985687006595194, guid: 4b4ded9a6ab08c1418481c102d23bb6b, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides:
+      - Upper pouches
+      - Field glasses
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Net Sleeve L
+      prefab: {fileID: 9118428316698357661, guid: 0490803ac3b6cec44952f2c580c20ffc, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 13
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Net Sleeve R
+      prefab: {fileID: 9179260864428180290, guid: c33034fac52bd684493bb2ef277090db, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 14
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Net Thigh L
+      prefab: {fileID: 134454568630899826, guid: a8debc054d1574a4d88d575001ce5556, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 1
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Net Thigh R
+      prefab: {fileID: 1379818292210493169, guid: 812d87cd984b703439b2a4811bdd94fd, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 2
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Fire Cloak
+      prefab: {fileID: 3527144416333228053, guid: 6b219a45f1d9e60439dfae320085fd62, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 0
+      face: -1
+      hides: []
+      bone: 0
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Net Cape
+      prefab: {fileID: 1041843610252548822, guid: c937845672f4e4a40a7615127d908d87, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Closed Helmet
+      prefab: {fileID: 4133150318685552246, guid: 0f31109264057084aa9d41005c8a630f, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 1
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Trench Mask
+      prefab: {fileID: 3568806236319590138, guid: addfd806bb20773449cd8d67e7577eb0, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 2
+      face: 0
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Sentry Cap
+      prefab: {fileID: 1664637031419704495, guid: ec379dd358cc7dd4698dd961d32885c5, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: -0.014000019, z: -0.000000008381903}
+      euler: {x: -0, y: 0, z: 0}
+      scale: 1
+    - name: Skull Cap
+      prefab: {fileID: 5473360085259788677, guid: 537de612129362c49b7e57a9768ed566, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 1
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Face Cloth
+      prefab: {fileID: 5519073678458934339, guid: bad37c64d4d25f54a807a86c6eab6ae5, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 2
+      face: 0
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Neck Cloth
+      prefab: {fileID: 9106263240733526312, guid: 2ba3c99d2bff8f94ca83c9ecd8e35c0d, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Sniper Mask
+      prefab: {fileID: 2705507937318113540, guid: 358964b0591c6ac4693493a61643f1ae, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 2
+      face: 0
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Sniper Cap
+      prefab: {fileID: 1664637031419704495, guid: ec379dd358cc7dd4698dd961d32885c5, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 1
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Sniper Hood
+      prefab: {fileID: 5549412470185418131, guid: c2d6d45c1937b2d408b77c9544aede72, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: -0.000000014901161, z: -0.000000007450581}
+      euler: {x: -0, y: 0, z: 0}
+      scale: 1
+    - name: Net Hood
+      prefab: {fileID: 6207152853145991997, guid: 5099c8af18b68bb42b7b97e5075c3b52, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Burner Mask
+      prefab: {fileID: 8710853716812431867, guid: 6be4c08ea42317a4e99a99bbf04758cd, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 5
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Fire Hood
+      prefab: {fileID: 5073610657485820151, guid: 2a30019ab60ecc248989a3b54cfb7aa4, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 1
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Medic Cuirass
+      prefab: {fileID: 2629989703027655299, guid: 254bae51beea44b488b361304b957ce7, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 0
+      face: -1
+      hides:
+      - Upper pouches
+      - Field glasses
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Medic Lames
+      prefab: {fileID: 4700738111485706983, guid: 2968fcc85170225409016d148a150ef9, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 0
+      face: -1
+      hides:
+      - Belt pouches
+      bone: 7
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Arm Plate L
+      prefab: {fileID: 667300243945133874, guid: 5f978ab629ea3fd49959b35e2ce5f9f9, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 0
+      face: -1
+      hides: []
+      bone: 13
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Arm Plate R
+      prefab: {fileID: 3562567257959286693, guid: 8b6e370ff7cb51e4bb64825ce678d646, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 0
+      face: -1
+      hides: []
+      bone: 14
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Haversacks
+      prefab: {fileID: 2333634842610482346, guid: 60ca98d9c1ba2fa48a0b4a73d054786d, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 0
+      face: -1
+      hides:
+      - First aid kit
+      - Water bottle
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Medic Bowler
+      prefab: {fileID: 7146520030676304027, guid: f5b05a8dd88f99442baa511e1f33b87b, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 1
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Medic Scarf
+      prefab: {fileID: 8760842942624267505, guid: c7619db947e91dd4b862c243a542bff5, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 0
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Surgical Mask
+      prefab: {fileID: 7924678906810644038, guid: 45b547b203c81ad4fb275efa360bfc04, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 4
+      face: 0
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Pierced Visor
+      prefab: {fileID: 2179745314501804566, guid: 467355a2e26df6441ac710373c1fae04, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 6
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
   - team: 2
-    cap: {fileID: 2600373405840026054, guid: 403409b848cbfe0498f239b0dd7e1350, type: 3}
+    cap: {fileID: 7013681696744270943, guid: 2a229b6fcd78a9d43b481e310afad8c7, type: 3}
+    net: {fileID: 6972366779142070684, guid: b77ed1db791231842b3963317809944b, type: 3}
     hood: {fileID: 2372717976848409937, guid: 438b352255ed12e4596d4990a84707e5, type: 3}
     hat: {fileID: 8723465244868484788, guid: 5f3bb249dd742af4eb7341e90b2afb8f, type: 3}
-    gasMask: {fileID: 4092153881896224569, guid: bf5df2cd4b8ad4a47b43ee72bf3fca62, type: 3}
+    gasMask: {fileID: 4257783223895336247, guid: 345da45eb4f9e4b4682c27d1b61ac789, type: 3}
     gasMaskInHands: {fileID: 4300000, guid: efb7a0a3bfc355f46a9f8d384828457f, type: 2}
     faces:
     - {fileID: 8229808080380017886, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
@@ -362,6 +1310,18 @@ MonoBehaviour:
     - {fileID: 2769823742248315060, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
     - {fileID: 6622778308380193980, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
     - {fileID: -1177569422418272969, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -6162234560790720667, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 6814830705255242688, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 5242697129976082188, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 7251485275948214356, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -5821927689393580997, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 1906294977352862942, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -6678105454752027911, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 6720430593292470762, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 7092050568152744524, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 2857768176406546972, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: -3608397117615188728, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
+    - {fileID: 9016065915783877654, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
     lids: {fileID: 451674677430952129, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
     eyes:
     - {fileID: 6036462346946501119, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
@@ -395,24 +1355,39 @@ MonoBehaviour:
     eyeTop: 1
     eyeCorner: 0.55
     facePaint: {fileID: 2100000, guid: 465823d08de23564ea9d310652803282, type: 2}
-    dressings:
-    - bone: 13
-      mesh: {fileID: -2248788274063375442, guid: e9492a35ab158ec4d8eb78ebe49ef5b8, type: 2}
-    - bone: 14
-      mesh: {fileID: 8930849567336471737, guid: e9492a35ab158ec4d8eb78ebe49ef5b8, type: 2}
-    - bone: 1
-      mesh: {fileID: 4324924838040508177, guid: e9492a35ab158ec4d8eb78ebe49ef5b8, type: 2}
+    dressings: []
     pack: {fileID: 7370232490730244644, guid: d431ae9cd81bfd14599f31a000f33419, type: 3}
     packPosition: {x: -0.000006847172, y: -0.018688757, z: -0.054675147}
     packEuler: {x: 5.5754285, y: 0, z: 0}
     packDepth: 0.12263648
+    underCap:
+      name: Beanie
+      prefab: {fileID: 8723465244868484788, guid: 5f3bb249dd742af4eb7341e90b2afb8f, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: -0.000000014901161, z: -0.000000007450581}
+      euler: {x: -0, y: 0, z: 0}
+      scale: 1
     items:
     - name: Water bottle
       prefab: {fileID: 648500332980332559, guid: 3b10dab1babca6b45ab77b20f275dc87, type: 3}
       classes: 0001030405
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.113285236, y: -0.045381308, z: -0.13616973}
       euler: {x: -0.0000032146295, y: 138, z: 0.0000028944653}
@@ -422,7 +1397,12 @@ MonoBehaviour:
       classes: 02
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.1910429, y: -0.055381298, z: -0.03043357}
       euler: {x: -0.0000004521609, y: 96.00001, z: 0.000004302014}
@@ -432,7 +1412,12 @@ MonoBehaviour:
       classes: 000204
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0, y: 0.18822908, z: -0.008859777}
       euler: {x: 0.000004325711, y: 0, z: 0}
@@ -442,7 +1427,12 @@ MonoBehaviour:
       classes: 00
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.008954854, y: 0.11381769, z: -0.13636905}
       euler: {x: -0.0000043151736, y: 176, z: 0.0000003017463}
@@ -452,7 +1442,12 @@ MonoBehaviour:
       classes: 01
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.16817804, y: 0.11381769, z: -0.0398639}
       euler: {x: -0.0000007511518, y: 99.99999, z: 0.0000042599936}
@@ -462,7 +1457,12 @@ MonoBehaviour:
       classes: 01
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.10816776, y: 0.11381769, z: -0.122570395}
       euler: {x: -0.000003111656, y: 224, z: -0.0000030048911}
@@ -472,7 +1472,12 @@ MonoBehaviour:
       classes: 03
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.17433155, y: 0.11381769, z: -0.016584365}
       euler: {x: -0.00000015096491, y: 268, z: -0.0000043230757}
@@ -482,7 +1487,12 @@ MonoBehaviour:
       classes: 03
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.14464645, y: 0.11381769, z: -0.08742542}
       euler: {x: -0.0000020307984, y: 242, z: -0.000003819376}
@@ -492,7 +1502,12 @@ MonoBehaviour:
       classes: 03
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.008954854, y: 0.11381769, z: -0.13636905}
       euler: {x: -0.0000043151736, y: 176, z: 0.0000003017463}
@@ -502,7 +1517,12 @@ MonoBehaviour:
       classes: 04
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.1176103, y: 0.11381769, z: -0.11644281}
       euler: {x: -0.000002894466, y: 228, z: -0.0000032146295}
@@ -512,7 +1532,12 @@ MonoBehaviour:
       classes: 05
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.008954854, y: 0.11381769, z: -0.13636905}
       euler: {x: -0.0000043151736, y: 176, z: 0.0000003017463}
@@ -522,127 +1547,192 @@ MonoBehaviour:
       classes: 05
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.0666827, y: 0.11381769, z: -0.13606992}
       euler: {x: -0.000003819376, y: 208, z: -0.0000020307984}
       scale: 1
     - name: Grenade
-      prefab: {fileID: 3429175667724130998, guid: 15c42c8a46f94064d8b0e905dbc031b4, type: 3}
+      prefab: {fileID: 2417681126835350939, guid: 7b0a771a861f7f846ba2149c1dbaa852, type: 3}
       classes: 00
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.19460149, y: -0.05341786, z: -0.044667717}
       euler: {x: -0.0000007511518, y: 260, z: -0.0000042599936}
       scale: 0.9
     - name: Grenade
-      prefab: {fileID: 3429175667724130998, guid: 15c42c8a46f94064d8b0e905dbc031b4, type: 3}
+      prefab: {fileID: 2417681126835350939, guid: 7b0a771a861f7f846ba2149c1dbaa852, type: 3}
       classes: 00
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.15064643, y: -0.05341786, z: -0.1119667}
       euler: {x: -0.0000024189062, y: 236, z: -0.000003586177}
       scale: 0.9
     - name: Knife
-      prefab: {fileID: 8063924053998386341, guid: 9b8881c0fbb3d8045bc78f4ee5cd112c, type: 3}
+      prefab: {fileID: 5809876284562868743, guid: 4fd0f6711dbbad64098439c818fd6634, type: 3}
       classes: 0003
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.07295669, y: 0.08594346, z: -0.14855564}
       euler: {x: 0.0000020307984, y: 298, z: 180}
       scale: 0.8
     - name: First aid kit
-      prefab: {fileID: 7888358981939075044, guid: f281bc33191a33d48aaa6b157ebaa913, type: 3}
+      prefab: {fileID: 5558730943188776549, guid: 514d4d97127179f41bb2ad16b8c22758, type: 3}
       classes: 01
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
-      position: {x: -0.19499122, y: -0.0165748, z: -0.03775844}
+      position: {x: -0.22113663, y: 0.004707694, z: -0.041392915}
       euler: {x: -0.0000006020225, y: 262, z: -0.0000042836136}
-      scale: 0.38
+      scale: 0.33
     - name: First aid kit
-      prefab: {fileID: 7888358981939075044, guid: f281bc33191a33d48aaa6b157ebaa913, type: 3}
+      prefab: {fileID: 5558730943188776549, guid: 514d4d97127179f41bb2ad16b8c22758, type: 3}
       classes: 01
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
-      position: {x: 0.00000035123878, y: -0.0165748, z: -0.16765401}
+      position: {x: -0.00003928071, y: 0.004707694, z: -0.19405079}
       euler: {x: -0.000004325711, y: 180, z: -3.7816565e-13}
-      scale: 0.38
+      scale: 0.33
     - name: Ammo pouches
       prefab: {fileID: 1270482133093062340, guid: 3c2e89549a0ea6f4f853657720a5ed50, type: 3}
       classes: 02
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: 0.0000007492709, y: 0.105621934, z: -0.0005555898}
       euler: {x: -0.000004325711, y: 180, z: 0}
       scale: 1.08
     - name: Toolbox
-      prefab: {fileID: 4337980536727441498, guid: 59acd335cbd226f44ade069d962cfb82, type: 3}
+      prefab: {fileID: 1587054724484091392, guid: 7217f79c126c7c24bbc576c953e6655d, type: 3}
       classes: 04
       oneIn: 1
       onPack: 1
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 8
-      position: {x: -0.03789626, y: -0.47358972, z: 0.8848411}
+      position: {x: 0.000306487, y: -0.31162113, z: -0.25029442}
       euler: {x: 354.42456, y: 180, z: 0}
-      scale: 0.43069655
+      scale: 0.4280534
     - name: Shovel
       prefab: {fileID: 3894412079738886139, guid: 43ea6740d022f6f44be423cc33302c71, type: 3}
       classes: 04
       oneIn: 1
       onPack: 1
+      depth: 0
       digTool: 0
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 8
       position: {x: -0.00000042104588, y: -0.13643585, z: -0.31480494}
       euler: {x: 354.42456, y: 180, z: 0}
       scale: 0.9
     - name: Pickaxe
-      prefab: {fileID: 8978983383766714750, guid: 0e151afd0475c5c45b6331fb71a5e266, type: 3}
+      prefab: {fileID: 2294819019448531860, guid: caa818390453af5409745a61f227699d, type: 3}
       classes: 04
       oneIn: 1
       onPack: 1
+      depth: 0
       digTool: 1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 8
       position: {x: -0.003878422, y: -0.15359141, z: -0.32404736}
       euler: {x: -0, y: 270, z: 354.42456}
       scale: 0.75
     - name: Axe
-      prefab: {fileID: 3885292357096256467, guid: ec111016c7e18aa489bc3f43c8c544f9, type: 3}
+      prefab: {fileID: 6271753932802291246, guid: bfc532ce000b49a4a91c98cba2801798, type: 3}
       classes: 04
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
-      position: {x: -0.15291515, y: -0.12809217, z: -0.09756264}
-      euler: {x: 0.0000041581397, y: 344, z: -0.0000011923279}
+      position: {x: -0.15761659, y: -0.017343163, z: -0.08080759}
+      euler: {x: 270, y: 164, z: 0}
       scale: 0.72
     - name: Field glasses
-      prefab: {fileID: 6091405106129951762, guid: 9424e1dea1c3cd648a8d966656632bc9, type: 3}
+      prefab: {fileID: 7136365767831578643, guid: 15e996cf3f3369f49b6851d2dc2ef15c, type: 3}
       classes: 0305
       oneIn: 1
       onPack: 0
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 8
-      position: {x: 0.00000036499037, y: -0.044732954, z: 0.21727094}
+      position: {x: 0.00000036499037, y: -0.02817795, z: 0.17929503}
       euler: {x: 275.57544, y: 0, z: 0}
-      scale: 0.72
+      scale: 1.25
     - name: Satchel
       prefab: {fileID: 5367395815095865130, guid: 3b8b528f039b18d4bb44d17465c5be27, type: 3}
       classes: 05
       oneIn: 1
       onPack: 0
-      digTool: -1
+      depth: 0
+      digTool: 0
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 0
       position: {x: -0.09992028, y: 0.0069437623, z: -0.027973091}
       euler: {x: -0.0000007511518, y: 260, z: -0.0000042599936}
@@ -652,11 +1742,858 @@ MonoBehaviour:
       classes: 
       oneIn: 3
       onPack: 1
+      depth: 0
       digTool: -1
+      elite: 0
+      place: 0
+      face: -1
+      hides: []
       bone: 8
       position: {x: 0.28143117, y: -0.14611474, z: -0.2372786}
       euler: {x: -0, y: 90, z: 5.575429}
       scale: 0.62
+    elites:
+    - name: Tank
+      prefab: {fileID: 6929500147488684748, guid: 5aee957005a8d1c47ab0359ac4bdb58e, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 1
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 0
+      face: -1
+      hides: []
+      bone: 8
+      position: {x: 0.00000035205204, y: 0.043091923, z: -0.23712474}
+      euler: {x: 5.5754285, y: 0.0000050327653, z: 0.0000004889638}
+      scale: 1
+    - name: Breastplate
+      prefab: {fileID: 1276548343223024087, guid: abae1123c8e44d9428d75275b8cecbef, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides:
+      - Upper pouches
+      - Field glasses
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Lames
+      prefab: {fileID: 816589954962411146, guid: d180abf8dbb02b64b83a7ce9cbad5007, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides:
+      - Belt pouches
+      bone: 7
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Holster
+      prefab: {fileID: 4216339106757955212, guid: 4d67971481ace674fa2b89da6b45cf00, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Cuirass
+      prefab: {fileID: 254305626574776590, guid: 033eedf737157234381b9c849e451cd7, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 0
+      face: -1
+      hides:
+      - Upper pouches
+      - Field glasses
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Grenade Rack
+      prefab: {fileID: 6417701330714563602, guid: b8ac402af138fbf44b95859952296b00, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 1
+      depth: 0.1
+      digTool: -1
+      elite: 1
+      place: 0
+      face: -1
+      hides:
+      - Grenade
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Low Belts
+      prefab: {fileID: 6425700522806378461, guid: cbde1bb80074bcb4da4bbd968967b53f, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 0
+      face: -1
+      hides: []
+      bone: 0
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Holster Light
+      prefab: {fileID: 8865399079734421750, guid: 531a9d4c627093344b6ad459c05c3e54, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 0
+      face: -1
+      hides:
+      - Upper pouches
+      - Field glasses
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Officer Cape
+      prefab: {fileID: 2972994858752676605, guid: 8f54516fc81fdde4798c863c6f1a0e1f, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 0
+      face: -1
+      hides: []
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Shoulder L
+      prefab: {fileID: 6263052431526858079, guid: 1b7ab57f224d78e4989640b432648ffe, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 13
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Shoulder R
+      prefab: {fileID: 1508769012100679131, guid: f6a0dc4cec3608746a272338881812c3, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 14
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Thigh Plate L
+      prefab: {fileID: 1413555226816331914, guid: e5b5c777add0a56498ffe8905abba967, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 1
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Thigh Plate R
+      prefab: {fileID: 2649047258200961733, guid: 2a409b232af81c94cb968fe07d1bb902, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 2
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Raider Shoulder L
+      prefab: {fileID: 1203824133962075147, guid: 02ce976e7efc3654e8ac61fae85c8198, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 0
+      face: -1
+      hides: []
+      bone: 13
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Raider Shoulder R
+      prefab: {fileID: 1559819927298886759, guid: ae7f5632015022b44a6ad6f4917e067c, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 0
+      face: -1
+      hides: []
+      bone: 14
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Gauntlet L
+      prefab: {fileID: 7467382325241392204, guid: 47b590ae734d5634994eb7029b8d9c7f, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 15
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Gauntlet L
+      prefab: {fileID: 7467382325241392204, guid: 47b590ae734d5634994eb7029b8d9c7f, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 0
+      face: -1
+      hides: []
+      bone: 15
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Gauntlet L
+      prefab: {fileID: 7467382325241392204, guid: 47b590ae734d5634994eb7029b8d9c7f, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 0
+      face: -1
+      hides: []
+      bone: 15
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Gauntlet R
+      prefab: {fileID: 7224137782000019591, guid: 06668b0c8977a6243a24cdd144a4668a, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 16
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Gauntlet R
+      prefab: {fileID: 7224137782000019591, guid: 06668b0c8977a6243a24cdd144a4668a, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 0
+      face: -1
+      hides: []
+      bone: 16
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Gauntlet R
+      prefab: {fileID: 7224137782000019591, guid: 06668b0c8977a6243a24cdd144a4668a, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 0
+      face: -1
+      hides: []
+      bone: 16
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Bandolier
+      prefab: {fileID: 6441153124961232345, guid: 2129656062e4b2f4aafc1439e9543998, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides:
+      - Upper pouches
+      - Field glasses
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Net Sleeve L
+      prefab: {fileID: 9064191998107715461, guid: 4a28ff0647a11484aa1d213c861365e7, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 13
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Net Sleeve R
+      prefab: {fileID: 3483657619460620398, guid: cf132d715a95ff24bb1ee574699c93bb, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 14
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Net Thigh L
+      prefab: {fileID: 5995994642140114221, guid: c81ba73dd04cc7240be04d4a7c657726, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 1
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Net Thigh R
+      prefab: {fileID: 5731087371135561527, guid: e4bfe5b0f2309124abede86ba95a3adc, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 2
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Fire Cloak
+      prefab: {fileID: 8864106918380267058, guid: 9f35c1f44be2eb346bcc1815299d8575, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 0
+      face: -1
+      hides: []
+      bone: 0
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Net Cape
+      prefab: {fileID: 528107787209076214, guid: c07290f729ec8904cb55edcc6386a64e, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Eye Patch
+      prefab: {fileID: 7840954667137189561, guid: 003a497e61822ec479e62dfc28a8f9e0, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 4
+      face: 2
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Officer Helmet
+      prefab: {fileID: 2534586690310401697, guid: 55c2a3e2d1733614493f839bc389f608, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 5
+      place: 1
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Closed Helmet
+      prefab: {fileID: 7132884564901967030, guid: f4619b46b3c61944a874f831988c3482, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 1
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Trench Mask
+      prefab: {fileID: 2637769472677066787, guid: 5029e77c28dfb864e941039737a2770c, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 2
+      face: 0
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Sentry Cap
+      prefab: {fileID: 8723465244868484788, guid: 5f3bb249dd742af4eb7341e90b2afb8f, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: -0.014000019, z: -0.000000008381903}
+      euler: {x: -0, y: 0, z: 0}
+      scale: 1
+    - name: Skull Cap
+      prefab: {fileID: 41185525834882134, guid: e105700f30fd2204ebc4380f0b5f1d4c, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 1
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Face Cloth
+      prefab: {fileID: 6372048773288435235, guid: e1551b550d75b7b4b88554c247753d88, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 2
+      face: 0
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Neck Cloth
+      prefab: {fileID: 3080228709081141391, guid: 929642f3cb04ea34d9569d29e7a087cd, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 0
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Sniper Mask
+      prefab: {fileID: 5906552148489609204, guid: 9b6ebb045c77b074489fa1812530ae82, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 2
+      face: 0
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Sniper Cap
+      prefab: {fileID: 8723465244868484788, guid: 5f3bb249dd742af4eb7341e90b2afb8f, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 1
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Sniper Hood
+      prefab: {fileID: 2372717976848409937, guid: 438b352255ed12e4596d4990a84707e5, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: -0.000000014901161, z: -0.000000007450581}
+      euler: {x: -0, y: 0, z: 0}
+      scale: 1
+    - name: Net Hood
+      prefab: {fileID: 761673694864994471, guid: 8d044aebab4556649b64ee9aa1b2232b, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Burner Mask
+      prefab: {fileID: 7741320500943983709, guid: d896849bc1ebacd48bd3ea287d1bada8, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 5
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Fire Hood
+      prefab: {fileID: 6783406822799701060, guid: 84f06f88c3644134b9b3b242501598cf, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 1
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Spike Raider
+      prefab: {fileID: 3645894502842986677, guid: 382a0e447bd8d124b8609bf7fc9def37, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 1
+      place: 3
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Spike Sentry
+      prefab: {fileID: 8993983925682990500, guid: a1ea16820e8021f4d860798ef6b846fd, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 2
+      place: 3
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Spike Medic
+      prefab: {fileID: 6869265762866715951, guid: b6e791888e7aab546a53225ae43f6851, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 3
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Spike Flame
+      prefab: {fileID: 7710899639484879952, guid: 5631217a9d350f64aa9ce3d7a2d6855a, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 3
+      place: 3
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Spike Hunter
+      prefab: {fileID: 2504215700353634346, guid: 34344d5be67848e449b68ba909893d6a, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 4
+      place: 0
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Medic Cuirass
+      prefab: {fileID: 1051871222157892603, guid: 453d0b4f7ec47684183398ef6cb5bb2b, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 0
+      face: -1
+      hides:
+      - Upper pouches
+      - Field glasses
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Medic Lames
+      prefab: {fileID: 1499205489163309436, guid: d2eb0ae27e18ec44eac7799cc0e25567, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 0
+      face: -1
+      hides:
+      - Belt pouches
+      bone: 7
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Arm Plate L
+      prefab: {fileID: 742220614981551182, guid: a7df635bbc3e3574ebad9b88ad9f5ceb, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 0
+      face: -1
+      hides: []
+      bone: 13
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Arm Plate R
+      prefab: {fileID: 4098556590937859139, guid: 28ef7a5b8dabd96478f5d90436293a58, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 0
+      face: -1
+      hides: []
+      bone: 14
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Haversacks
+      prefab: {fileID: 7536615862380922966, guid: 7391e2f8336296c48b0dd22d4283d570, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 0
+      face: -1
+      hides:
+      - First aid kit
+      - Water bottle
+      bone: 8
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Medic Scarf
+      prefab: {fileID: 9054642225786765574, guid: d26f383eec96e2246b687aaf30fdb52c, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 0
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Surgical Mask
+      prefab: {fileID: 4258241468924399791, guid: 13bfa6a4ac3ba1547b5d471bb9059f74, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 4
+      face: 0
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
+    - name: Pierced Visor
+      prefab: {fileID: 2634719993576190487, guid: 83c414b9fc20ad04db91c2b916e6ad57, type: 3}
+      classes: 
+      oneIn: 1
+      onPack: 0
+      depth: 0
+      digTool: -1
+      elite: 6
+      place: 6
+      face: -1
+      hides: []
+      bone: 10
+      position: {x: 0, y: 0, z: 0}
+      euler: {x: 0, y: 0, z: 0}
+      scale: 1
   linen: {fileID: 2100000, guid: 9a2c1ce2bc5c5b743b57686beca68edf, type: 2}
   stain: {fileID: 2100000, guid: 5ef74efa3b367e04ba27375ceee09cac, type: 2}
+  octopus: {fileID: 0}
   mud: {r: 0.87, g: 0.81, b: 0.73, a: 1}

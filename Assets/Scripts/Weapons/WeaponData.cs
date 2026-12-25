@@ -21,6 +21,10 @@ public class WeaponData : ScriptableObject
     [Range(0f, 25f)]
     public float movingInaccuracyPenalty = 0.75f;
 
+    [Tooltip("On top of the others from the hip; gone once he aims.")]
+    [Range(0f, 25f)]
+    public float hipInaccuracyPenalty = 0f;
+
     [Range(0f, 45f)]
     public float airborneInaccuracyPenalty = 3f;
 
@@ -62,10 +66,8 @@ public class WeaponData : ScriptableObject
     public AudioClip fireSound;
     public float fireSoundVolume = 1f;
 
-    public AudioClip reloadSound;
     public float reloadSoundVolume = 1f;
 
     public AudioClip boltCycleSound;
     public float boltCycleSoundVolume = 1f;
-    public float boltCycleSoundDelay = 0.25f;
 }

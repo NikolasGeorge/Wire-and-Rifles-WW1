@@ -11,6 +11,10 @@ namespace WireAndRifles.Tests
     /// </summary>
     public class PlayerClassesTests
     {
+        // Our own numbers; Battlefield 1's are in Bf1GunsTests.
+        [SetUp] public void Ours() => Bf1Guns.On = false;
+        [TearDown] public void Theirs() => Bf1Guns.On = true;
+
         private static PlayerClass[] AllClasses =>
             (PlayerClass[])Enum.GetValues(typeof(PlayerClass));
 
@@ -155,12 +159,58 @@ namespace WireAndRifles.Tests
                 if (pc == PlayerClass.Assault)
                     Assert.That(count, Is.GreaterThan(1), "Assault should have a choice");
                 else if (pc == PlayerClass.Support)
-                    Assert.That(PlayerClasses.Get(pc).weaponOptions, Is.EqualTo(new[] { WeaponId.Lmg, WeaponId.Mg08, WeaponId.Mg42 }));
-                else if (PlayerClasses.Get(pc).weaponOptions[0] == WeaponId.Pistol)
+                    Assert.That(PlayerClasses.Get(pc).weaponOptions, Is.EqualTo(new[] { WeaponId.Lmg, WeaponId.Mg08, WeaponId.Bar }));
+                else if (pc == PlayerClass.Engineer)
+                    Assert.That(PlayerClasses.Get(pc).weaponOptions, Is.EqualTo(new[] { WeaponId.Shotgun, WeaponId.LeeEnfield, WeaponId.BoltAction }));
+                else if (pc == PlayerClass.Medic)
+                    Assert.That(PlayerClasses.Get(pc).weaponOptions, Is.EqualTo(new[] { WeaponId.Mp18 }));
+                else if (pc == PlayerClass.Officer)
                     Assert.That(PlayerClasses.Get(pc).weaponOptions, Is.EqualTo(new[] { WeaponId.Pistol, WeaponId.M1911, WeaponId.C96 }));
                 else
-                    Assert.That(count, Is.EqualTo(1), $"{pc} should have exactly one primary");
+                    Assert.That(PlayerClasses.Get(pc).weaponOptions, Is.EqualTo(new[] { WeaponId.ScopedBoltAction, WeaponId.ScopedGewehr }));
             }
+        }
+
+        // The user's wishes: bolt actions are each side's own, the Assault starts with his, the
+        // Engineer with the trench shotgun, and no gun of the next war but the elite Assault's.
+        [TestCase(Team.AlliedPowers, WeaponId.LeeEnfield, WeaponId.ScopedBoltAction)]
+        [TestCase(Team.CentralPowers, WeaponId.BoltAction, WeaponId.ScopedGewehr)]
+        public void BoltActionsAreEachSidesOwn(Team side, WeaponId rifle, WeaponId scoped)
+        {
+            Assert.That(PlayerClasses.Options(PlayerClass.Assault, side)[0], Is.EqualTo(rifle));
+            Assert.That(PlayerClasses.Options(PlayerClass.Scout, side), Is.EqualTo(new[] { scoped }));
+            Assert.That(PlayerClasses.Options(PlayerClass.Engineer, side), Is.EqualTo(new[] { WeaponId.Shotgun, rifle }));
+            Team other = side == Team.AlliedPowers ? Team.CentralPowers : Team.AlliedPowers;
+            foreach (var pc in AllClasses) foreach (var gun in PlayerClasses.Options(pc, side)) Assert.That(WeaponProfiles.SideOf(gun), Is.Not.EqualTo(other), $"{pc} {gun}");
+        }
+
+        [Test]
+        public void TheMondragonIsTheOneSelfLoaderAndTheAssaultsOfEitherSide()
+        {
+            foreach (var side in new[] { Team.AlliedPowers, Team.CentralPowers })
+            foreach (var pc in AllClasses)
+            {
+                var selfLoaders = PlayerClasses.Options(pc, side).Where(gun => WeaponProfiles.KindOf(gun) == WeaponId.SemiAutoRifle).ToArray();
+                Assert.That(selfLoaders, Is.EqualTo(pc == PlayerClass.Assault ? new[] { WeaponId.Mondragon } : new WeaponId[0]), pc + " " + side);
+            }
+        }
+
+        [Test]
+        public void NobodyPicksAGunOfTheNextWar()
+        {
+            var later = new[] { WeaponId.Mg42, WeaponId.K98k, WeaponId.Garand, WeaponId.SemiAutoRifle, WeaponId.Mp40, WeaponId.Thompson, WeaponId.Stg44, WeaponId.Sturmgewehr };
+            foreach (var pc in AllClasses) Assert.That(PlayerClasses.Get(pc).weaponOptions.Intersect(later), Is.Empty, pc.ToString());
+        }
+
+        [Test]
+        public void TheMedicsSubmachineGunHasFewerRoundsThanTheAssaults()
+        {
+            var assault = PlayerClasses.Gun(PlayerClass.Assault, WeaponId.Mp18);
+            var medic = PlayerClasses.Gun(PlayerClass.Medic, WeaponId.Mp18);
+            Assert.That(assault, Is.EqualTo(WeaponProfiles.Get(WeaponId.Mp18)));
+            Assert.That(medic.clipSize, Is.EqualTo(20).And.LessThan(assault.clipSize));
+            Assert.That(medic.reserveAmmo, Is.EqualTo(60).And.LessThan(assault.reserveAmmo));
+            Assert.That(medic.damageClose, Is.EqualTo(assault.damageClose));
         }
 
         [Test]

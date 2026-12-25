@@ -17,7 +17,7 @@ namespace WireAndRifles.Tests
         [TestCase("Fortification_FireStep_3", ImpactSurface.Wood)]
         [TestCase("Fortification_Sandbags_3", ImpactSurface.Sandbag)]
         [TestCase("Fortification_HighWire_330", ImpactSurface.Metal)]
-        [TestCase("Fortification_AmmoCrate_4", ImpactSurface.Metal)]
+        [TestCase("Fortification_AmmoCrate_4", ImpactSurface.Wood)]
         [TestCase("Fortification_DuckBoards_2", ImpactSurface.Wood)]
         [TestCase("Bld_Bunker_01", ImpactSurface.Stone)]
         [TestCase("Bld_Bridge_02_LOD0", ImpactSurface.Stone)]
@@ -27,7 +27,7 @@ namespace WireAndRifles.Tests
         [TestCase("Prop_Wire_01_01(Clone)", ImpactSurface.Metal)]
         [TestCase("Prop_Iron_Sheet_01", ImpactSurface.Metal)]
         [TestCase("Rail_Wagon_01", ImpactSurface.Metal)]
-        [TestCase("AmmoBox", ImpactSurface.Metal)]
+        [TestCase("AmmoBox", ImpactSurface.Wood)]
         [TestCase("Env_Mound_Dirt_01", ImpactSurface.Dirt)]
         public void PiecesAreWhatTheirNamesSay(string name, ImpactSurface expected)
         {

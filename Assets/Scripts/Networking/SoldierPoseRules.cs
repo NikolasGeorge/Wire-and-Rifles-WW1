@@ -1,7 +1,7 @@
 using System;
 
 // What other players see a soldier doing beyond where it is: crouching,
-// aiming, sprinting, which item slot is in its hands (1-5), whether it is
+// aiming, sprinting, which item slot is in its hands (1-6), whether it is
 // winding up a grenade or has its gas mask on, and how far it looks up or down. Packed into one ushort (flags and slot in the low byte,
 // look pitch in 3 degree steps in the high byte)
 // that the owner sends when it changes and the server syncs. Pure, so it is
@@ -12,8 +12,8 @@ public static class SoldierPoseRules
     public const ushort AimBit = 2;
     public const ushort SprintBit = 4;
     public const int SlotShift = 3;
-    public const int MaxSlot = 5;
-    public const ushort SlotMask = 7 << SlotShift; // slot 1-5 stored as 0-4
+    public const int MaxSlot = 6;
+    public const ushort SlotMask = 7 << SlotShift; // slot 1-6 stored as 0-5
     public const ushort CookBit = 64;               // grenade pin out, arm wound up
     public const ushort MaskBit = 128;              // gas mask on
     public const ushort FlagMask = CrouchBit | AimBit | SprintBit | SlotMask | CookBit | MaskBit;

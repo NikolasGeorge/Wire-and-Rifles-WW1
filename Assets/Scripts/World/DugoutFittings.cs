@@ -73,6 +73,7 @@ public class DugoutFittings : MonoBehaviour
         ShapeEarth();
         StrewClods();
         GoDark();
+        DugoutWater.Board(transform, step, DugoutWater.Add(transform));
     }
 
     // Blown up: rubble where the cloth hung, and no light down there. Until it is repaired.
@@ -164,6 +165,8 @@ public class DugoutFittings : MonoBehaviour
 
     private void OnDestroy()
     {
+        DugoutWater.Remove(transform);
+
         foreach (Mesh made in new[] { strewn, earth })
         {
             if (made != null)

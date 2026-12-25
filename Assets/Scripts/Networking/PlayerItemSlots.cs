@@ -12,12 +12,11 @@ using UnityEngine.InputSystem;
 //       fill dirt back in.
 //   4 — class equipment (setup.AssignedEquipment1): Medic's Medical Kit,
 //       Support's Ammo Crate, Engineer's Toolbox...
-//   5 — second equipment (setup.AssignedEquipment2): usually Bandages; the
-//       Engineer's Felling Axe (melee only, built to wreck buildables), the
-//       Officer's and Scout's Binoculars (BinocularView: aim to look).
-//   6 — Assault only: one extra frag grenade, thrown like slot 2.
-// Bandages and the ammo pouch: LMB on yourself, RMB on the teammate you
-// look at (HandleFieldKit).
+//   5 — second equipment (setup.AssignedEquipment2). Nobody has a third (the user's
+//       rule): everything there is competes for these two (LoadoutData.GetEquipmentPool).
+// Bandages, the ammo pouch and the grenade satchel: LMB on yourself, RMB on the
+// teammate you look at (HandleFieldKit). What teammates take from him by
+// themselves: PlayerNetworkSetup.Share.cs.
 // Switching takes a short raise time during which nothing can be used. The
 // rifle only fires, aims, and reloads while slot 1 is active; other slots
 // show a simple held placeholder in hand.
@@ -46,12 +45,14 @@ public class PlayerItemSlots : MonoBehaviour
     // Binoculars in hand and ready to look through (BinocularView).
     private BinocularView binoculars;
     public bool BinocularsReady => BinocularsInHand && switchRemaining <= 0f && (health == null || health.State == PlayerLifeState.Alive);
+    public bool PeriscopeReady => EquipmentInHand == EquipmentType.Periscope && switchRemaining <= 0f && (health == null || health.State == PlayerLifeState.Alive);
     public bool BinocularsRaised => binoculars != null && binoculars.Raised;
     private bool BinocularsInHand => EquipmentInHand == EquipmentType.Binoculars;
 
     // The equipment in hand (slots 4 and 5), or null.
-    private EquipmentType? EquipmentInHand => (activeSlot == 4 || activeSlot == 5) && setup != null ? EquipmentIn(activeSlot) : (EquipmentType?)null;
-    private bool FieldKitInHand => EquipmentInHand == EquipmentType.Bandages || EquipmentInHand == EquipmentType.AmmoPouch;
+    private EquipmentType? EquipmentInHand => activeSlot >= 4 && setup != null ? EquipmentIn(activeSlot) : (EquipmentType?)null;
+    private bool FieldKitInHand => EquipmentInHand == EquipmentType.Bandages || EquipmentInHand == EquipmentType.AmmoPouch
+        || EquipmentInHand == EquipmentType.Morphine || EquipmentInHand == EquipmentType.GrenadeSatchel;
 
     public bool Cooking => cooking;
     public bool HasOut(EquipmentType equipment) => EquipmentInHand == equipment;
@@ -117,6 +118,7 @@ public class PlayerItemSlots : MonoBehaviour
             // not have a live weapon. Reviving re-enables it.
             if (rifle != null && rifle.enabled)
             {
+                rifle.BreakOffReload();
                 rifle.ForceStopAiming();
                 rifle.enabled = false;
             }
@@ -155,7 +157,7 @@ public class PlayerItemSlots : MonoBehaviour
             return;
         }
 
-        if (!cooking)
+        if (!cooking && !BayonetCharge.Busy)
         {
             if (GameSettings.Pressed(GameAction.Slot1)) SwitchTo(1);
             if (GameSettings.Pressed(GameAction.Slot2)) SwitchTo(2);
@@ -230,6 +232,7 @@ public class PlayerItemSlots : MonoBehaviour
 
             if (!rifleSlot)
             {
+                rifle.BreakOffReload();
                 rifle.ForceStopAiming();
             }
 
@@ -291,7 +294,7 @@ public class PlayerItemSlots : MonoBehaviour
         if (setup != null)
         {
             HeldItemId = grenade ? WeaponVisuals.GrenadeItemId(grenadeType)
-                : activeSlot == 3 ? LoadoutData.GetDigToolName(setup.AssignedDigTool)
+                : activeSlot == 3 ? WeaponVisuals.ToolItemId(setup.AssignedDigTool, setup.AssignedTeam)
                 : WeaponVisuals.EquipmentItemId(EquipmentIn(activeSlot), setup.AssignedTeam, setup.AssignedClass);
         }
 
@@ -380,6 +383,10 @@ public class PlayerItemSlots : MonoBehaviour
                 if (equipment == EquipmentType.Axe)
                 {
                     PerformMeleeSwing(DamageType.Axe);
+                }
+                else if (equipment == EquipmentType.Periscope)
+                {
+                    ShowKitMessage("RIGHT MOUSE: LOOK OVER THE TOP");
                 }
                 else
                 {
@@ -493,6 +500,22 @@ public class PlayerItemSlots : MonoBehaviour
             return;
         }
 
+        if (equipment == EquipmentType.CommandWhistle)
+        {
+            string refusal = setup.BlowWhistle();
+
+            if (refusal == null)
+            {
+                ShowHands(HeldAction.Whistle);
+            }
+            else
+            {
+                ShowKitMessage(refusal);
+            }
+
+            return;
+        }
+
         // Deployables (ammo box, med kit, toolbox) are thrown like grenades
         // and land as active AOE boxes; other equipment is passive for now.
         FortificationType? crateType = PlayerNetworkSetup.CrateForEquipment(equipment);
@@ -511,6 +534,11 @@ public class PlayerItemSlots : MonoBehaviour
             Vector3 velocity = playerCamera.transform.forward * 12f + Vector3.up * 2.5f;
             setup.RequestThrowSupplyCrate(origin, velocity, crateType.Value);
 
+            if (!setup.IsServerInitialized)
+            {
+                GrenadeVisual.SpawnOwnBox(origin, velocity, crateType.Value, setup.TimeManager.RoundTripTime / 1000f);
+            }
+
             if (View != null)
             {
                 View.PlayThrow();
@@ -519,17 +547,19 @@ public class PlayerItemSlots : MonoBehaviour
     }
 
     // ---- Bandages and the ammo pouch ----
-    // Bandages (+15 HP and 15 more over 15 s, regen starts again at once): hold LMB for yourself,
+    // Bandages (FieldKitRules): hold LMB for yourself,
     // hold RMB for the teammate you look at, who is done quicker. The ammo
-    // pouch (one clip, fills again in a second per round): LMB for yourself,
-    // RMB hands it to him. Checked here first, so what would do nothing says
+    // pouch (one clip, fills again in a second per round) and the grenade satchel:
+    // LMB for yourself, RMB hands it to him. Checked here first, so what would do nothing says
     // why instead of spending one; the server checks and times it again
     // (FieldKitRules).
     private float nextKitUse;
     private string kitMessage;
     private float kitMessageUntil;
 
-    private bool kitHeld;               // a bandage is going on
+    private bool kitHeld;               // a bandage is going on, or morphine
+    private bool kitMorphine;
+    private float KitSeconds(bool onMate) => kitMorphine ? BoostRules.InjectSeconds(onMate) : FieldKitRules.BandageSeconds(onMate);
     private bool kitOnMate;
     private float kitStarted;
     private PlayerNetworkSetup kitMate; // whom it is for
@@ -567,14 +597,9 @@ public class PlayerItemSlots : MonoBehaviour
             {
                 StopKit();
             }
-            else if (Time.time - kitStarted >= FieldKitRules.BandageSeconds(kitOnMate))
+            else if (Time.time - kitStarted >= KitSeconds(kitOnMate))
             {
-                setup.RequestUseBandage(kitOnMate);
-
-                if (!kitOnMate)
-                {
-                    ShowKitMessage("BANDAGED" + FieldKitRules.BandageWords);
-                }
+                if (kitMorphine) setup.RequestUseMorphine(kitOnMate); else setup.RequestUseBandage(kitOnMate);
 
                 KitUsed();
                 StopKit();
@@ -599,19 +624,21 @@ public class PlayerItemSlots : MonoBehaviour
             return;
         }
 
-        if (equipment == EquipmentType.Bandages)
+        if (equipment == EquipmentType.Bandages || equipment == EquipmentType.Morphine)
         {
+            kitMorphine = equipment == EquipmentType.Morphine;
             kitHeld = true;
             kitOnMate = onMate;
             kitMate = mate;
             kitStarted = Time.time;
-            ShowHands(onMate ? HeldAction.BandageMate : HeldAction.Bandage);
+            ShowHands(kitMorphine ? onMate ? HeldAction.InjectMate : HeldAction.Inject : onMate ? HeldAction.BandageMate : HeldAction.Bandage);
             setup.RequestBeginBandage(mate != null ? mate.NetworkObject : null);
         }
         else
         {
             // The server answers with what came of it.
-            setup.RequestUseAmmoPouch(mate != null ? mate.NetworkObject : null);
+            if (equipment == EquipmentType.GrenadeSatchel) setup.RequestUseSatchel(mate != null ? mate.NetworkObject : null);
+            else setup.RequestUseAmmoPouch(mate != null ? mate.NetworkObject : null);
             KitUsed();
         }
     }
@@ -649,12 +676,24 @@ public class PlayerItemSlots : MonoBehaviour
             return mate != null ? mate.PlayerName.ToUpperInvariant() + " IS NOT HURT" : "HEALTH FULL";
         }
 
+        if (equipment == EquipmentType.Morphine)
+        {
+            // How much a mate has had yet only the server knows.
+            if (setup.MorphinesLeft <= 0) return "NO MORPHINE LEFT";
+            return mate == null && setup.BoostLeft(BoostKind.Morphine) >= BoostRules.TopUpBelow ? "STILL WORKING" : null;
+        }
+
+        if (equipment == EquipmentType.GrenadeSatchel)
+        {
+            return mate == null ? setup.TakeRefusal(EquipmentType.GrenadeSatchel) : null;
+        }
+
         if (setup.AmmoPouchesLeft <= 0) return "POUCH REFILLING  " + Mathf.CeilToInt(setup.AmmoPouchRechargeLeft) + "s";
         return mate == null && rifle != null && rifle.ReserveAmmo >= rifle.ReserveCap ? "AMMO FULL" : null;
     }
 
     // The living teammate he is looking at, close by.
-    private PlayerNetworkSetup FindMateInReach()
+    public PlayerNetworkSetup FindMateInReach()
     {
         if (playerCamera == null)
         {
@@ -685,10 +724,18 @@ public class PlayerItemSlots : MonoBehaviour
         return best;
     }
 
-    public void ShowKitMessage(string message)
+    public void ShowKitMessage(string message, float seconds = 1.6f)
     {
         kitMessage = message;
-        kitMessageUntil = Time.time + 1.6f;
+        kitMessageUntil = Time.time + seconds;
+    }
+
+    // Everything he carries is another now (an elite's kit): his weapon in his hands.
+    public void KitChanged(int inHand)
+    {
+        StopKit();
+        activeSlot = 0;
+        SwitchTo(inHand);
     }
 
     // Under the crosshair: whom RMB would help, and how far the bandage is.
@@ -699,11 +746,13 @@ public class PlayerItemSlots : MonoBehaviour
             return;
         }
 
-        bool bandages = EquipmentInHand == EquipmentType.Bandages;
+        bool bandages = EquipmentInHand == EquipmentType.Bandages, morphine = EquipmentInHand == EquipmentType.Morphine;
         PlayerNetworkSetup mate = kitHeld ? kitMate : mateInReach;
         string name = mate != null ? mate.PlayerName.ToUpperInvariant() : "";
-        string text = kitHeld ? (kitOnMate ? "BANDAGING " + name : "BANDAGING")
-            : bandages ? "HOLD RIGHT MOUSE: BANDAGE " + name : "RIGHT MOUSE: GIVE AMMO TO " + name;
+        string text = kitHeld ? (kitMorphine ? "INJECTING " : "BANDAGING ") + (kitOnMate ? name : "")
+            : morphine ? "HOLD RIGHT MOUSE: MORPHINE FOR " + name
+            : bandages ? "HOLD RIGHT MOUSE: BANDAGE " + name
+            : EquipmentInHand == EquipmentType.GrenadeSatchel ? "RIGHT MOUSE: 2 GRENADES FOR " + name : "RIGHT MOUSE: GIVE AMMO TO " + name;
 
         Matrix4x4 previousMatrix = GUI.matrix;
         GuiScale.Begin();
@@ -717,7 +766,7 @@ public class PlayerItemSlots : MonoBehaviour
 
         if (kitHeld)
         {
-            float done = Mathf.Clamp01((Time.time - kitStarted) / FieldKitRules.BandageSeconds(kitOnMate));
+            float done = Mathf.Clamp01((Time.time - kitStarted) / KitSeconds(kitOnMate));
             GuiScale.RoundedBox(new Rect(centre - 102f, y + 28f, 204f, 12f), new Color(0f, 0f, 0f, 0.55f), 5f);
             GuiScale.RoundedBox(new Rect(centre - 100f, y + 30f, 200f * done, 8f), new Color(0.45f, 0.85f, 0.45f, 0.95f), 4f);
         }
@@ -1046,7 +1095,7 @@ public class PlayerItemSlots : MonoBehaviour
         float top = bottom - labels.Count * rowHeight;
         float left = right - panelWidth;
 
-        GUIStyle labelStyle = slotLabelStyle ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleRight, fontSize = 14 };
+        GUIStyle labelStyle = slotLabelStyle ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleRight, fontSize = 14, wordWrap = false };
         GUIStyle keyStyle = slotKeyStyle ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 12, fontStyle = FontStyle.Bold };
 
         for (int i = 0; i < labels.Count; i++)
@@ -1079,7 +1128,8 @@ public class PlayerItemSlots : MonoBehaviour
             labelStyle.fontStyle = FontStyle.Bold;
             labelStyle.fontSize = 15;
             labelStyle.normal.textColor = new Color(1f, 0.85f, 0.45f, Mathf.Clamp01((kitMessageUntil - Time.time) / 0.4f));
-            GUI.Label(new Rect(left, top - rowHeight - 4f, panelWidth - 12f, rowHeight), kitMessage, labelStyle);
+            const float messageWidth = 720f; // an elite's is a whole sentence
+            GUI.Label(new Rect(right - 12f - messageWidth, top - rowHeight - 4f, messageWidth, rowHeight), kitMessage, labelStyle);
         }
 
         GUI.matrix = previousMatrix;
@@ -1097,9 +1147,16 @@ public class PlayerItemSlots : MonoBehaviour
         switch (equipment)
         {
             case EquipmentType.Bandages: return name + "  x" + setup.BandagesLeft;
+            case EquipmentType.Morphine: return name + "  x" + setup.MorphinesLeft;
+            case EquipmentType.CommandWhistle:
+                float wait = FortificationManager.Instance != null ? FortificationManager.Instance.WhistleWaitLeft : 0f;
+                return wait > 0f ? name + "  " + Mathf.CeilToInt(wait) + "s" : name;
             case EquipmentType.AmmoPouch:
                 return setup.AmmoPouchesLeft > 0 ? name + "  x" + setup.AmmoPouchesLeft
                     : name + "  " + Mathf.CeilToInt(setup.AmmoPouchRechargeLeft) + "s";
+            case EquipmentType.GrenadeSatchel:
+                float next = setup.TakeWait(EquipmentType.GrenadeSatchel);
+                return next > 0f ? name + "  " + Mathf.CeilToInt(next) + "s" : name;
             case EquipmentType.FlareGun:
                 return setup.FlareReady ? name : name + "  " + Mathf.CeilToInt(setup.FlareRechargeLeft) + "s";
             default: return name;

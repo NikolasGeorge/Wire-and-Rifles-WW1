@@ -4,7 +4,7 @@ using FishNet.Object;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-public class BoltActionRifle : NetworkBehaviour
+public partial class BoltActionRifle : NetworkBehaviour
 {
     public Camera playerCamera;
     public PlayerController playerController;
@@ -44,6 +44,8 @@ public class BoltActionRifle : NetworkBehaviour
     // Latch for toggle-ADS gameplay option (see GameSettings.ToggleAds).
     private bool adsToggleState;
     public bool canAimDuringSprintLockout;
+    // Held low by a handle (WeaponVisuals.HandGrips.fromAbove): aiming only steadies it, by the crosshair.
+    [HideInInspector] public bool fromTheHip;
     public Vector3 aimWeaponLocalPosition = new Vector3(0f, -0.08f, 0.25f);
     public Vector3 aimWeaponLocalRotation = Vector3.zero;
     public float hipFieldOfView = 70f;
@@ -79,16 +81,27 @@ public class BoltActionRifle : NetworkBehaviour
     private int currentAmmo;
     private int reserveAmmo;
     private bool isCyclingBolt;
+    private float nextAutomaticShotAt;
     private bool isReloading;
+    private Coroutine reloadRoutine;
+    private Coroutine reloadSounds; // his own or, on other screens, the ones heard of him
+    private int reloadedSoFar;      // shells this reload has put in already
     private int rapidFireChainShotIndex;
     private float lastShotTime = -999f;
     private float rapidFireCurrentPenaltyPercent;
+
+    // Battlefield 1's numbers for this gun (Bf1Guns); null = ours alone.
+    private Bf1Gun like;
+    private bool ShootsLikeIt => like != null && like.Rpm > 0f; // spread and recoil too
+    private float spreadGrown;
 
     // Server-authoritative mirror of ammo and fire timing, used to validate
     // client shot reports. Client-side fields above stay for responsiveness.
     private int serverCurrentAmmo;
     private int serverReserveAmmo;
     private bool serverIsReloading;
+    private Coroutine serverReloadRoutine;
+    private int serverReloadedSoFar;
 
     // Virtual fire schedule: the earliest time the next shot is due. RPCs
     // only arrive on network ticks, so shots land early or late by up to a
@@ -137,9 +150,10 @@ public class BoltActionRifle : NetworkBehaviour
     public bool IsDeployed => !requiresDeploySetup || deployTimer >= deploySetupTime;
 
     // Deploy is an incentive, not a gate: the weapon always fires, but a
-    // completed deploy shrinks spread and recoil to these fractions.
-    public float deployedSpreadMultiplier = 0.35f;
-    public float deployedRecoilMultiplier = 0.4f;
+    // completed deploy shrinks spread and recoil to these fractions. The first only with our own
+    // numbers: with Battlefield 1's its bipod does it (Bf1Gun.Spread).
+    public float deployedSpreadMultiplier = 0.3f;
+    public float deployedRecoilMultiplier = 0.25f;
 
     private bool DeployBonusActive => requiresDeploySetup && deployTimer >= deploySetupTime;
 
@@ -188,11 +202,16 @@ public class BoltActionRifle : NetworkBehaviour
         weaponData.reloadTime = profile.reloadTime;
         weaponData.baseInaccuracyAngle = profile.baseInaccuracyAngle;
         weaponData.movingInaccuracyPenalty = profile.movingInaccuracyPenalty;
+        weaponData.hipInaccuracyPenalty = profile.hipInaccuracyPenalty;
         weaponData.airborneInaccuracyPenalty = profile.airborneInaccuracyPenalty;
         weaponData.aimingInaccuracyMultiplier = profile.aimingInaccuracyMultiplier;
         weaponData.aimAccuracyBuildTime = profile.aimAccuracyBuildTime;
         weaponData.aimMoveSpeedMultiplier = profile.aimMoveSpeedMultiplier;
         weaponData.useRapidFireAccuracyPenalty = profile.useRapidFirePenalty;
+
+        like = profile.battlefield;
+        spreadGrown = 0f;
+        if (weaponRecoil != null) weaponRecoil.Like(ShootsLikeIt ? like : null, profile.fireInterval);
 
         fireMode = profile.fireMode;
         damageMid = profile.damageMid;
@@ -228,6 +247,14 @@ public class BoltActionRifle : NetworkBehaviour
 
         if (IsServerInitialized)
         {
+            // Another gun in the middle of loading (an elite's kit): what was being loaded was the old one.
+            if (serverReloadRoutine != null)
+            {
+                StopCoroutine(serverReloadRoutine);
+            }
+
+            serverIsReloading = false;
+            serverReloadedSoFar = 0;
             serverCurrentAmmo = weaponData.clipSize;
         }
     }
@@ -353,12 +380,13 @@ public class BoltActionRifle : NetworkBehaviour
                 return 0f;
             }
 
-            float inaccuracy = weaponData.baseInaccuracyAngle;
+            float inaccuracy = weaponData.baseInaccuracyAngle, moving = 0f;
 
             if (playerController != null)
             {
-                inaccuracy += weaponData.movingInaccuracyPenalty * AccuracyRules.MovingShare(playerController.IsMoving,
+                moving = AccuracyRules.MovingShare(playerController.IsMoving,
                     playerController.IsCrouching, GasMask.Local != null && GasMask.Local.Worn);
+                inaccuracy += weaponData.movingInaccuracyPenalty * moving;
 
                 if (!playerController.IsGrounded)
                 {
@@ -367,14 +395,22 @@ public class BoltActionRifle : NetworkBehaviour
             }
 
             float aimMultiplier = Mathf.Lerp(1f, weaponData.aimingInaccuracyMultiplier, aimAccuracy01);
-            inaccuracy *= aimMultiplier;
+            inaccuracy = inaccuracy * aimMultiplier + weaponData.hipInaccuracyPenalty * (1f - aimAccuracy01);
+
+            // Held low by its handle it is fired from the hip, aimed or not.
+            if (ShootsLikeIt)
+            {
+                inaccuracy = like.Spread(fromTheHip ? 0f : aimAccuracy01, moving, spreadGrown, DeployBonusActive && !fromTheHip)
+                    + (playerController != null && !playerController.IsGrounded ? weaponData.airborneInaccuracyPenalty : 0f);
+            }
 
             if (weaponData.useRapidFireAccuracyPenalty && rapidFireCurrentPenaltyPercent > 0f)
             {
                 inaccuracy *= 1f + rapidFireCurrentPenaltyPercent;
             }
 
-            if (DeployBonusActive)
+            // Held low by its handle, steadying it tames the kick and nothing else (the user: it was pinpoint).
+            if (DeployBonusActive && !fromTheHip && !ShootsLikeIt)
             {
                 inaccuracy *= deployedSpreadMultiplier;
             }
@@ -457,6 +493,8 @@ public class BoltActionRifle : NetworkBehaviour
 
     private void OnDisable()
     {
+        flameHeld = 0f;
+
         if (playerController != null)
         {
             playerController.SetWeaponMoveSpeedMultiplier(1f);
@@ -468,6 +506,7 @@ public class BoltActionRifle : NetworkBehaviour
     public void ForceStopAiming()
     {
         isAiming = false;
+        flameHeld = 0f;
         adsToggleState = false;
 
         if (playerCamera != null)
@@ -496,13 +535,27 @@ public class BoltActionRifle : NetworkBehaviour
     {
         if (!IsOwner || !ShooterIsAlive)
         {
+            flameHeld = 0f;
+            if (!IsOwner && Burns) ShowOthersCharge();
             return;
         }
 
         UpdateRapidFirePenaltyReset();
+
+        if (ShootsLikeIt && spreadGrown != 0f && Time.time - lastShotTime > weaponData.boltCycleTime + 0.02f)
+        {
+            spreadGrown = Mathf.MoveTowards(spreadGrown, 0f, like.Close * Time.deltaTime);
+        }
+
         UpdateAiming();
         HandleAimPoseTuning();
         UpdateWeaponSprintPose();
+
+        // Nobody loads while he runs: not begun, and not gone on with either.
+        if (isReloading && playerController != null && playerController.IsSprinting)
+        {
+            BreakOffReload();
+        }
 
         // LMG setup: deploying means holding aim in place for the setup time.
         if (requiresDeploySetup)
@@ -518,7 +571,13 @@ public class BoltActionRifle : NetworkBehaviour
 
         if (PauseMenu.IsOpen || FortificationBuilder.MenuOpen || ChatBox.BlocksInput || SpawnSwoop.IsPlaying || GasMask.HandsBusy)
         {
+            flameHeld = 0f;
             return;
+        }
+
+        if (Burns)
+        {
+            UpdateFlameCharge();
         }
 
         bool firePressed = fireMode == WeaponFireMode.Automatic
@@ -530,11 +589,20 @@ public class BoltActionRifle : NetworkBehaviour
             TryFire();
         }
 
-        if (GameSettings.Pressed(GameAction.Reload))
+        if (GameSettings.Pressed(GameAction.Reload) || ShouldReloadByItself)
         {
             TryReload();
         }
     }
+
+    // Empty: he loads again without being told (the user's wish), as soon as the last shot is
+    // over and he may.
+    private float emptiedAt;
+    private const float ReloadsAfter = 0.35f;
+
+    private bool ShouldReloadByItself => currentAmmo <= 0 && reserveAmmo > 0 && !isReloading && !isCyclingBolt
+        && Time.time >= Mathf.Max(emptiedAt + ReloadsAfter, nextAutomaticShotAt) && !IsSprintFireLocked
+        && (!TryGetComponent(out PlayerItemSlots slots) || slots.RifleActive);
 
     private void UpdateRapidFirePenaltyReset()
     {
@@ -565,7 +633,7 @@ public class BoltActionRifle : NetworkBehaviour
 
         bool aimInputActive;
 
-        if (GameSettings.ToggleAds)
+        if (GameSettings.ToggleAds && !Burns)
         {
             // Right-click flips ADS on/off and holds it.
             if (Mouse.current.rightButton.wasPressedThisFrame)
@@ -711,9 +779,8 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        if (isCyclingBolt)
+        if (isCyclingBolt || (fireMode == WeaponFireMode.Automatic && Time.time < nextAutomaticShotAt))
         {
-            Debug.Log("Cycling bolt.");
             return;
         }
 
@@ -725,16 +792,24 @@ public class BoltActionRifle : NetworkBehaviour
 
         if (currentAmmo <= 0)
         {
-            Debug.Log("Empty. Press R to reload.");
+            TryReload();
             return;
         }
 
         Fire();
         currentAmmo--;
+        emptiedAt = Time.time;
 
         Debug.Log("Ammo: " + currentAmmo + "/" + reserveAmmo);
 
-        StartCoroutine(CycleBolt());
+        if (fireMode == WeaponFireMode.Automatic)
+        {
+            nextAutomaticShotAt = WeaponProfiles.NextShotAt(nextAutomaticShotAt, Time.time, Time.deltaTime, weaponData.boltCycleTime);
+        }
+        else
+        {
+            StartCoroutine(CycleBolt());
+        }
 
         FirstPersonView firstPerson = GetComponent<FirstPersonView>();
 
@@ -744,7 +819,12 @@ public class BoltActionRifle : NetworkBehaviour
         }
         else if (firstPerson != null)
         {
-            firstPerson.PlayPump();
+            firstPerson.PlayPump(weaponData.boltCycleTime);
+        }
+
+        if (WeaponProfiles.IsShotgun(Weapon))
+        {
+            StartCoroutine(PumpSound());
         }
     }
 
@@ -755,16 +835,28 @@ public class BoltActionRifle : NetworkBehaviour
 
     private void Fire()
     {
+        bool burstBegins = Time.time - lastShotTime > weaponData.boltCycleTime * 1.5f + 0.05f;
         UpdateRapidFirePenaltyForShot();
 
         // Capture the aim ray from the camera's orientation at the moment of
         // the trigger pull, before recoil kicks the camera for the NEXT shot.
         Ray ray = GetShotRay();
 
-        PlayFireSound();
-        SpawnMuzzleFlash();
+        if (ShootsLikeIt)
+        {
+            float moving = playerController == null ? 0f : AccuracyRules.MovingShare(playerController.IsMoving,
+                playerController.IsCrouching, GasMask.Local != null && GasMask.Local.Worn);
+            spreadGrown = DeployBonusActive && !fromTheHip ? 0f : like.Grow(fromTheHip ? 0f : aimAccuracy01, moving, spreadGrown, burstBegins);
+        }
+
+        if (!Burns)
+        {
+            PlayFireSound();
+            SpawnMuzzleFlash();
+            StartCoroutine(EjectBrass());
+        }
+
         NoteShot();
-        StartCoroutine(EjectBrass());
 
         if (TryGetComponent(out FirstPersonView view))
         {
@@ -775,12 +867,8 @@ public class BoltActionRifle : NetworkBehaviour
         {
             float recoilMultiplier = weaponRecoil.GetRecoilMultiplier(isAiming);
 
-            if (DeployBonusActive)
-            {
-                recoilMultiplier *= deployedRecoilMultiplier;
-            }
-
-            weaponRecoil.ApplyRecoil(recoilMultiplier);
+            float steadied = DeployBonusActive ? deployedRecoilMultiplier : 1f;
+            weaponRecoil.ApplyRecoil(recoilMultiplier * steadied, steadied);
         }
 
         if (pelletsPerShot > 1)
@@ -789,10 +877,29 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        bool didHit = SoldierHitboxes.Raycast(ray, out RaycastHit hit, weaponData.range, out float limbShare);
+        FireOne(ray, weaponData.range, false);
+    }
+
+    // charged: the flamethrower's (BoltActionRifle.Flame.cs).
+    private void FireOne(Ray ray, float range, bool charged)
+    {
+        bool didHit = SoldierHitboxes.Raycast(ray, out RaycastHit hit, range, out BodyPart part);
+
+        // Through cover, the anti-tank rifle's: on from the other side of it, for as much as it
+        // can. What it goes through is hit too, the first piece of it that somebody has built.
+        FortificationStructure pierced = null;
+        Vector3 piercedAt = Vector3.zero;
+        float left = PierceRules.DepthOf(Weapon);
+
+        for (int piece = 0; piece < PierceRules.Pieces && didHit && Piercing.Through(hit, ray.direction, ref left, out RaycastHit exit); piece++)
+        {
+            if (pierced == null && (pierced = hit.collider.GetComponentInParent<FortificationStructure>()) != null) piercedAt = hit.point;
+            float gone = Vector3.Dot(exit.point - ray.origin, ray.direction) + 0.02f;
+            didHit = gone < range && SoldierHitboxes.Raycast(new Ray(ray.origin + ray.direction * gone, ray.direction), out hit, range - gone, out part);
+        }
 
         Vector3 shotStartPoint = muzzlePoint != null ? muzzlePoint.position : ray.origin;
-        Vector3 shotEndPoint = didHit ? hit.point : ray.origin + ray.direction * weaponData.range;
+        Vector3 shotEndPoint = didHit ? hit.point : ray.origin + ray.direction * range;
         Vector3 hitNormal = didHit ? hit.normal : Vector3.zero;
 
         NetworkObject targetObject = null;
@@ -814,7 +921,7 @@ public class BoltActionRifle : NetworkBehaviour
 
             if (targetObject != null || (garrisonBody != null && garrisonBody.PostIndex >= 0))
             {
-                GetHitboxInfo(hit.collider, limbShare, out float damageMultiplier, out bool isHeadshot);
+                GetHitboxInfo(hit.collider, part, out float damageMultiplier, out bool isHeadshot);
 
                 if (isHeadshot)
                 {
@@ -841,16 +948,19 @@ public class BoltActionRifle : NetworkBehaviour
             }
         }
 
+        if (pierced != null) structureId = pierced.id;
+        ShowHoles(ray.origin, shotEndPoint);
+
         ServerReportFire(ray.origin, shotStartPoint, shotEndPoint, didHit, hitNormal, targetObject,
             garrisonPost >= 0 ? 0f : bodyMultiplier, garrisonPost >= 0 ? (byte)0 : headHits,
-            structureId, (byte)(structureId >= 0 ? 1 : 0), shotEndPoint);
+            structureId, (byte)(structureId >= 0 ? 1 : 0), pierced != null ? piercedAt : shotEndPoint, charged);
 
         if (garrisonPost >= 0)
         {
             ServerReportGarrisonHit(ray.origin, shotEndPoint, garrisonPost, bodyMultiplier, headHits);
         }
 
-        StartCoroutine(ResolveShotAfterTravel(ray, didHit, hit, shotStartPoint, shotEndPoint, targetObject));
+        StartCoroutine(ResolveShotAfterTravel(ray, didHit, hit, shotStartPoint, shotEndPoint, targetObject, charged));
     }
 
     // Shotgun: every pellet gets its own spread ray and resolves its own
@@ -884,17 +994,30 @@ public class BoltActionRifle : NetworkBehaviour
         // pellet then deviates within the fixed spread cone around it.
         float spreadRadius = Mathf.Tan(pelletSpreadAngle * 0.5f * Mathf.Deg2Rad);
 
+        if (Burns)
+        {
+            Vector3 at = Physics.Raycast(aimRay, out RaycastHit wall, weaponData.range, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                ? wall.point : aimRay.GetPoint(weaponData.range);
+            FlameJet.Feed(muzzlePoint, shotStartPoint, at - shotStartPoint, Vector3.Distance(at, shotStartPoint), true, FlameSide);
+        }
+
         for (int pellet = 0; pellet < pelletsPerShot; pellet++)
         {
             float spreadAngle = Random.Range(0f, Mathf.PI * 2f);
             float radius = Random.Range(0f, spreadRadius);
+            float right = Mathf.Cos(spreadAngle) * radius, up = Mathf.Sin(spreadAngle) * radius;
 
-            Vector3 pelletDirection = aimRay.direction;
-            pelletDirection += playerCamera.transform.right * Mathf.Cos(spreadAngle) * radius;
-            pelletDirection += playerCamera.transform.up * Mathf.Sin(spreadAngle) * radius;
+            if (like != null && like.Fan > 0f)
+            {
+                Bf1Guns.PelletAt(pellet, Random.value, Random.value, out right, out up);
+                right *= spreadRadius;
+                up *= spreadRadius;
+            }
+
+            Vector3 pelletDirection = aimRay.direction + playerCamera.transform.right * right + playerCamera.transform.up * up;
 
             Ray ray = new Ray(aimRay.origin, pelletDirection.normalized);
-            bool didHit = SoldierHitboxes.Raycast(ray, out RaycastHit hit, weaponData.range, out float limbShare);
+            bool didHit = SoldierHitboxes.Raycast(ray, out RaycastHit hit, weaponData.range, out BodyPart part);
 
             NetworkObject pelletTarget = null;
 
@@ -909,7 +1032,7 @@ public class BoltActionRifle : NetworkBehaviour
 
                 if (pelletTarget != null)
                 {
-                    GetHitboxInfo(hit.collider, limbShare, out float pelletMultiplier, out bool pelletHeadshot);
+                    GetHitboxInfo(hit.collider, part, out float pelletMultiplier, out bool pelletHeadshot);
 
                     if (reportTarget == null)
                     {
@@ -935,7 +1058,7 @@ public class BoltActionRifle : NetworkBehaviour
                 else if (hit.collider.GetComponentInParent<GarrisonBody>() is GarrisonBody garrisonBody && garrisonBody.PostIndex >= 0)
                 {
                     // The first garrison soldier hit, reported on its own.
-                    GetHitboxInfo(hit.collider, limbShare, out float garrisonMultiplier, out bool garrisonHeadshot);
+                    GetHitboxInfo(hit.collider, part, out float garrisonMultiplier, out bool garrisonHeadshot);
 
                     if (reportGarrisonPost < 0)
                     {
@@ -985,7 +1108,7 @@ public class BoltActionRifle : NetworkBehaviour
         {
             ServerReportFire(aimRay.origin, shotStartPoint, reportEndPoint, true, reportNormal, reportTarget,
                 reportBodyMultiplier, (byte)Mathf.Clamp(reportHeadHits, 0, 255),
-                reportStructureId, structurePellets, reportStructurePoint);
+                reportStructureId, structurePellets, reportStructurePoint, false);
         }
         else
         {
@@ -993,7 +1116,7 @@ public class BoltActionRifle : NetworkBehaviour
             // and observers get the fire effects.
             Ray centerRay = playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
             ServerReportFire(aimRay.origin, shotStartPoint, shotStartPoint + centerRay.direction * weaponData.range, false, Vector3.zero, null,
-                0f, 0, reportStructureId, structurePellets, reportStructurePoint);
+                0f, 0, reportStructureId, structurePellets, reportStructurePoint, false);
         }
 
         if (reportGarrisonPost >= 0)
@@ -1035,16 +1158,25 @@ public class BoltActionRifle : NetworkBehaviour
         lastShotTime = Time.time;
     }
 
-    private IEnumerator ResolveShotAfterTravel(Ray ray, bool didHit, RaycastHit hit, Vector3 shotStartPoint, Vector3 shotEndPoint, NetworkObject targetObject)
+    private IEnumerator ResolveShotAfterTravel(Ray ray, bool didHit, RaycastHit hit, Vector3 shotStartPoint, Vector3 shotEndPoint, NetworkObject targetObject, bool charged = false)
     {
         float travelDistance = didHit ? Vector3.Distance(shotStartPoint, shotEndPoint) : weaponData.range;
-        float travelTime = GetBulletTravelTime(travelDistance);
+        float travelTime = charged ? FlameRules.ShotTravel(Vector3.Distance(shotStartPoint, shotEndPoint)) : GetBulletTravelTime(travelDistance);
 
-        Tracer.Show(shotStartPoint, shotEndPoint, travelTime, true);
+        if (charged) FlameBolt.Fly(shotStartPoint, shotEndPoint, travelTime, didHit, FlameSide, true);
+        if (!Burns) Tracer.Show(shotStartPoint, shotEndPoint, travelTime, true);
 
         if (travelTime > 0f)
         {
             yield return new WaitForSeconds(travelTime);
+        }
+
+        // Fire leaves no holes and throws nobody about.
+        if (Burns)
+        {
+            GarrisonBody burnt = targetObject == null && didHit && hit.collider != null ? hit.collider.GetComponentInParent<GarrisonBody>() : null;
+            if (targetObject != null || burnt != null) ExpectHit(targetObject, burnt);
+            yield break;
         }
 
         SoldierRagdoll.Shot(shotStartPoint, shotEndPoint, pelletsPerShot > 1 ? 0.35f : 1f);
@@ -1099,7 +1231,7 @@ public class BoltActionRifle : NetworkBehaviour
                 yield break;
             }
 
-            GetHitboxInfo(hit.collider, 0f, out float damageMultiplier, out bool isHeadshot);
+            GetHitboxInfo(hit.collider, BodyPart.None, out float damageMultiplier, out bool isHeadshot);
 
             float shotDistance = Vector3.Distance(shotStartPoint, shotEndPoint);
             float finalDamage = GetBaseDamageAtDistance(shotDistance, isHeadshot) * damageMultiplier;
@@ -1149,6 +1281,12 @@ public class BoltActionRifle : NetworkBehaviour
         if (weaponData == null)
         {
             return 0f;
+        }
+
+        // There it falls off for the head as well.
+        if (like != null)
+        {
+            return like.DamageAt(distance);
         }
 
         if (isHeadshot || damageMid < 0f)
@@ -1241,11 +1379,11 @@ public class BoltActionRifle : NetworkBehaviour
         return colliderName.Contains("head");
     }
 
-    private Ray GetShotRay()
+    private Ray GetShotRay(float spread = 1f)
     {
         Ray centerRay = playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
 
-        float inaccuracyAngle = CurrentInaccuracyAngle;
+        float inaccuracyAngle = CurrentInaccuracyAngle * spread;
 
         if (inaccuracyAngle <= 0f)
         {
@@ -1281,21 +1419,92 @@ public class BoltActionRifle : NetworkBehaviour
             fireSource = gameObject.AddComponent<AudioSource>();
             fireSource.playOnAwake = false;
             fireSource.spatialBlend = 0f;
+            fireSource.priority = 0; // whatever else is going on
         }
 
         fireSource.pitch = pitch;
         fireSource.PlayOneShot(shot, weaponData.fireSoundVolume * volume * GameSettings.Volume(SoundCategory.Weapons));
     }
 
-    private void PlayReloadSound()
+    // Each part of it as it is seen to happen: bolt, clip, magazine, every single shell.
+    private IEnumerator ReloadSounds(float seconds, int shells)
     {
-        if (weaponData.reloadSound == null || audioSource == null)
+        WeaponVisuals visuals = WeaponVisuals.Load();
+        WeaponVisuals.WorldWeapon gun = visuals != null && TryGetComponent(out PlayerNetworkSetup setup)
+            ? visuals.GetWorld(Weapon, setup.AssignedTeam) : null;
+        bool magazine = gun != null && gun.grips != null && gun.grips.HasMagazine;
+        float begun = Time.time;
+
+        foreach (GunSoundMoment moment in GunSoundRules.Reload(seconds, shellByShellReload ? shells : 0, fireMode == WeaponFireMode.BoltAction, magazine))
         {
-            return;
+            WeaponSounds.Part part = WeaponSounds.Pick(moment.Sound);
+
+            if (part == null)
+            {
+                continue;
+            }
+
+            float wait = begun + moment.At - part.beat - Time.time;
+
+            if (wait > 0f)
+            {
+                yield return new WaitForSeconds(wait);
+            }
+
+            PlayPart(part.clip, weaponData.reloadSoundVolume * part.volume);
         }
 
-        audioSource.PlayOneShot(weaponData.reloadSound, weaponData.reloadSoundVolume * GameSettings.Volume(SoundCategory.Weapons));
+        reloadSounds = null;
     }
+
+    private void StopReloadSounds()
+    {
+        if (reloadSounds != null)
+        {
+            StopCoroutine(reloadSounds);
+            reloadSounds = null;
+        }
+    }
+
+    private IEnumerator PumpSound()
+    {
+        WeaponSounds.Part part = WeaponSounds.Pick(GunSound.Pump);
+
+        if (part == null || weaponData == null)
+        {
+            yield break;
+        }
+
+        yield return new WaitForSeconds(Mathf.Max(0f, HeldActionRules.PumpDelay + HeldActionRules.PumpTakes(weaponData.boltCycleTime) * HeldActionRules.PumpOpen - part.beat));
+
+        // Put away, or being loaded already: he never pumped it.
+        if (!IsOwner || (enabled && !isReloading))
+        {
+            PlayPart(part.clip, weaponData.boltCycleSoundVolume * part.volume);
+        }
+    }
+
+    // In his own ears, or where he stands.
+    private void PlayPart(AudioClip clip, float volume)
+    {
+        volume *= GameSettings.Volume(SoundCategory.Weapons);
+
+        if (!IsOwner)
+        {
+            AudioSource.PlayClipAtPoint(clip, transform.position + Vector3.up * 1.5f, volume);
+        }
+        else if (audioSource != null)
+        {
+            audioSource.PlayOneShot(clip, volume);
+        }
+    }
+
+    // The bolt's own recording: its first click falls on the bolt drawn all the way back, the
+    // second, 0.2 s on, on its going home.
+    private const float BoltSoundBeat = 0.04f;
+
+    private float BoltSoundDelay => HeldActionRules.BoltDelay
+        + HeldActionRules.BoltSeconds(weaponData.boltCycleTime) * HeldActionRules.BoltBack - BoltSoundBeat;
 
     private void PlayBoltCycleSound()
     {
@@ -1321,9 +1530,9 @@ public class BoltActionRifle : NetworkBehaviour
             yield return new WaitForSeconds(HeldActionRules.BoltDelay
                 + HeldActionRules.BoltSeconds(weaponData.boltCycleTime) * BoltOpenShare);
         }
-        else if (Weapon == WeaponId.Shotgun)
+        else if (WeaponProfiles.IsShotgun(Weapon))
         {
-            yield return new WaitForSeconds(HeldActionRules.PumpDelay + HeldActionRules.PumpSeconds * HeldActionRules.PumpOpen);
+            yield return new WaitForSeconds(HeldActionRules.PumpDelay + HeldActionRules.PumpTakes(weaponData.boltCycleTime) * HeldActionRules.PumpOpen);
         }
 
         Vector3 breech;
@@ -1370,7 +1579,7 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        MuzzleFlash.Show(muzzleFlashPrefab, muzzlePoint, muzzlePoint.position, muzzlePoint.forward);
+        if (!WeaponProfiles.IsSilenced(Weapon)) MuzzleFlash.Show(muzzleFlashPrefab, muzzlePoint, muzzlePoint.position, muzzlePoint.forward);
     }
 
     // Dirt, wood, stone, metal, sandbags or a man: ImpactEffects tells. The
@@ -1381,19 +1590,35 @@ public class BoltActionRifle : NetworkBehaviour
         ImpactEffects.Play(point, normal, struck, ImpactSurface.Flesh, bulletImpactPrefab, bulletImpactLifetime);
     }
 
+    // Where it went through cover on the way.
+    private static readonly System.Collections.Generic.List<Piercing.Hole> holes = new System.Collections.Generic.List<Piercing.Hole>();
+
+    private void ShowHoles(Vector3 from, Vector3 to)
+    {
+        float depth = PierceRules.DepthOf(Weapon);
+        if (depth <= 0f || FrontAmbience.Headless) return;
+        holes.Clear();
+        Piercing.Reaches(from, to, depth, holes);
+        foreach (Piercing.Hole hole in holes) SpawnBulletImpact(hole.at, hole.normal, hole.what);
+    }
+
+    // Nothing solid between, or nothing that this gun does not go through.
+    private bool ServerReaches(Vector3 from, Vector3 to) =>
+        ServerValidation.HasLineOfSight(from, to) || (PierceRules.DepthOf(Weapon) > 0f && Piercing.Reaches(from, to, PierceRules.DepthOf(Weapon) + 0.15f));
+
     private IEnumerator CycleBolt()
     {
         isCyclingBolt = true;
 
-        float delay = Mathf.Clamp(weaponData.boltCycleSoundDelay, 0f, weaponData.boltCycleTime);
+        float delay = Mathf.Clamp(BoltSoundDelay, 0f, weaponData.boltCycleTime);
 
         if (delay > 0f)
         {
             yield return new WaitForSeconds(delay);
         }
 
-        // Semi-auto and automatic weapons reuse this coroutine purely as the
-        // fire interval; only real bolt actions get the bolt sound.
+        // Semi-auto weapons reuse this coroutine purely as the fire interval (automatic
+        // ones have nextAutomaticShotAt); only real bolt actions get the bolt sound.
         if (fireMode == WeaponFireMode.BoltAction)
         {
             PlayBoltCycleSound();
@@ -1434,40 +1659,60 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        int shells = Mathf.Min(weaponData.clipSize - currentAmmo, reserveAmmo);
-        StartCoroutine(Reload());
-        ServerReportReload();
-
         FirstPersonView firstPerson = GetComponent<FirstPersonView>();
+
+        if (firstPerson != null && firstPerson.HandsAtWork)
+        {
+            return;
+        }
+
+        int shells = Mathf.Min(weaponData.clipSize - currentAmmo, reserveAmmo);
+        float each = ReloadTime(currentAmmo, shells), seconds = HeldActionRules.ReloadSeconds(each, shells, shellByShellReload);
+        reloadRoutine = StartCoroutine(Reload(each));
+        StopReloadSounds();
+        reloadSounds = StartCoroutine(ReloadSounds(seconds, shells));
+        ServerReportReload();
 
         if (firstPerson != null)
         {
-            firstPerson.PlayReload(HeldActionRules.ReloadSeconds(weaponData.reloadTime, shells, shellByShellReload),
+            firstPerson.PlayReload(seconds,
                 HeldActionRules.ReloadStrokes(shells, shellByShellReload), fireMode == WeaponFireMode.BoltAction);
         }
     }
 
-    private IEnumerator Reload()
+    // For all of it, or for each shell of one loaded shell by shell.
+    private float ReloadTime(int left, int missing)
+    {
+        if (!ShootsLikeIt)
+        {
+            return weaponData.reloadTime;
+        }
+
+        float ours = HeldActionRules.ReloadSeconds(weaponData.reloadTime, missing, shellByShellReload);
+        return like.ReloadSeconds(left, missing, ours) / (shellByShellReload ? Mathf.Max(1, missing) : 1);
+    }
+
+    private IEnumerator Reload(float each)
     {
         isReloading = true;
+        reloadedSoFar = 0;
         Debug.Log("Reloading...");
-
-        PlayReloadSound();
 
         if (shellByShellReload)
         {
             // Tube-fed: one shell per reloadTime until full or dry.
             while (currentAmmo < weaponData.clipSize && reserveAmmo > 0)
             {
-                yield return new WaitForSeconds(weaponData.reloadTime);
+                yield return new WaitForSeconds(each);
 
                 currentAmmo++;
                 reserveAmmo--;
+                reloadedSoFar++;
             }
         }
         else
         {
-            yield return new WaitForSeconds(weaponData.reloadTime);
+            yield return new WaitForSeconds(each);
 
             int ammoNeeded = weaponData.clipSize - currentAmmo;
             int ammoToLoad = Mathf.Min(ammoNeeded, reserveAmmo);
@@ -1481,13 +1726,43 @@ public class BoltActionRifle : NetworkBehaviour
         Debug.Log("Reloaded. Ammo: " + currentAmmo + "/" + reserveAmmo);
     }
 
-    // limbShare: from SoldierHitboxes.Raycast, over 0 when it is an arm, a leg or his side.
-    private void GetHitboxInfo(Collider hitCollider, float limbShare, out float damageMultiplier, out bool isHeadshot)
+    // He runs, takes something else in hand, goes down, needs his hands: the reload is over.
+    // Shells already pushed in stay in; a clip or a magazine only counts once it is done.
+    // Nothing is lost.
+    public void BreakOffReload()
+    {
+        if (!isReloading)
+        {
+            return;
+        }
+
+        if (reloadRoutine != null)
+        {
+            StopCoroutine(reloadRoutine);
+        }
+
+        isReloading = false;
+        StopReloadSounds();
+        Debug.Log("Reload broken off. Ammo: " + currentAmmo + "/" + reserveAmmo);
+
+        if (TryGetComponent(out FirstPersonView firstPerson))
+        {
+            firstPerson.StopReload();
+        }
+
+        if (IsSpawned)
+        {
+            ServerReportReloadStopped((byte)Mathf.Clamp(reloadedSoFar, 0, 255));
+        }
+    }
+
+    // part: from SoldierHitboxes.Raycast.
+    private void GetHitboxInfo(Collider hitCollider, BodyPart part, out float damageMultiplier, out bool isHeadshot)
     {
         // Bots score no headshots.
-        if (limbShare > 0f || BotClient.Running)
+        if (part != BodyPart.None || BotClient.Running)
         {
-            damageMultiplier = limbShare > 0f ? limbShare : 1f;
+            damageMultiplier = WeaponProfiles.PartShare(Weapon, part);
             isHeadshot = false;
             return;
         }
@@ -1509,6 +1784,11 @@ public class BoltActionRifle : NetworkBehaviour
             isHeadshot = IsHeadshot(hitCollider);
             damageMultiplier = isHeadshot ? headshotDamageMultiplier : 1f;
         }
+
+        if (isHeadshot)
+        {
+            damageMultiplier = WeaponProfiles.HeadTimes(Weapon, damageMultiplier);
+        }
     }
 
     // aimOrigin is the camera ray origin the client raycast from; it drives
@@ -1518,7 +1798,7 @@ public class BoltActionRifle : NetworkBehaviour
     // damage figure.
     [ServerRpc]
     private void ServerReportFire(Vector3 aimOrigin, Vector3 shotStartPoint, Vector3 shotEndPoint, bool didHit, Vector3 hitNormal,
-        NetworkObject targetObject, float bodyMultiplier, byte headHits, int structureId, byte structurePellets, Vector3 structureHitPoint)
+        NetworkObject targetObject, float bodyMultiplier, byte headHits, int structureId, byte structurePellets, Vector3 structureHitPoint, bool charged)
     {
         if (weaponData == null)
         {
@@ -1539,9 +1819,17 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        if (serverIsReloading || serverCurrentAmmo <= 0)
+        int cost = charged ? FlameRules.ChargeFuel : 1;
+
+        if (serverIsReloading || serverCurrentAmmo < cost)
         {
             Debug.Log("[Rifle Server] Shot rejected: reloading or out of ammo (" + serverCurrentAmmo + ").");
+            return;
+        }
+
+        if (charged && (!Burns || !FlameRules.HeldLongEnough(Time.time - serverLastFlameAt)))
+        {
+            Debug.Log("[Rifle Server] Shot rejected: not charged for long enough.");
             return;
         }
 
@@ -1564,7 +1852,7 @@ public class BoltActionRifle : NetworkBehaviour
 
         float shotDistance = Vector3.Distance(aimOrigin, shotEndPoint);
 
-        if (didHit && shotDistance > weaponData.range * ServerRangeTolerance)
+        if (didHit && shotDistance > RangeOf(charged) * ServerRangeTolerance)
         {
             Debug.Log("[Rifle Server] Shot rejected: hit beyond weapon range.");
             return;
@@ -1577,21 +1865,29 @@ public class BoltActionRifle : NetworkBehaviour
             lifeHealth.ServerCancelSpawnProtection();
         }
 
-        serverCurrentAmmo--;
-        serverNextShotDueTime = Mathf.Max(serverNextShotDueTime, Time.time - jitterSlack) + weaponData.boltCycleTime;
+        serverCurrentAmmo -= cost;
+        serverNextShotDueTime = Mathf.Max(serverNextShotDueTime, Time.time - jitterSlack) + (charged ? FlameRules.ShotRest : weaponData.boltCycleTime);
         serverGarrisonHitAllowed = true;
+        serverGarrisonHitCharged = charged;
 
-        ObserversPlayFireEffects(shotStartPoint, shotEndPoint, didHit, hitNormal);
+        ObserversPlayFireEffects(shotStartPoint, shotEndPoint, didHit, hitNormal, charged);
 
-        // Rounds cracking past an enemy suppress them, hit or miss — a hit
-        // just counts for more.
-        PlayerSuppression.ServerApplyShotSuppression(this, shotStartPoint, shotEndPoint,
-            shooterTeam != null ? shooterTeam.team : Team.Neutral, OwnerId,
-            didHit ? targetObject : null);
+        if (Burns)
+        {
+            ServerFlames(aimOrigin, shotEndPoint, didHit ? targetObject : null, didHit, charged);
+        }
+        else
+        {
+            // Rounds cracking past an enemy suppress them, hit or miss — a hit
+            // just counts for more.
+            PlayerSuppression.ServerApplyShotSuppression(this, shotStartPoint, shotEndPoint,
+                shooterTeam != null ? shooterTeam.team : Team.Neutral, OwnerId,
+                didHit ? targetObject : null);
+        }
 
         if (structureId >= 0 && structurePellets > 0)
         {
-            ServerTryStructureHit(aimOrigin, structureId, structurePellets, structureHitPoint);
+            ServerTryStructureHit(aimOrigin, structureId, structurePellets, structureHitPoint, charged);
         }
 
         if (!didHit || targetObject == null || targetObject == NetworkObject)
@@ -1604,13 +1900,13 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        if (!ServerValidation.HasLineOfSight(aimOrigin, shotEndPoint))
+        if (!ServerReaches(aimOrigin, shotEndPoint))
         {
             Debug.Log("[Rifle Server] Hit rejected: no line of sight to the impact.");
             return;
         }
 
-        int pellets = Mathf.Max(1, pelletsPerShot);
+        int pellets = PelletsOf(charged);
         int clampedHeadHits = Mathf.Min(headHits, pellets);
         float clampedBodyMultiplier = Mathf.Clamp(bodyMultiplier, 0f, (pellets - clampedHeadHits) * ServerMaxBodyMultiplier);
 
@@ -1619,7 +1915,7 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        StartCoroutine(ServerApplyHitAfterTravel(Owner, targetObject, aimOrigin, shotEndPoint, shotDistance, clampedBodyMultiplier, clampedHeadHits));
+        StartCoroutine(ServerApplyHitAfterTravel(Owner, targetObject, aimOrigin, shotEndPoint, shotDistance, clampedBodyMultiplier, clampedHeadHits, charged));
     }
 
     // The impact has to be near the target: within 2.5 m of where it is now
@@ -1664,7 +1960,7 @@ public class BoltActionRifle : NetworkBehaviour
         return true;
     }
 
-    private void ServerTryStructureHit(Vector3 aimOrigin, int structureId, int pellets, Vector3 hitPoint)
+    private void ServerTryStructureHit(Vector3 aimOrigin, int structureId, int pellets, Vector3 hitPoint, bool charged)
     {
         if (FortificationManager.Instance == null)
         {
@@ -1673,23 +1969,23 @@ public class BoltActionRifle : NetworkBehaviour
 
         float distance = Vector3.Distance(aimOrigin, hitPoint);
 
-        if (distance > weaponData.range * ServerRangeTolerance
+        if (distance > RangeOf(charged) * ServerRangeTolerance
             || !FortificationManager.Instance.ServerIsPointNearStructure(structureId, hitPoint)
-            || !ServerValidation.HasLineOfSight(aimOrigin, hitPoint))
+            || !ServerReaches(aimOrigin, hitPoint))
         {
             Debug.Log("[Rifle Server] Structure hit rejected.");
             return;
         }
 
-        int pelletCount = Mathf.Min(pellets, Mathf.Max(1, pelletsPerShot));
-        float damage = GetBaseDamageAtDistance(distance, false) * pelletCount;
+        int pelletCount = Mathf.Min(pellets, PelletsOf(charged));
+        float damage = DamageOf(charged, distance, false) * pelletCount;
 
-        StartCoroutine(ServerApplyStructureHitAfterTravel(structureId, damage, distance));
+        StartCoroutine(ServerApplyStructureHitAfterTravel(structureId, damage, distance, charged));
     }
 
-    private IEnumerator ServerApplyStructureHitAfterTravel(int structureId, float damage, float distance)
+    private IEnumerator ServerApplyStructureHitAfterTravel(int structureId, float damage, float distance, bool charged)
     {
-        float travelTime = GetBulletTravelTime(distance);
+        float travelTime = TravelOf(charged, distance);
 
         if (travelTime > 0f)
         {
@@ -1704,18 +2000,24 @@ public class BoltActionRifle : NetworkBehaviour
         PlayerNetworkSetup setup = GetComponent<PlayerNetworkSetup>();
         Team team = setup != null ? setup.AssignedTeam : (shooterTeam != null ? shooterTeam.team : Team.Neutral);
 
-        FortificationManager.Instance.ServerDamageStructureDirect(structureId, damage, DamageType.Bullet, team, setup);
+        bool breaks = Weapon == WeaponId.TankGewehr;
+        FortificationManager.Instance.ServerDamageStructureDirect(structureId, breaks ? damage * EliteRules.TankGewehrOnWalls : damage,
+            breaks ? DamageType.Explosive : Burns ? DamageType.Fire : DamageType.Bullet, team, setup);
     }
 
     // How this weapon throws the man it kills.
-    private RagdollCause PushOf(bool headshot)
+    private RagdollCause PushOf(bool headshot, bool charged)
     {
-        return headshot ? RagdollCause.Headshot : pelletsPerShot > 1 ? RagdollCause.Buckshot : RagdollCause.Bullet;
+        return Burns && !charged ? RagdollCause.Slump : headshot ? RagdollCause.Headshot : pelletsPerShot > 1 && !charged ? RagdollCause.Buckshot : RagdollCause.Bullet;
     }
 
-    private IEnumerator ServerApplyHitAfterTravel(NetworkConnection shooter, NetworkObject targetObject, Vector3 shotOrigin, Vector3 impactPoint, float shotDistance, float bodyMultiplier, int headHits)
+    // How hard: by the damage of the bullet (RagdollRules), whatever it hit; by all of it for buckshot.
+    private float PushStrength(float distance, bool headshot, float dealt, bool charged) =>
+        charged ? RagdollRules.ShotStrength(FlameRules.ShotDamage) : pelletsPerShot > 1 && !headshot ? RagdollRules.BuckshotStrength(dealt) : RagdollRules.ShotStrength(GetBaseDamageAtDistance(distance, headshot) * (pelletsPerShot > 1 ? 7.5f : 1f));
+
+    private IEnumerator ServerApplyHitAfterTravel(NetworkConnection shooter, NetworkObject targetObject, Vector3 shotOrigin, Vector3 impactPoint, float shotDistance, float bodyMultiplier, int headHits, bool charged)
     {
-        float travelTime = GetBulletTravelTime(shotDistance);
+        float travelTime = TravelOf(charged, shotDistance);
 
         if (travelTime > 0f)
         {
@@ -1734,10 +2036,12 @@ public class BoltActionRifle : NetworkBehaviour
             yield break;
         }
 
-        // Body pellets take range falloff; head pellets do not.
+        // Body pellets take range falloff; head pellets do not. Some elites wear armour
+        // on their heads.
         bool isHeadshot = headHits > 0;
-        float finalDamage = GetBaseDamageAtDistance(shotDistance, false) * bodyMultiplier
-            + GetBaseDamageAtDistance(shotDistance, true) * headshotDamageMultiplier * headHits;
+        EliteKind struck = targetObject.TryGetComponent(out PlayerNetworkSetup struckSetup) ? struckSetup.Elite : EliteKind.None;
+        float finalDamage = DamageOf(charged, shotDistance, false) * bodyMultiplier
+            + DamageOf(charged, shotDistance, true) * EliteRules.HeadMultiplier(struck, WeaponProfiles.HeadTimes(Weapon, headshotDamageMultiplier)) * headHits;
         bool killedTarget = false;
         bool helmetOff = false;
 
@@ -1754,7 +2058,8 @@ public class BoltActionRifle : NetworkBehaviour
 
             string weaponName = weaponData != null && !string.IsNullOrEmpty(weaponData.weaponName) ? weaponData.weaponName : "Rifle";
             bool wasAlive = playerHealth.State == PlayerLifeState.Alive;
-            playerHealth.ServerNotePush(SoldierRagdoll.PushFor(PushOf(isHeadshot), impactPoint - shotOrigin), isHeadshot);
+            if (Burns) playerHealth.ServerIgnite(EliteRules.FlameBurnPerSecond, EliteRules.FlameBurnSeconds, GetComponent<PlayerNetworkSetup>());
+            playerHealth.ServerNotePush(SoldierRagdoll.PushFor(PushOf(isHeadshot, charged), impactPoint - shotOrigin, PushStrength(shotDistance, isHeadshot, finalDamage, charged)), isHeadshot);
             killedTarget = playerHealth.ServerTakeDamage(finalDamage, shotOrigin, GetComponent<PlayerNetworkSetup>(), weaponName);
             helmetOff = PlayerNetworkSetup.HelmetComesOff(isHeadshot, wasAlive, killedTarget, playerHealth.State);
         }
@@ -1800,7 +2105,7 @@ public class BoltActionRifle : NetworkBehaviour
     // They are not NetworkObjects, so a hit on one comes by post index in
     // its own report, right after the shot's ServerReportFire (same reliable
     // channel, so in order). One per accepted shot.
-    private bool serverGarrisonHitAllowed;
+    private bool serverGarrisonHitAllowed, serverGarrisonHitCharged;
 
     [ServerRpc]
     private void ServerReportGarrisonHit(Vector3 aimOrigin, Vector3 impact, int post, float bodyMultiplier, byte headHits)
@@ -1811,6 +2116,7 @@ public class BoltActionRifle : NetworkBehaviour
         }
 
         serverGarrisonHitAllowed = false;
+        bool charged = serverGarrisonHitCharged;
         GarrisonManager garrison = GarrisonManager.Instance;
 
         if (garrison == null || !ServerValidation.IsFinite(aimOrigin) || !ServerValidation.IsFinite(impact)
@@ -1823,7 +2129,7 @@ public class BoltActionRifle : NetworkBehaviour
         float shotDistance = Vector3.Distance(aimOrigin, impact);
 
         if (Vector3.Distance(approximateEyePosition, aimOrigin) > ServerShotOriginTolerance
-            || shotDistance > weaponData.range * ServerRangeTolerance)
+            || shotDistance > RangeOf(charged) * ServerRangeTolerance)
         {
             return;
         }
@@ -1834,13 +2140,13 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        if (!ServerValidation.HasLineOfSight(aimOrigin, impact))
+        if (!ServerReaches(aimOrigin, impact))
         {
             Debug.Log("[Rifle Server] Garrison hit rejected: no line of sight to the impact.");
             return;
         }
 
-        int pellets = Mathf.Max(1, pelletsPerShot);
+        int pellets = PelletsOf(charged);
         int clampedHeadHits = Mathf.Min(headHits, pellets);
         float clampedBodyMultiplier = Mathf.Clamp(bodyMultiplier, 0f, (pellets - clampedHeadHits) * ServerMaxBodyMultiplier);
 
@@ -1849,12 +2155,12 @@ public class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        StartCoroutine(ServerApplyGarrisonHitAfterTravel(Owner, post, shotDistance, clampedBodyMultiplier, clampedHeadHits));
+        StartCoroutine(ServerApplyGarrisonHitAfterTravel(Owner, post, shotDistance, clampedBodyMultiplier, clampedHeadHits, charged));
     }
 
-    private IEnumerator ServerApplyGarrisonHitAfterTravel(NetworkConnection shooter, int post, float shotDistance, float bodyMultiplier, int headHits)
+    private IEnumerator ServerApplyGarrisonHitAfterTravel(NetworkConnection shooter, int post, float shotDistance, float bodyMultiplier, int headHits, bool charged)
     {
-        float travelTime = GetBulletTravelTime(shotDistance);
+        float travelTime = TravelOf(charged, shotDistance);
 
         if (travelTime > 0f)
         {
@@ -1868,13 +2174,19 @@ public class BoltActionRifle : NetworkBehaviour
             yield break;
         }
 
-        float finalDamage = GetBaseDamageAtDistance(shotDistance, false) * bodyMultiplier
-            + GetBaseDamageAtDistance(shotDistance, true) * headshotDamageMultiplier * headHits;
+        float finalDamage = DamageOf(charged, shotDistance, false) * bodyMultiplier
+            + DamageOf(charged, shotDistance, true) * WeaponProfiles.HeadTimes(Weapon, headshotDamageMultiplier) * headHits;
         PlayerNetworkSetup setup = GetComponent<PlayerNetworkSetup>();
         Team team = setup != null ? setup.AssignedTeam : (shooterTeam != null ? shooterTeam.team : Team.Neutral);
 
         // Own side's garrison takes nothing (and shows no marker).
-        Vector3 push = SoldierRagdoll.PushFor(PushOf(headHits > 0), garrison.PostPosition(post) - transform.position);
+        Vector3 push = SoldierRagdoll.PushFor(PushOf(headHits > 0, charged), garrison.PostPosition(post) - transform.position, PushStrength(shotDistance, headHits > 0, finalDamage, charged));
+
+        if (Burns)
+        {
+            garrison.ServerIgnitePost(post, EliteRules.FlameBurnPerSecond, EliteRules.FlameBurnSeconds, team, BurnReport(setup));
+        }
+
 
         if (!garrison.ServerDamagePost(post, finalDamage, team, out bool killed, push, headHits > 0))
         {
@@ -1902,7 +2214,7 @@ public class BoltActionRifle : NetworkBehaviour
     }
 
     [ObserversRpc(ExcludeOwner = true)]
-    private void ObserversPlayFireEffects(Vector3 shotStartPoint, Vector3 shotEndPoint, bool didHit, Vector3 hitNormal)
+    private void ObserversPlayFireEffects(Vector3 shotStartPoint, Vector3 shotEndPoint, bool didHit, Vector3 hitNormal, bool charged)
     {
         SoldierAnimationDriver soldier = GetComponentInChildren<SoldierAnimationDriver>();
 
@@ -1911,10 +2223,36 @@ public class BoltActionRifle : NetworkBehaviour
             soldier.PlayFire(fireMode == WeaponFireMode.BoltAction, weaponData != null ? weaponData.boltCycleTime : 1f);
         }
 
+        if (TryGetComponent(out PlayerNetworkHealth shooter))
+        {
+            shooter.SeenShooting();
+        }
+
         NoteShot();
         GameObject gun = soldier != null ? soldier.HeldInstance(soldier.HeldSlot) : null;
 
-        if (gun != null && gun.activeInHierarchy)
+        if (charged)
+        {
+            Vector3 mouth = gun != null && gun.activeInHierarchy ? MuzzleFlash.TipOf(gun, (shotEndPoint - shotStartPoint).normalized, gun.transform.position) : shotStartPoint;
+            FlameBolt.Fly(mouth, shotEndPoint, FlameRules.ShotTravel(Vector3.Distance(shotStartPoint, shotEndPoint)), didHit, FlameSide, false);
+            return;
+        }
+
+        if (Burns)
+        {
+            othersBurnedAt = Time.time;
+
+            if (gun != null && gun.activeInHierarchy)
+            {
+                Vector3 ahead = shotEndPoint - shotStartPoint;
+                bool stopped = Physics.Raycast(shotStartPoint, ahead, out RaycastHit wall, WeaponProfiles.FlameRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                FlameJet.Feed(gun.transform, MuzzleFlash.TipOf(gun, ahead.normalized, gun.transform.position), ahead, stopped ? wall.distance : WeaponProfiles.FlameRange, false, FlameSide);
+            }
+
+            return;
+        }
+
+        if (gun != null && gun.activeInHierarchy && !WeaponProfiles.IsSilenced(Weapon))
         {
             Vector3 way = (shotEndPoint - shotStartPoint).normalized;
             MuzzleFlash.Show(muzzleFlashPrefab, gun.transform, MuzzleFlash.TipOf(gun, way, gun.transform.position), way);
@@ -1929,11 +2267,18 @@ public class BoltActionRifle : NetworkBehaviour
             weaponData.fireSoundVolume * GameSettings.Volume(SoundCategory.Weapons));
 
         StartCoroutine(RemoteBoltCycleSound());
+
+        if (WeaponProfiles.IsShotgun(Weapon) && !FrontAmbience.Headless)
+        {
+            StartCoroutine(PumpSound());
+        }
+
         StartCoroutine(EjectBrass());
 
         float travelTime = GetBulletTravelTime(Vector3.Distance(shotStartPoint, shotEndPoint));
 
         Tracer.Show(shotStartPoint, shotEndPoint, travelTime);
+        ShowHoles(shotStartPoint, shotEndPoint);
 
         StartCoroutine(RemoteImpactAfterTravel(shotStartPoint, shotEndPoint, didHit, hitNormal, travelTime));
     }
@@ -1960,7 +2305,7 @@ public class BoltActionRifle : NetworkBehaviour
             yield break;
         }
 
-        yield return new WaitForSeconds(Mathf.Max(0f, weaponData.boltCycleSoundDelay));
+        yield return new WaitForSeconds(Mathf.Max(0f, BoltSoundDelay));
 
         AudioSource.PlayClipAtPoint(weaponData.boltCycleSound, transform.position + Vector3.up * 1.5f, weaponData.boltCycleSoundVolume * GameSettings.Volume(SoundCategory.Weapons));
     }
@@ -1974,7 +2319,7 @@ public class BoltActionRifle : NetworkBehaviour
 
     private void HandleAimPoseTuning()
     {
-        if (!isAiming || Keyboard.current == null || !Keyboard.current.leftAltKey.isPressed)
+        if (!isAiming || fromTheHip || Keyboard.current == null || !Keyboard.current.leftAltKey.isPressed)
         {
             return;
         }
@@ -2045,11 +2390,11 @@ public class BoltActionRifle : NetworkBehaviour
 
         if (isAiming && !IsDeployed)
         {
-            message = "DEPLOYING... " + Mathf.CeilToInt((deploySetupTime - deployTimer) * 10f) / 10f + "s";
+            message = fromTheHip ? null : "DEPLOYING... " + Mathf.CeilToInt((deploySetupTime - deployTimer) * 10f) / 10f + "s";
         }
         else if (isAiming && DeployBonusActive)
         {
-            message = "DEPLOYED";
+            message = fromTheHip ? "STEADY" : "DEPLOYED";
         }
 
         if (message == null)
@@ -2074,68 +2419,125 @@ public class BoltActionRifle : NetworkBehaviour
     [ServerRpc]
     private void ServerReportReload()
     {
+        serverReloadedSoFar = 0; // of the last one, should this one be turned down
+
         if (weaponData == null || !ShooterIsAlive || serverIsReloading || serverCurrentAmmo >= weaponData.clipSize || serverReserveAmmo <= 0)
         {
             return;
         }
 
         int shells = Mathf.Clamp(Mathf.Min(weaponData.clipSize - serverCurrentAmmo, serverReserveAmmo), 1, 255);
-        StartCoroutine(ServerReload());
-        ObserversPlayReloadSound((byte)shells);
+        float each = ReloadTime(serverCurrentAmmo, shells);
+        serverReloadRoutine = StartCoroutine(ServerReload(each));
+        ObserversPlayReloadSound((byte)shells, each);
+    }
+
+    // loaded: the shells he saw go in. The server is a moment ahead (ServerReload), so it may
+    // have counted one more, or all of a clip: that goes back into his pouch.
+    [ServerRpc]
+    private void ServerReportReloadStopped(byte loaded)
+    {
+        if (serverIsReloading && serverReloadRoutine != null)
+        {
+            StopCoroutine(serverReloadRoutine);
+        }
+
+        serverIsReloading = false;
+        int tooMany = Mathf.Min(serverReloadedSoFar - loaded, serverCurrentAmmo);
+        serverReloadedSoFar = 0;
+
+        if (tooMany > 0)
+        {
+            serverCurrentAmmo -= tooMany;
+            serverReserveAmmo += tooMany;
+        }
+        else if (tooMany < 0)
+        {
+            TargetAmmoIs(Owner, serverCurrentAmmo, serverReserveAmmo);
+        }
+
+        ObserversReloadStopped();
+    }
+
+    [TargetRpc]
+    private void TargetAmmoIs(NetworkConnection connection, int current, int reserve)
+    {
+        if (!isReloading)
+        {
+            currentAmmo = current;
+            reserveAmmo = reserve;
+        }
+    }
+
+    [ObserversRpc(ExcludeOwner = true)]
+    private void ObserversReloadStopped()
+    {
+        StopReloadSounds();
+        SoldierAnimationDriver soldier = GetComponentInChildren<SoldierAnimationDriver>();
+
+        if (soldier != null)
+        {
+            soldier.StopReload();
+            SoldierTracks.NoteReloadStopped(GetComponent<PlayerNetworkSetup>());
+        }
     }
 
     // The shooter's own reload began a trip over the network earlier and ends by
     // his clock: without the allowance that shots get, one fired the moment it
     // ends was often turned down.
-    private IEnumerator ServerReload()
+    private IEnumerator ServerReload(float each)
     {
         serverIsReloading = true;
+        serverReloadedSoFar = 0;
         float early = (float)TimeManager.TickDelta + ServerFireJitterAllowance;
 
         if (shellByShellReload)
         {
             while (serverCurrentAmmo < weaponData.clipSize && serverReserveAmmo > 0)
             {
-                yield return new WaitForSeconds(Mathf.Max(0f, weaponData.reloadTime - early));
+                yield return new WaitForSeconds(Mathf.Max(0f, each - early));
 
                 early = 0f;
                 serverCurrentAmmo++;
                 serverReserveAmmo--;
+                serverReloadedSoFar++;
             }
         }
         else
         {
-            yield return new WaitForSeconds(Mathf.Max(0f, weaponData.reloadTime - early));
+            yield return new WaitForSeconds(Mathf.Max(0f, each - early));
 
             int ammoNeeded = weaponData.clipSize - serverCurrentAmmo;
             int ammoToLoad = Mathf.Min(ammoNeeded, serverReserveAmmo);
 
             serverCurrentAmmo += ammoToLoad;
             serverReserveAmmo -= ammoToLoad;
+            serverReloadedSoFar = ammoToLoad;
         }
 
         serverIsReloading = false;
     }
 
     [ObserversRpc(ExcludeOwner = true)]
-    private void ObserversPlayReloadSound(byte shells)
+    private void ObserversPlayReloadSound(byte shells, float each)
     {
         SoldierAnimationDriver soldier = GetComponentInChildren<SoldierAnimationDriver>();
 
         // The same reload the shooter sees (HeldActionRules).
         if (soldier != null && weaponData != null)
         {
-            float seconds = HeldActionRules.ReloadSeconds(weaponData.reloadTime, shells, shellByShellReload);
+            float seconds = HeldActionRules.ReloadSeconds(each, shells, shellByShellReload);
             int strokes = HeldActionRules.ReloadStrokes(shells, shellByShellReload);
             soldier.PlayReload(seconds, strokes, fireMode == WeaponFireMode.BoltAction);
             SoldierTracks.NoteReload(GetComponent<PlayerNetworkSetup>(), seconds, strokes, fireMode == WeaponFireMode.BoltAction);
         }
 
-        if (weaponData == null || weaponData.reloadSound == null)
+        if (weaponData == null || FrontAmbience.Headless)
         {
             return;
         }
 
-        AudioSource.PlayClipAtPoint(weaponData.reloadSound, transform.position + Vector3.up * 1.5f, weaponData.reloadSoundVolume * GameSettings.Volume(SoundCategory.Weapons));
+        StopReloadSounds();
+        reloadSounds = StartCoroutine(ReloadSounds(HeldActionRules.ReloadSeconds(each, shells, shellByShellReload), shells));
     }
 }

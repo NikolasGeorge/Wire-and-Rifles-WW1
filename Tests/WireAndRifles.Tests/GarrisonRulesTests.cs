@@ -4,6 +4,10 @@ namespace WireAndRifles.Tests
 {
     public class GarrisonRulesTests
     {
+        // Our own numbers; Battlefield 1's are in Bf1GunsTests.
+        [SetUp] public void Ours() => Bf1Guns.On = false;
+        [TearDown] public void Theirs() => Bf1Guns.On = true;
+
         private const Team Allied = Team.AlliedPowers;
         private const Team Central = Team.CentralPowers;
 

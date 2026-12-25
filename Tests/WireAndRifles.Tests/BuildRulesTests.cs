@@ -241,5 +241,13 @@ namespace WireAndRifles.Tests
             broken.AddRange(Whole(step, 0.95f));
             Assert.That(BuildRules.Storeys(Whole(0f, 1.9f), broken, 2f), Is.EqualTo(2));
         }
+
+        // The wire is 1.14 m, a jump 0.7 and a step up 0.3; sandbags put against it are 0.96.
+        [TestCase(1.14f)]
+        [TestCase(0.96f)]
+        public void NobodyJumpsOverHighWire(float standingOn)
+        {
+            Assert.That(BuildRules.WireStopsTo, Is.GreaterThan(standingOn + 0.7f + 0.3f));
+        }
     }
 }

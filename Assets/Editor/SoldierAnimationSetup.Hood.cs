@@ -2,9 +2,8 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
-using HeldStance = WeaponVisuals.HeldStance;
 
-// The sniper's hood (Scout): sacking pulled over his head and down onto his
+// The elite Scout's hood (the other Scouts have a net over their helmet, HelmetNet.cs): sacking pulled over his head and down onto his
 // collar, sewn over with bits of rag, open from his brow to his chin so that the
 // gas mask goes on under it. None of the packs has one, so it is made here, round the
 // soldier's own head: Assets/Prefabs/Equipment/SniperHood_<tag>. Its colours are
@@ -193,7 +192,7 @@ public static partial class SoldierAnimationSetup
         return saved;
     }
 
-    // The scout's hat (the user's choice): the woollen cap British soldiers have under
+    // His hat, and the elite Officer's under his Pickelhaube (the user's choice): the woollen cap British soldiers have under
     // their helmets, for both sides, in the cloth of his own uniform. The hood goes over
     // it, and stays on when a headshot knocks the cap out from under it. Assets/Prefabs/
     // Equipment/ScoutHat_<tag>, same pivot as the helmet.
@@ -248,68 +247,5 @@ public static partial class SoldierAnimationSetup
         }
 
         return cloth;
-    }
-
-    // Builds/soldier-shots/hood.png: from the front, the side and behind, with
-    // the gas mask on, and aiming.
-    public static void HoodsFromCommandLine()
-    {
-        SetUpKit();
-        UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.DefaultGameObjects, UnityEditor.SceneManagement.NewSceneMode.Single);
-        var log = new System.Text.StringBuilder();
-        var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(ControllerPath);
-        WeaponVisuals visuals = AssetDatabase.LoadAssetAtPath<WeaponVisuals>(VisualsPath);
-        Avatar avatar = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefab).GetComponent<PlayerNetworkSetup>().soldierAvatar;
-        const int size = 420;
-        var target = new RenderTexture(size, size, 24);
-        var sheet = new Texture2D(size * 5, size * 2, TextureFormat.RGB24, false);
-        Camera camera = new GameObject("Camera").AddComponent<Camera>();
-        camera.targetTexture = target;
-        camera.fieldOfView = 24f;
-        camera.nearClipPlane = 0.05f;
-        camera.clearFlags = CameraClearFlags.SolidColor;
-        camera.backgroundColor = new Color(0.62f, 0.68f, 0.72f);
-
-        for (int row = 0; row < 2; row++)
-        {
-            Team team = row == 0 ? Team.AlliedPowers : Team.CentralPowers;
-
-            for (int shot = 0; shot < 5; shot++)
-            {
-                Soldier man = Soldier.Spawn(row == 0 ? AlliedSoldier : CentralSoldier, controller, avatar, log);
-                Transform helmet = man.root.GetComponentsInChildren<Transform>().First(t => t.name.StartsWith("Chr_Attach") && t.name.Contains("Helmet"));
-                SoldierKit.Dress(man.root, man.animator, helmet, team, SoldierLookRules.Get(PlayerClass.Scout, 4, true), man.driver);
-
-                if (shot == 3)
-                {
-                    SoldierKit.FitMask(man.root, helmet, team, man.root, () => true);
-                    man.root.GetComponent<WornMask>().mask.SetActive(true);
-                }
-
-                man.driver.SetPrimary(visuals.GetWorld(WeaponId.ScopedBoltAction, team));
-                man.Pose(Vector2.zero, shot == 4, 0f, 0f, null, 0f, HeldStance.Rifle);
-
-                foreach (SkinnedMeshRenderer skin in man.root.GetComponentsInChildren<SkinnedMeshRenderer>())
-                {
-                    skin.forceMatrixRecalculationPerRender = true;
-                }
-
-                Transform head = man.animator.GetBoneTransform(HumanBodyBones.Head);
-                float turn = new[] { 20f, 90f, 200f, 35f, -60f }[shot];
-                camera.transform.position = head.position + Quaternion.Euler(0f, turn, 0f) * new Vector3(0f, 0.08f, shot == 4 ? 2.6f : 1.7f);
-                camera.transform.LookAt(head.position + Vector3.up * 0.02f);
-                camera.Render();
-                camera.Render();
-                RenderTexture.active = target;
-                sheet.ReadPixels(new Rect(0, 0, size, size), shot * size, (1 - row) * size);
-                Object.DestroyImmediate(man.root);
-            }
-        }
-
-        sheet.Apply();
-        System.IO.Directory.CreateDirectory("Builds/soldier-shots");
-        System.IO.File.WriteAllBytes("Builds/soldier-shots/hood.png", sheet.EncodeToPNG());
-        RenderTexture.active = null;
-        camera.targetTexture = null;
     }
 }

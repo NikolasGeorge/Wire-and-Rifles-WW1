@@ -21,8 +21,8 @@ namespace WireAndRifles.Tests
         {
             Assert.That(Many(PlayerClass.Officer).All(man => man.Cap && !man.Pack));
             Assert.That(Many(PlayerClass.Assault).Any(man => man.Cap), Is.False);
-            Assert.That(Many(PlayerClass.Scout).All(man => man.Hood && !man.Cap), "the sniper has a hood, no cap and no helmet");
-            Assert.That(Many(PlayerClass.Assault).Any(man => man.Hood), Is.False);
+            Assert.That(Many(PlayerClass.Scout).All(man => man.Net && !man.Cap), "the scout has a net over his own helmet");
+            Assert.That(Many(PlayerClass.Assault).Any(man => man.Net), Is.False);
         }
 
         [Test]
@@ -47,6 +47,18 @@ namespace WireAndRifles.Tests
             // Having one thing says nothing about having the next.
             int both = men.Count(man => SoldierLookRules.Carries(man.Roll, 4, 3) && SoldierLookRules.Carries(man.Roll, 5, 3));
             Assert.That(both / 3000.0, Is.EqualTo(1 / 9.0).Within(0.04));
+        }
+
+        [Test]
+        public void NobodyIsCleanShaven()
+        {
+            // Eight kinds of whiskers in four colours of hair, the first kind clean-shaven.
+            int[] faces = Many(PlayerClass.Assault).Select(man => SoldierLookRules.FaceAt(man.Face, 32, 4)).ToArray();
+            Assert.That(faces.Min(), Is.EqualTo(4));
+            Assert.That(faces.Max(), Is.EqualTo(31));
+            Assert.That(faces.Distinct().Count(), Is.EqualTo(28), "every other face is somebody's");
+            Assert.That(SoldierLookRules.FaceAt(9, 4, 4), Is.EqualTo(1), "one kind only: that one");
+            Assert.That(SoldierLookRules.FaceAt(9, 5, 0), Is.EqualTo(4), "no colours known: any of them");
         }
 
         [Test]

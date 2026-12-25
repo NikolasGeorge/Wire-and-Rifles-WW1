@@ -5,7 +5,7 @@ public struct SoldierLooks
 {
     public PlayerClass Class;
     public bool Cap;     // peaked cap for a helmet: officers
-    public bool Hood;    // a hood of sacking and rags for a helmet: the sniper
+    public bool Net;     // a camouflage net over his helmet: the scout
     public bool Pack;    // pack on his back
     public float Mud;    // 0 clean .. 1 caked
     public uint Roll;    // for the odds and ends only some men carry
@@ -31,7 +31,7 @@ public static class SoldierLookRules
         {
             Class = playerClass,
             Cap = officer,
-            Hood = playerClass == PlayerClass.Scout,
+            Net = playerClass == PlayerClass.Scout,
             Pack = packs && (playerClass == PlayerClass.Engineer || (sometimes && (roll >> 8) % PackOneIn == 0)),
             Mud = ((roll >> 16) & 0xff) / 255f,
             Roll = roll,
@@ -45,6 +45,10 @@ public static class SoldierLookRules
     {
         return oneIn <= 1 || Mix(roll + (uint)item * 0x9E3779B9u) % (uint)oneIn == 0;
     }
+
+    // Which of so many faces is his. They are in kinds of whiskers, each in every colour of hair; the
+    // first kind is clean-shaven, and nobody has that by himself (only elites under a mask).
+    public static int FaceAt(int face, int faces, int hairs) => hairs > 0 && faces > hairs ? hairs + face % (faces - hairs) : face % faces;
 
     private static uint Mix(uint x)
     {

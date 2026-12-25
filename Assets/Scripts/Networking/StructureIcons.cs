@@ -20,16 +20,37 @@ public static class StructureIcons
 
     public static readonly Color Background = new Color(0.13f, 0.12f, 0.10f, 1f);
 
+    private static readonly List<(FortificationType type, Vector2 span)> wanted = new List<(FortificationType, Vector2)>();
+
+    // Null until it has been made, a frame or a few later. Asked from OnGUI, and in a build
+    // that runs while the screen is being drawn: a camera may not draw in there ("UniversalCameraData
+    // has already been created", and the tiles stayed empty).
     public static Texture Get(FortificationType type, Vector2 span = default)
     {
-        if (cache.TryGetValue((type, span.x), out Texture cached) && cached != null)
+        if (cache.TryGetValue((type, span.x), out Texture cached) && (cached != null || cached is null))
         {
             return cached;
         }
 
-        Texture rendered = Render(type, span);
-        cache[(type, span.x)] = rendered;
-        return rendered;
+        if (!wanted.Contains((type, span)))
+        {
+            wanted.Add((type, span));
+        }
+
+        return null;
+    }
+
+    // From Update: one a frame.
+    public static void MakeNext()
+    {
+        if (wanted.Count == 0)
+        {
+            return;
+        }
+
+        (FortificationType type, Vector2 span) = wanted[0];
+        wanted.RemoveAt(0);
+        cache[(type, span.x)] = Render(type, span);
     }
 
     private static Texture Render(FortificationType type, Vector2 span)

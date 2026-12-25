@@ -42,6 +42,7 @@ public class DeathView : MonoBehaviour
             part.forceRenderingOff = false;
         }
 
+        if (man.TryGetComponent(out PlayerController walker)) walker.CameraLift = 0f;
         current = man.gameObject.AddComponent<DeathView>();
         current.setup = man;
         current.view = man.cameraRoot.transform;

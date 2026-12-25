@@ -11,6 +11,9 @@ public class FortificationVisuals : ScriptableObject
     public GameObject ammoCrate;
     public GameObject medCrate;
     public GameObject toolbox;
+    [Tooltip("The same boxes shut: carried and thrown.")]
+    public GameObject ammoShut;
+    public GameObject medShut;
 
     [Header("Trench Furniture")]
     [Tooltip("Prop_Trench_Planks_02")]

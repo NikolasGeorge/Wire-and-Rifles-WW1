@@ -1,12 +1,19 @@
 using System;
 using Vec = System.Numerics.Vector3;
 
+// Where a man is struck. None = ask the collider's own zone (his head).
+public enum BodyPart : byte { None, Chest, Belly, Limb }
+
 // The arithmetic of a bullet and a limb (SoldierHitboxes). No Unity dependency, so
 // the test project compiles this file directly.
 public static class HitboxRules
 {
-    // Of what the round does to the body.
+    // Of what a bolt action's round does to the body; other guns: WeaponProfiles.LimbShare.
     public const float LimbDamage = 0.75f;
+
+    // His trunk's hitbox, metres above its middle: the chest is the upper two fifths of it (as in
+    // Battlefield 1), the belly the rest.
+    public const float ChestFrom = 0.06f;
 
     // How far a ray (way: length 1) goes until it strikes a capsule from a to b; 0
     // when it starts inside.
@@ -51,6 +58,38 @@ public static class HitboxRules
         best = Math.Min(best, Math.Min(Ball(from, way, a, radius), Ball(from, way, b, radius)));
         distance = ahead + best;
         return best < float.MaxValue;
+    }
+
+    // From either side.
+    public static bool RayTriangle(Vec from, Vec way, Vec a, Vec b, Vec c, out float distance)
+    {
+        distance = 0f;
+        Vec ab = b - a, ac = c - a, cross = Vec.Cross(way, ac);
+        float flat = Vec.Dot(ab, cross);
+
+        if (Math.Abs(flat) < 1e-12f)
+        {
+            return false;
+        }
+
+        Vec off = from - a;
+        float u = Vec.Dot(off, cross) / flat;
+
+        if (u < 0f || u > 1f)
+        {
+            return false;
+        }
+
+        Vec other = Vec.Cross(off, ab);
+        float v = Vec.Dot(way, other) / flat;
+
+        if (v < 0f || u + v > 1f)
+        {
+            return false;
+        }
+
+        distance = Vec.Dot(ac, other) / flat;
+        return distance >= 0f;
     }
 
     private static float Ball(Vec from, Vec way, Vec middle, float radius)

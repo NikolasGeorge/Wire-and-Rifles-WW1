@@ -12,6 +12,10 @@ namespace WireAndRifles.Tests
     /// </summary>
     public class WeaponProfilesTests
     {
+        // Our own numbers; Battlefield 1's are in Bf1GunsTests.
+        [SetUp] public void Ours() => Bf1Guns.On = false;
+        [TearDown] public void Theirs() => Bf1Guns.On = true;
+
         private static WeaponId[] AllWeapons => (WeaponId[])Enum.GetValues(typeof(WeaponId));
 
         [Test]
@@ -85,10 +89,12 @@ namespace WireAndRifles.Tests
         [Test]
         public void BulletsReachTheOtherSideOfTheMap()
         {
-            foreach (var id in AllWeapons.Where(id => id != WeaponId.Shotgun))
+            foreach (var id in AllWeapons.Where(id => !WeaponProfiles.IsShotgun(id) && id != WeaponId.Flamethrower))
             {
                 Assert.That(WeaponProfiles.Get(id).range, Is.GreaterThan(550f), id.ToString());
             }
+
+            Assert.That(WeaponProfiles.Get(WeaponId.Flamethrower).range, Is.EqualTo(WeaponProfiles.FlameRange), "fire does not fly like a bullet");
         }
 
         [Test]
@@ -129,12 +135,12 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
-        public void OnlyTheShotgunFiresMultiplePellets()
+        public void OnlyShotgunsAndFireSpread()
         {
             foreach (var id in AllWeapons)
             {
                 var pellets = WeaponProfiles.Get(id).pelletsPerShot;
-                if (id == WeaponId.Shotgun)
+                if (WeaponProfiles.IsShotgun(id) || id == WeaponId.Flamethrower)
                     Assert.That(pellets, Is.GreaterThan(1));
                 else
                     Assert.That(pellets, Is.EqualTo(1), $"{id} should be single-projectile");
@@ -149,6 +155,36 @@ namespace WireAndRifles.Tests
                 Assert.That(WeaponProfiles.Get(id).aimingInaccuracyMultiplier,
                     Is.LessThan(1f).And.GreaterThan(0f),
                     $"{id}: aiming does not improve accuracy");
+            }
+        }
+
+        [Test]
+        public void ABoltActionIsToBeAimed()
+        {
+            foreach (var id in new[] { WeaponId.BoltAction, WeaponId.LeeEnfield, WeaponId.ScopedBoltAction, WeaponId.ScopedGewehr })
+            {
+                var gun = WeaponProfiles.Get(id);
+                Assert.That(gun.baseInaccuracyAngle + gun.movingInaccuracyPenalty + gun.hipInaccuracyPenalty, Is.EqualTo(2.5f).Within(0.001f), id.ToString());
+                Assert.That(gun.damageClose, Is.EqualTo(100f), id + ": aimed at his body, one is enough");
+                Assert.That(WeaponProfiles.LimbShare(id), Is.EqualTo(0.75f));
+                Assert.That(WeaponProfiles.HeadTimes(id, 2f), Is.EqualTo(2f));
+            }
+        }
+
+        [Test]
+        public void OnlyBoltActionsLoseMuchOnLimbsAndBuckshotNothing()
+        {
+            foreach (var id in new[] { WeaponId.Mp18, WeaponId.Lmg, WeaponId.Mondragon, WeaponId.C96 })
+            {
+                Assert.That(WeaponProfiles.LimbShare(id), Is.EqualTo(0.9f), id.ToString());
+                Assert.That(WeaponProfiles.HeadTimes(id, 2f), Is.EqualTo(2f), id.ToString());
+                Assert.That(WeaponProfiles.Get(id).hipInaccuracyPenalty, Is.EqualTo(0f), id.ToString());
+            }
+
+            foreach (var id in new[] { WeaponId.Shotgun, WeaponId.HuntingShotgun, WeaponId.SawnOff })
+            {
+                Assert.That(WeaponProfiles.LimbShare(id), Is.EqualTo(1f), id.ToString());
+                Assert.That(WeaponProfiles.HeadTimes(id, 2f), Is.EqualTo(1.25f), id.ToString());
             }
         }
 
@@ -169,7 +205,8 @@ namespace WireAndRifles.Tests
             var scoped = WeaponProfiles.Get(WeaponId.ScopedBoltAction).aimFieldOfView;
             foreach (var id in AllWeapons)
             {
-                if (id == WeaponId.ScopedBoltAction) continue;
+                // The Tank Hunter's and the scoped Gewehr have the same glass.
+                if (id == WeaponId.ScopedBoltAction || id == WeaponId.ScopedGewehr || id == WeaponId.TankGewehr) continue;
                 Assert.That(scoped, Is.LessThan(WeaponProfiles.Get(id).aimFieldOfView),
                     $"{id} zooms in further than the 6x scope");
             }
@@ -239,40 +276,91 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
-        public void TheLmgsShootAlike()
+        public void GunsOfAKindShootAlikeUnderTheirOwnNames()
         {
-            foreach (var id in new[] { WeaponId.Mg08, WeaponId.Mg42 })
+            foreach (var id in AllWeapons)
             {
+                var kind = WeaponProfiles.KindOf(id);
+                Assert.That(WeaponProfiles.KindOf(kind), Is.EqualTo(kind), id.ToString());
+                if (kind == id) continue;
                 var gun = WeaponProfiles.Get(id);
-                Assert.That(gun.displayName, Is.Not.EqualTo(WeaponProfiles.Get(WeaponId.Lmg).displayName));
-                gun.displayName = WeaponProfiles.Get(WeaponId.Lmg).displayName;
-                Assert.That(gun, Is.EqualTo(WeaponProfiles.Get(WeaponId.Lmg)));
+                Assert.That(gun.displayName, Is.Not.EqualTo(WeaponProfiles.Get(kind).displayName));
+                gun.displayName = WeaponProfiles.Get(kind).displayName;
+                Assert.That(gun, Is.EqualTo(WeaponProfiles.Get(kind)), id.ToString());
             }
+
+            Assert.That(AllWeapons.Select(id => WeaponProfiles.Get(id).displayName), Is.Unique);
         }
 
         [Test]
-        public void ThePistolsShootAlike()
+        public void BayonetsOnEverythingButPistolsAndTheSupportsGuns()
         {
-            foreach (var id in new[] { WeaponId.M1911, WeaponId.C96 })
-            {
-                var gun = WeaponProfiles.Get(id);
-                Assert.That(WeaponProfiles.IsPistol(id), Is.True);
-                Assert.That(gun.displayName, Is.Not.EqualTo(WeaponProfiles.Get(WeaponId.Pistol).displayName));
-                gun.displayName = WeaponProfiles.Get(WeaponId.Pistol).displayName;
-                Assert.That(gun, Is.EqualTo(WeaponProfiles.Get(WeaponId.Pistol)));
-            }
+            foreach (var id in PlayerClasses.Get(PlayerClass.Support).weaponOptions) Assert.That(WeaponProfiles.HasBayonet(id), Is.False, id.ToString());
+            foreach (var id in PlayerClasses.Get(PlayerClass.Medic).weaponOptions) Assert.That(PlayerClasses.HasBayonet(PlayerClass.Medic, id), Is.False, id.ToString());
+            foreach (var id in PlayerClasses.Get(PlayerClass.Assault).weaponOptions) Assert.That(PlayerClasses.HasBayonet(PlayerClass.Assault, id), Is.EqualTo(id != WeaponId.SawnOff), id.ToString());
+            Assert.That(WeaponProfiles.HasBayonet(WeaponId.ScopedBoltAction), Is.True);
         }
 
         [Test]
-        public void TheLmgIsTheFastestFiringWeapon()
+        public void OnlySubmachineGunsFireFasterThanTheLmg()
         {
             var lmg = WeaponProfiles.Get(WeaponId.Lmg).fireInterval;
             foreach (var id in AllWeapons)
             {
-                if (WeaponProfiles.IsLmg(id)) continue;
+                // The flamethrower fires no rounds: its interval is how often it burns.
+                if (WeaponProfiles.IsLmg(id) || WeaponProfiles.IsSmg(id) || id == WeaponId.Flamethrower) continue;
                 Assert.That(lmg, Is.LessThan(WeaponProfiles.Get(id).fireInterval),
                     $"{id} fires faster than the automatic weapon");
             }
+        }
+
+        [Test]
+        public void AnAutomaticGunFiresAsFastOnEveryComputer()
+        {
+            foreach (var id in new[] { WeaponId.Mp18, WeaponId.Lmg })
+            foreach (int frames in new[] { 25, 30, 60, 90, 144, 240 })
+            {
+                float interval = WeaponProfiles.Get(id).fireInterval, due = 0f, first = -1f, last = 0f, soonest = 1f;
+                int shots = 0;
+
+                for (int i = 0; i < frames * 30; i++)
+                {
+                    float now = 5f + i / (float)frames;
+                    if (now < due) continue;
+                    if (first < 0f) first = now; else soonest = Math.Min(soonest, now - last);
+                    last = now;
+                    shots++;
+                    due = WeaponProfiles.NextShotAt(due, now, 1f / frames, interval);
+                }
+
+                Assert.That((last - first) / (shots - 1), Is.EqualTo(interval).Within(interval * 0.02f), id + " at " + frames);
+                Assert.That(soonest, Is.GreaterThanOrEqualTo(interval * 0.5f), "never two at once, not after a hitch either");
+            }
+        }
+
+        // How far a second of fire takes the muzzle up, aimed and from the hip.
+        [Test]
+        public void ASubmachineGunClimbsALittleLessThanAnLmgThatIsNotSetUp()
+        {
+            var smg = WeaponProfiles.Get(WeaponId.Mp18);
+            var lmg = WeaponProfiles.Get(WeaponId.Lmg);
+            Assert.That(smg.fireInterval, Is.LessThan(lmg.fireInterval));
+            float aimed = smg.cameraPitchKick * smg.aimRecoilMultiplier / smg.fireInterval / (lmg.cameraPitchKick * lmg.aimRecoilMultiplier / lmg.fireInterval);
+            float hip = smg.cameraPitchKick * smg.hipRecoilMultiplier / smg.fireInterval / (lmg.cameraPitchKick * lmg.hipRecoilMultiplier / lmg.fireInterval);
+            Assert.That(aimed, Is.InRange(0.8f, 0.95f));
+            Assert.That(hip, Is.InRange(0.8f, 0.95f));
+        }
+
+        // Seconds from the first hit to the one that downs him, close by.
+        [Test]
+        public void EveryGunHasItsOwnDistance()
+        {
+            float Down(WeaponId id) => ((float)Math.Ceiling(100f / WeaponProfiles.Get(id).damageClose) - 1f) * WeaponProfiles.Get(id).fireInterval;
+            var rifle = WeaponProfiles.Get(WeaponId.SemiAutoRifle);
+            Assert.That(Down(WeaponId.Mp18), Is.LessThan(Down(WeaponId.Lmg)), "in a trench the submachine gun is the quicker one");
+            Assert.That(Down(WeaponId.Mp18), Is.LessThan(Down(WeaponId.SemiAutoRifle)));
+            Assert.That(rifle.damageClose * 2f, Is.InRange(100f, 149f), "two hits down him, but do not kill him outright");
+            Assert.That(rifle.damageMid * 2f, Is.GreaterThanOrEqualTo(100f));
         }
 
         [Test]

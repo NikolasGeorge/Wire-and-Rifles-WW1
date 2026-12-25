@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
@@ -496,6 +497,11 @@ internal static class MapHandEdits
             {
                 string segment = Segment(child, seen);
 
+                if (child.name == NatureSetup.LastLeaves)
+                {
+                    continue;       // put on after the build (MapBuilder.Nature.cs)
+                }
+
                 if (!stopAtPieces || !IsPieceRoot(child.gameObject))
                 {
                     Add(child, path + "/" + segment);
@@ -575,6 +581,7 @@ internal static class MapHandEdits
             return "-";
         }
 
+        m = NatureSetup.AsBought(m);        // the same look as far as hand edits go
         return AssetDatabase.TryGetGUIDAndLocalFileIdentifier(m, out string guid, out long id) ? guid + ":" + id : "scene:" + m.name;
     }
 
@@ -610,12 +617,17 @@ internal static class MapHandEdits
             Renderer source = t.GetComponent<Renderer>();
             Renderer renderer = into.GetComponent<Renderer>();
 
-            if (source != null && renderer != null)
+            if (source != null && renderer != null && !SameLook(source, renderer))
             {
                 renderer.sharedMaterials = source.sharedMaterials;
                 Record(renderer);
             }
         }
+    }
+
+    private static bool SameLook(Renderer one, Renderer other)
+    {
+        return one.sharedMaterials.Select(MaterialKey).SequenceEqual(other.sharedMaterials.Select(MaterialKey));
     }
 
     // Materials and on/off from a hand-edited piece onto the builder's new
@@ -653,18 +665,9 @@ internal static class MapHandEdits
                 continue;
             }
 
-            Material[] mine = source.sharedMaterials;
-            Material[] theirs = renderer.sharedMaterials;
-            bool same = mine.Length == theirs.Length;
-
-            for (int i = 0; same && i < mine.Length; i++)
+            if (!SameLook(source, renderer))
             {
-                same = mine[i] == theirs[i];
-            }
-
-            if (!same)
-            {
-                renderer.sharedMaterials = mine;
+                renderer.sharedMaterials = source.sharedMaterials;
                 Record(renderer);
                 changed = true;
             }

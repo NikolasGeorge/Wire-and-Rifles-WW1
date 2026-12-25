@@ -246,6 +246,10 @@ public static class BuildRules
     public const float ClamberLowest = 0.6f;
     public const float ClamberHighest = 1.65f;
 
+    // Nobody gets over high wire (the user's wish), nor off sandbags put against it: men are
+    // stopped this far up, above the wire as well. Bullets and grenades are not.
+    public const float WireStopsTo = 2.3f;
+
     public static bool Clambers(float height) => height >= ClamberLowest && height <= ClamberHighest;
 
     // ---- Ladders ----

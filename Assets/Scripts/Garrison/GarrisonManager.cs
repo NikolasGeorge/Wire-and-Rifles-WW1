@@ -197,6 +197,7 @@ public class GarrisonManager : NetworkBehaviour
         // Alight from an incendiary (ServerIgniteNear).
         public float burnUntil;
         public float burnDps;
+        public float flamesSince, flamesAt = -99f;
         public float nextBurnAt;
         public float nextBurnShowAt;
         public Team burnTeam;
@@ -804,7 +805,7 @@ public class GarrisonManager : NetworkBehaviour
             yield break;
         }
 
-        victim.ServerNotePush(SoldierRagdoll.PushFor(RagdollCause.Bullet, direction), false);
+        victim.ServerNotePush(SoldierRagdoll.PushFor(RagdollCause.Bullet, direction, RagdollRules.ShotStrength(damage)), false);
         victim.ServerTakeGarrisonDamage(damage, origin, label);
     }
 
@@ -983,6 +984,13 @@ public class GarrisonManager : NetworkBehaviour
     public void ServerIgniteNear(FireField fire, float maxHeight, float damagePerSecond, float seconds,
         Team throwerTeam, System.Action<float, bool> report)
     {
+        ServerIgniteWhere(feet => fire.Burns(feet, maxHeight), damagePerSecond, seconds, throwerTeam, report);
+    }
+
+    // burns: whether the fire has him, by where his feet are.
+    public void ServerIgniteWhere(System.Func<Vector3, bool> burns, float damagePerSecond, float seconds,
+        Team throwerTeam, System.Action<float, bool> report)
+    {
         if (!IsServerInitialized || posts == null || server == null)
         {
             return;
@@ -990,34 +998,40 @@ public class GarrisonManager : NetworkBehaviour
 
         for (int i = 0; i < posts.Length; i++)
         {
-            if ((PostState)syncStates[i] != PostState.Manned || posts[i].team == throwerTeam)
+            if ((PostState)syncStates[i] == PostState.Manned && posts[i].team != throwerTeam && burns(posts[i].transform.position))
             {
-                continue;
+                ServerIgnitePost(i, damagePerSecond, seconds, throwerTeam, report);
             }
+        }
+    }
 
-            if (!fire.Burns(posts[i].transform.position, maxHeight))
-            {
-                continue;
-            }
+    public void ServerIgnitePost(int i, float damagePerSecond, float seconds, Team throwerTeam, System.Action<float, bool> report)
+    {
+        if (!IsServerInitialized || posts == null || server == null || i < 0 || i >= posts.Length
+            || (PostState)syncStates[i] != PostState.Manned || posts[i].team == throwerTeam)
+        {
+            return;
+        }
 
-            ServerPost s = server[i];
+        ServerPost s = server[i];
 
-            if (Time.time >= s.burnUntil)
-            {
-                s.nextBurnAt = Time.time + BurnTick;
-                s.burnDps = 0f;
-            }
+        if (Time.time >= s.burnUntil)
+        {
+            s.nextBurnAt = Time.time + BurnTick;
+            s.burnDps = 0f;
+        }
 
-            s.burnUntil = Time.time + seconds;
-            s.burnDps = Mathf.Max(s.burnDps, damagePerSecond);
-            s.burnTeam = throwerTeam;
-            s.burnReport = report;
+        if (!BurnRules.InFlames(Time.time - s.flamesAt)) s.flamesSince = Time.time;
+        s.flamesAt = Time.time;
+        s.burnUntil = Time.time + seconds;
+        s.burnDps = Mathf.Max(s.burnDps, damagePerSecond);
+        s.burnTeam = throwerTeam;
+        s.burnReport = report;
 
-            if (Time.time >= s.nextBurnShowAt)
-            {
-                s.nextBurnShowAt = Time.time + 1f;
-                ObserversBurning((byte)i, seconds);
-            }
+        if (Time.time >= s.nextBurnShowAt)
+        {
+            s.nextBurnShowAt = Time.time + 1f;
+            ObserversBurning((byte)i, seconds, throwerTeam);
         }
     }
 
@@ -1027,7 +1041,7 @@ public class GarrisonManager : NetworkBehaviour
     {
         ServerPost s = server[i];
         s.nextBurnAt = now + BurnTick;
-        float damage = s.burnDps * BurnTick;
+        float damage = BurnRules.DamagePerSecond(s.burnDps, now - s.flamesSince, now - s.flamesAt) * BurnTick;
         System.Action<float, bool> report = s.burnReport;
 
         if (ServerDamagePost(i, damage, s.burnTeam, out bool killed))
@@ -1216,11 +1230,11 @@ public class GarrisonManager : NetworkBehaviour
     }
 
     [ObserversRpc]
-    private void ObserversBurning(byte post, float seconds)
+    private void ObserversBurning(byte post, float seconds, Team whose)
     {
         if (views != null && post < views.Length && views[post] != null)
         {
-            views[post].Burn(seconds);
+            views[post].Burn(seconds, whose);
         }
     }
 
@@ -1431,7 +1445,7 @@ public class GarrisonManager : NetworkBehaviour
         {
             if (view != null && view.IsSpottedFor(ClassSelectHud.LastKnownTeam))
             {
-                SpotMarks.Show(view.Post.transform.position);
+                SpotMarks.Show(view.Post.transform.position, view.Post.role == GarrisonRole.Lmg ? PlayerClass.Support : PlayerClass.Assault);
             }
         }
     }

@@ -524,6 +524,7 @@ public class KillFilm : MonoBehaviour
 
         float fog = RenderSettings.fogDensity;
         RenderSettings.fogDensity = Mathf.Lerp(fog, thinFog, thinned);
+        SoldierAnimationDriver.PoseFor(lens);
         lens.Render();
         RenderSettings.fogDensity = fog;
         lens.targetTexture = null;
@@ -562,6 +563,12 @@ public class KillFilm : MonoBehaviour
     // The gun's own flash, drawn in the film alone.
     private void GunFlash(SoldierStandIn man, Vector3 ahead)
     {
+        if (man.Man.Weapon == WeaponId.Flamethrower)
+        {
+            man.Flame(ahead);
+            return;
+        }
+
         if (flashPrefab == null)
         {
             return;

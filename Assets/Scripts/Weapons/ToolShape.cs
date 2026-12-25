@@ -14,8 +14,14 @@ public sealed class ToolShape
     // From: hand to the head at the top and at the bottom of the blow.
     private static readonly Vector3 UpShaft = new Vector3(0.12f, 0.62f, -0.78f).normalized;
 
-    public static ToolShape Of(Transform tool, WeaponVisuals.HandGrips grips, Vector3 hand, bool edged)
+    public static ToolShape Of(Transform tool, WeaponVisuals.HandGrips grips, Vector3 hand, bool edged, bool sword = false)
     {
+        // Ours: the grip at 0, the blade along +z, its edge at -y.
+        if (sword)
+        {
+            return new ToolShape { shaft = Vector3.forward, broad = Vector3.up, grip = Vector3.zero, left = -0.17f, edged = true, edge = -1f };
+        }
+
         var box = new Bounds();
         bool any = false;
 

@@ -76,6 +76,24 @@ public static class ProceduralAudio
         return (thud * 0.5f + Noise(i) * 0.5f) * envelope;
     }, lowPass: 0.18f);
 
+    // The Officer's: two notes at odds, as the trench whistles had, with breath in it. It
+    // starts once he has it at his lips.
+    public static AudioClip Whistle => Build("whistle", HeldActionRules.WhistleUp + 0.95f, (t, i) =>
+    {
+        float seconds = i / (float)SampleRate - HeldActionRules.WhistleUp;
+
+        if (seconds < 0f)
+        {
+            return 0f;
+        }
+
+        float envelope = Mathf.Clamp01(seconds / 0.05f) * Mathf.Clamp01((0.95f - seconds) / 0.18f);
+        float bend = 1f - 0.05f * Mathf.Exp(-seconds * 14f) - 0.03f * Mathf.Clamp01((seconds - 0.77f) / 0.18f);
+        float turns = 2f * Mathf.PI * seconds * bend;
+        float notes = Mathf.Sin(turns * 2180f) * 0.5f + Mathf.Sin(turns * 2560f) * 0.4f;
+        return (notes * (0.9f + 0.1f * Mathf.Sin(turns * 23f)) + Noise(i) * 0.07f) * envelope * 0.8f;
+    });
+
     // Relief: soft, warm, no attack.
     public static AudioClip HealTick => Build("healTick", 0.5f, (t, i) =>
     {

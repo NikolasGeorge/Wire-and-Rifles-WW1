@@ -132,7 +132,7 @@ public partial class TeamTicketManager
                 syncConnectedPlayers.Value = connectedPlayers;
                 ServerTickFrontWarmup();
 
-                if (RoundRules.HasEnoughPlayers(connectedPlayers, minPlayersToStart))
+                if (!TestRange.On && RoundRules.HasEnoughPlayers(connectedPlayers, minPlayersToStart))
                 {
                     ServerStartPreRound(true);
                 }
@@ -496,6 +496,7 @@ public partial class TeamTicketManager
                 sub = "WAITING FOR PLAYERS  " + ConnectedPlayers + " / " + Mathf.Max(1, minPlayersToStart)
                     + "   |   NOTHING COUNTS YET";
                 titleColor = new Color(1f, 0.85f, 0.4f);
+                if (TestRange.On) (title, sub) = ("TEST RANGE", "WALK UP TO AN ELITE TO BE HIM   |   ESC FOR ANY OTHER CLASS OR GUN");
                 break;
 
             case RoundPhase.PreRound:

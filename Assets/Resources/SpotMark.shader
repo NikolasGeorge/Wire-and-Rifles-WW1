@@ -3,7 +3,7 @@
 // but there.
 Shader "WireAndWarfare/SpotMark"
 {
-    Properties { _FontTex ("Font", 2D) = "white" {} }
+    Properties { _FontTex ("Font", 2D) = "white" {} _IconTex ("Class signs, as distances", 2D) = "black" {} }
 
     SubShader
     {
@@ -42,6 +42,7 @@ Shader "WireAndWarfare/SpotMark"
             #pragma fragment Paint
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             TEXTURE2D(_FontTex); SAMPLER(sampler_FontTex);
+            TEXTURE2D(_IconTex); SAMPLER(sampler_IconTex);
             struct Corner { float4 at : POSITION; float4 colour : COLOR; float3 uv : TEXCOORD0; };
             struct Spot { float4 at : SV_POSITION; float4 colour : COLOR; float3 uv : TEXCOORD0; };
 
@@ -56,9 +57,12 @@ Shader "WireAndWarfare/SpotMark"
 
             half4 Paint(Spot i) : SV_Target
             {
-                // z 1 = a letter out of the font, 0 = plain.
+                // z 1 = a letter out of the font; 2 and more = a class's sign, its edge where the
+                // picture is as high as the rest of it.
                 half letter = SAMPLE_TEXTURE2D(_FontTex, sampler_FontTex, i.uv.xy).a;
-                return half4(i.colour.rgb, i.colour.a * lerp(1, letter, i.uv.z));
+                float deep = SAMPLE_TEXTURE2D(_IconTex, sampler_IconTex, i.uv.xy).a, soft = max(fwidth(deep) * 0.7, 0.002);
+                float sign = smoothstep(-soft, soft, deep - (i.uv.z - 2));
+                return half4(i.colour.rgb, i.colour.a * (i.uv.z > 1.5 ? sign : letter));
             }
             ENDHLSL
         }

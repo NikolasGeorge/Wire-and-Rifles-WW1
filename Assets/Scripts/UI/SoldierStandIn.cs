@@ -138,6 +138,7 @@ public sealed class SoldierStandIn
 
         driver = animator.gameObject.AddComponent<SoldierAnimationDriver>();
         driver.animator = animator;
+        driver.alwaysShown = true;
         driver.movementRoot = root.transform;
         driver.poseSource = () => pose;
         driver.crouchDrop = man.CrouchDrop;
@@ -147,7 +148,12 @@ public sealed class SoldierStandIn
         SoldierLooks looks = SoldierLookRules.Get(man.Class, man.Seed, true);
         looks.Tool = man.DigTool;
         SoldierKit.Dress(clone, animator, loose, man.Team, looks, driver);
-        SoldierKit.FitMask(clone, loose, man.Team, animator, () => SoldierPoseRules.IsMasked(pose));
+        SoldierKit.FitMask(clone, loose, man.Team, animator, () => SoldierPoseRules.IsMasked(pose) || EliteRules.Get(man.Elite).GasProof);
+
+        if (man.Elite != EliteKind.None)
+        {
+            SoldierKit.DressElite(clone, animator, loose, man.Team, man.Elite, driver);
+        }
 
         foreach (Renderer part in clone.GetComponentsInChildren<Renderer>(true))
         {
@@ -182,6 +188,13 @@ public sealed class SoldierStandIn
 
         while (nextAct < man.Acts.Count && man.Acts[nextAct].Time < time)
         {
+            SoldierAct before = man.Acts[nextAct];
+
+            if (before.Kind == SoldierActKind.Burn)
+            {
+                Burn(before.Time + before.Seconds - time, before.Flag);
+            }
+
             nextAct++;
         }
     }
@@ -205,6 +218,11 @@ public sealed class SoldierStandIn
             WeaponVisuals.Dress(model, firstPerson);
         }
 
+        if (model != null)
+        {
+            if (PlayerClasses.HasBayonet(Man.Class, Man.Weapon)) Bayonet.Fix(model.transform, world.grips, Man.Team);
+        }
+
         // The clip for his hand now, not at his first reload: it has to be
         // among the parts that are hidden from the world of today.
         if (model != null && world.grips != null && world.grips.valid && world.grips.load)
@@ -213,7 +231,7 @@ public sealed class SoldierStandIn
         }
 
         driver.SetItem(2, visuals.GetItem(WeaponVisuals.GrenadeItemId(Man.Grenade)));
-        driver.SetItem(3, visuals.GetItem(LoadoutData.GetDigToolName(Man.DigTool)));
+        driver.SetItem(3, visuals.GetItem(WeaponVisuals.ToolItemId(Man.DigTool, Man.Team)));
         driver.SetItem(4, visuals.GetItem(WeaponVisuals.EquipmentItemId(Man.Equipment1, Man.Team, Man.Class)));
         driver.SetItem(5, visuals.GetItem(WeaponVisuals.EquipmentItemId(Man.Equipment2, Man.Team, Man.Class)));
     }
@@ -246,6 +264,9 @@ public sealed class SoldierStandIn
                 case SoldierActKind.Reload:
                     driver.PlayReload(act.Seconds, act.Number, act.Flag);
                     break;
+                case SoldierActKind.ReloadStopped:
+                    driver.StopReload();
+                    break;
                 case SoldierActKind.Throw:
                     driver.PlayThrow();
                     break;
@@ -254,6 +275,9 @@ public sealed class SoldierStandIn
                     break;
                 case SoldierActKind.Hands:
                     driver.PlayHands((HeldAction)act.Number);
+                    break;
+                case SoldierActKind.Burn:
+                    Burn(act.Seconds, act.Flag);
                     break;
                 case SoldierActKind.Fall:
                     Fall(act.Number, act.Turn, time);
@@ -296,6 +320,33 @@ public sealed class SoldierStandIn
     {
         GameObject gun = driver.HeldInstance(SoldierPoseRules.HeldSlot(pose));
         return MuzzleFlash.TipOf(gun, ahead, Head.position + ahead * 0.8f);
+    }
+
+    // Flames, his flamethrower's and those on him: drawn with him, in the film alone.
+    public void Flame(Vector3 ahead)
+    {
+        Vector3 mouth = Muzzle(ahead);
+        bool stopped = Physics.Raycast(mouth, ahead, out RaycastHit wall, WeaponProfiles.FlameRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        FlameJet jet = FlameJet.Feed(Gun, mouth, ahead, stopped ? wall.distance : WeaponProfiles.FlameRange, false, Man.Team, true);
+
+        if (jet != null)
+        {
+            foreach (Renderer part in jet.GetComponentsInChildren<Renderer>(true)) OnFilm(part);
+        }
+    }
+
+    private void Burn(float seconds, bool allied)
+    {
+        OnFilm(BodyFireFx.Attach(root.transform, seconds, allied ? Team.AlliedPowers : Team.CentralPowers, () => !HasFallen, true));
+    }
+
+    private void OnFilm(Renderer part)
+    {
+        if (part != null)
+        {
+            part.forceRenderingOff = true;
+            Parts.Add(part);
+        }
     }
 
     // What his flash hangs on.

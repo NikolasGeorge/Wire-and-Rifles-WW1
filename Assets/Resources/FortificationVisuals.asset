@@ -19,6 +19,8 @@ MonoBehaviour:
   ammoCrate: {fileID: 4790789092583090708, guid: 8c1377a9cb890e944973f5e2f7cb198b, type: 3}
   medCrate: {fileID: 411877907298529762, guid: a6617ec9646d5734cbad18f11096f30b, type: 3}
   toolbox: {fileID: 1587054724484091392, guid: 7217f79c126c7c24bbc576c953e6655d, type: 3}
+  ammoShut: {fileID: 1135143958855507726, guid: 92bf01a691081db4a8f3131fcb2d6d6d, type: 3}
+  medShut: {fileID: 5558730943188776549, guid: 514d4d97127179f41bb2ad16b8c22758, type: 3}
   duckBoards: {fileID: 4027121698098277492, guid: ebb69a1645e7c0c4d8104d67cf30294b, type: 3}
   corrugatedRoof: {fileID: 1059767053487780986, guid: 8dacea61dd1317049831c5e01b4db2b7, type: 3}
   roofIron: {fileID: 2100000, guid: 614d1eaf605f53c4485e33e76d402be1, type: 2}

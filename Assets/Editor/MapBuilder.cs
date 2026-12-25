@@ -510,12 +510,15 @@ public static partial class MapBuilder
         PlaceLightRailway(root.transform);
         SettleHanging(root.transform);
         PlaceSpentCases(root.transform);
+        PlaceTankRest(root.transform);
         WalkOverLooseShells(root.transform);
         FollowTheGround(root.transform);
         PlaceTrenchSigns(root.transform);
         PlacePuddles(root.transform);
         PlaceRats(root.transform);
+        PlaceEliteKits(root.transform);
         MapHandEdits.Finish(root, report);
+        DressNature(root.transform);
         WalkOverLooseShells(root.transform);    // and those put there by hand
         BakeDigLimits(digging, true);   // again round what the user has moved
         CheckBounds(bounds);
@@ -530,6 +533,7 @@ public static partial class MapBuilder
         CheckFiringLanes();
         CheckCoveredWays();
         PlaceGarrison(scene, root.transform);
+        CheckEliteKits(root.transform);
 
         report.AppendLine("Existing pack objects given colliders: " + fixedExisting);
         EditorSceneManager.MarkSceneDirty(scene);
@@ -1440,10 +1444,11 @@ public static partial class MapBuilder
         TerrainLayer grass = MakeLayer("Map_Grass", PackFolder + "/Terrain/Ground_02.terrainlayer", 7f);
         TerrainLayer mud = MakeLayer("Map_Mud", PackFolder + "/Terrain/Ground_01.terrainlayer", 6f);
         TerrainLayer dirt = MakeLayer("Map_Dirt", PackFolder + "/Terrain/Ground_03.terrainlayer", 5f);
-        data.terrainLayers = new[] { grass, mud, dirt };
+        data.terrainLayers = new[] { grass, mud, dirt, WetLayer() };
         data.alphamapResolution = AlphaRes;
 
-        float[,,] maps = new float[AlphaRes, AlphaRes, 3];
+        float[,,] maps = new float[AlphaRes, AlphaRes, 4];
+        float[,] hollows = Hollows(data);
         Vector3 origin = terrain.transform.position;
 
         for (int az = 0; az < AlphaRes; az++)
@@ -1551,9 +1556,11 @@ public static partial class MapBuilder
                 g *= 1f - d;
                 m *= 1f - d;
                 float sum = g + m + d;
-                maps[az, ax, 0] = g / sum;
-                maps[az, ax, 1] = m / sum;
-                maps[az, ax, 2] = d / sum;
+                float wet = WetShare(x, z, hollows[az, ax], m / sum, d / sum), left = (1f - wet) / sum;
+                maps[az, ax, 0] = g * left;
+                maps[az, ax, 1] = m * left;
+                maps[az, ax, 2] = d * left;
+                maps[az, ax, 3] = wet;
             }
         }
 
@@ -2836,7 +2843,7 @@ public static partial class MapBuilder
         report.AppendLine("Canal ramps (top end): " + string.Join(", ", where));
     }
 
-    // Muddy standing water: dark, glossy, opaque.
+    // Muddy standing water (Shaders/Stream), dark where it is deep.
     private static Material CanalWaterMaterial()
     {
         string path = LayerFolder + "/CanalWater.mat";
@@ -2844,19 +2851,18 @@ public static partial class MapBuilder
 
         if (water == null)
         {
-            Shader lit = Shader.Find("Universal Render Pipeline/Lit");
-
-            if (lit == null)
-            {
-                return null;
-            }
-
             // Set only when first made: after that it is yours to tune.
-            water = new Material(lit);
+            water = new Material(Shader.Find("Wire and Warfare/Stream"));
             water.SetColor("_BaseColor", new Color(0.16f, 0.17f, 0.12f));
-            water.SetFloat("_Smoothness", 0.93f);
-            water.SetFloat("_Metallic", 0f);
             AssetDatabase.CreateAsset(water, path);
+        }
+        else if (water.shader.name != "Wire and Warfare/Stream")
+        {
+            Color deep = water.GetColor("_BaseColor");      // as it was
+            water.shader = Shader.Find("Wire and Warfare/Stream");
+            water.renderQueue = -1;
+            water.SetColor("_BaseColor", deep);
+            EditorUtility.SetDirty(water);
         }
 
         return water;

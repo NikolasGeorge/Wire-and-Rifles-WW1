@@ -39,6 +39,11 @@ public class SoldierEyes : MonoBehaviour
 
     private void OnDisable() => all.Remove(this);
 
+    public EyeLook Look => now;
+    public bool Blinking => Time.time < blinkEnds;
+
+    public static SoldierEyes Of(SoldierAnimationDriver man) => all.Find(e => e.driver == man);
+
     // A shell or a grenade went off.
     public static void Blast(Vector3 at, float radius)
     {

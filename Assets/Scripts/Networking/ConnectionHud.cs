@@ -169,6 +169,7 @@ public class ConnectionHud : MonoBehaviour
         else if (args.ConnectionState == LocalConnectionState.Stopped)
         {
             hosting = false;
+            TestRange.End();
             joinStatus = JoinStatus.Failed;
             statusMessage = "Couldn't host: UDP port " + defaultPort + " is in use on this PC. Another copy of the game " +
                 "or a server is probably running. Close it, or join it with the address localhost.";
@@ -223,11 +224,22 @@ public class ConnectionHud : MonoBehaviour
         JoinAuthenticator.ClientPassword = password;
     }
 
-    private void Host(NetworkManager networkManager)
+    // range: the test range, for him alone (TestRange).
+    private void Host(NetworkManager networkManager, bool range = false)
     {
         GameSettings.SetPlayerName(nameInput);
         SavePassword();
         JoinAuthenticator.ServerPassword = passwordInput;
+        TestRange.End();
+
+        if (range)
+        {
+            // Nobody else knows it, and it is not kept.
+            JoinAuthenticator.ServerPassword = System.Guid.NewGuid().ToString("N");
+            JoinAuthenticator.ClientPassword = JoinAuthenticator.ServerPassword;
+            TestRange.Begin();
+        }
+
         joinStatus = JoinStatus.Idle;
         statusMessage = "";
         connectedTo = "";
@@ -242,6 +254,7 @@ public class ConnectionHud : MonoBehaviour
 
     private void Join(NetworkManager networkManager)
     {
+        TestRange.End();
         GameSettings.SetPlayerName(nameInput);
         SavePassword();
 
@@ -405,7 +418,11 @@ public class ConnectionHud : MonoBehaviour
             // Details only while the cursor is free, never over gameplay.
             if (Cursor.visible || PauseMenu.IsOpen)
             {
-                if (serverStarted)
+                if (TestRange.On)
+                {
+                    DrawRangeInfo(networkManager);
+                }
+                else if (serverStarted)
                 {
                     DrawHostInfo();
                 }
@@ -476,6 +493,12 @@ public class ConnectionHud : MonoBehaviour
             GUIUtility.ExitGUI();
         }
 
+        if (GUILayout.Button("Test range (just you: try the elites and every gun)", GUILayout.Height(28f)))
+        {
+            Host(networkManager, true);
+            GUIUtility.ExitGUI();
+        }
+
         GUI.enabled = previousEnabled;
 
         GUILayout.Space(8f);
@@ -531,6 +554,21 @@ public class ConnectionHud : MonoBehaviour
             joinStatus = JoinStatus.Idle;
             userDisconnected = true;
             networkManager.ClientManager.StopConnection();
+            GUIUtility.ExitGUI();
+        }
+
+        GUILayout.EndVertical();
+    }
+
+    private void DrawRangeInfo(NetworkManager networkManager)
+    {
+        GUILayout.BeginVertical(GUI.skin.box);
+        GUILayout.Label("TEST RANGE: only you are here. Pick any class and gun and deploy. The elites of both sides stand in two rows: " +
+            "walk up to one and press " + GameSettings.DisplayName(GameAction.Interact) + " to be him. Ammunition fills up by itself.", infoStyle);
+
+        if (networkManager.ClientManager.Connection.FirstObject != null && GUILayout.Button("Another class or gun", GUILayout.Height(35f)))
+        {
+            TestRange.ToDeployScreen();
             GUIUtility.ExitGUI();
         }
 

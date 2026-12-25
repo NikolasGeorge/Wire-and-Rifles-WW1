@@ -210,7 +210,8 @@ public partial class PlayerController : NetworkBehaviour
 
         float lookSpeed = LookSpeed;
 
-        transform.Rotate(Vector3.up * mouseDelta.x * lookSpeed);
+        float turn = mouseDelta.x * lookSpeed;
+        transform.Rotate(Vector3.up * (BayonetCharge.Busy ? ChargeRules.Turn(turn, Time.deltaTime) : turn));
 
         pitch -= mouseDelta.y * lookSpeed;
         pitch = Mathf.Clamp(pitch, minPitch, maxPitch);
@@ -246,6 +247,15 @@ public partial class PlayerController : NetworkBehaviour
         if (GameSettings.Held(GameAction.MoveRight)) moveInput.x += 1f;
         if (GameSettings.Held(GameAction.MoveLeft)) moveInput.x -= 1f;
 
+        // A bayonet charge runs by itself; with the blade in his man he stands.
+        BayonetCharge charge = BayonetCharge.Local;
+        bool charging = charge != null && charge.Charging, rooted = charge != null && charge.Rooted;
+
+        if (charging || rooted)
+        {
+            moveInput = rooted ? Vector2.zero : new Vector2(moveInput.x * ChargeRules.SideShare, 1f);
+        }
+
         moveInput = Vector2.ClampMagnitude(moveInput, 1f);
 
         currentMoveInput = moveInput;
@@ -277,7 +287,7 @@ public partial class PlayerController : NetworkBehaviour
             sprintInputHeld = GameSettings.Held(GameAction.Sprint);
         }
 
-        isSprinting = sprintInputHeld && isMoving && !isCrouching;
+        isSprinting = (charging || sprintInputHeld && (charge == null || !charge.Winded)) && isMoving && !isCrouching;
 
         if (wasSprinting && !isSprinting)
         {
@@ -302,6 +312,17 @@ public partial class PlayerController : NetworkBehaviour
         if (Time.time < environmentBoostUntil)
         {
             currentSpeed *= environmentBoostMultiplier;
+        }
+
+        if (charging)
+        {
+            currentSpeed *= ChargeRules.SpeedFactor;
+        }
+
+        // The whistle, morphine.
+        if (boosts != null || TryGetComponent(out boosts))
+        {
+            currentSpeed *= boosts.SpeedBoost;
         }
 
         // Airborne control is halved: you commit to a jump rather than
@@ -330,7 +351,7 @@ public partial class PlayerController : NetworkBehaviour
             return;
         }
 
-        if (grounded && !isCrouching && GameSettings.Pressed(GameAction.Jump))
+        if (grounded && !isCrouching && !rooted && GameSettings.Pressed(GameAction.Jump))
         {
             verticalVelocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);
         }
@@ -409,7 +430,7 @@ public partial class PlayerController : NetworkBehaviour
             }
         }
 
-        bool wantsCrouch = GameSettings.Held(GameAction.Crouch);
+        bool wantsCrouch = GameSettings.Held(GameAction.Crouch) && !BayonetCharge.Busy;
 
         if (wantsCrouch && !isCrouching)
         {
@@ -433,8 +454,22 @@ public partial class PlayerController : NetworkBehaviour
                 : standCameraLocalY;
 
             Vector3 cameraLocal = playerCamera.transform.localPosition;
-            cameraLocal.y = Mathf.Lerp(cameraLocal.y, targetY, Time.deltaTime * crouchCameraLerpSpeed);
+            cameraLocal.y = Mathf.Lerp(cameraLocal.y - cameraLift, targetY, Time.deltaTime * crouchCameraLerpSpeed) + cameraLift;
             playerCamera.transform.localPosition = cameraLocal;
+        }
+    }
+
+    // The trench periscope: he sees from so many metres over his own eyes (BinocularView).
+    private float cameraLift;
+
+    public float CameraLift
+    {
+        get => cameraLift;
+        set
+        {
+            if (playerCamera == null || value == cameraLift) return;
+            playerCamera.transform.localPosition += Vector3.up * (value - cameraLift);
+            cameraLift = value;
         }
     }
 
@@ -529,6 +564,7 @@ public partial class PlayerController : NetworkBehaviour
     // and multiply out, rather than one silently overwriting the other.
     private float environmentBoostMultiplier = 1f;
     private float environmentBoostUntil;
+    private PlayerNetworkSetup boosts;
 
     public void ApplyEnvironmentSpeedBoost(float multiplier, float duration = 0.25f)
     {
@@ -605,7 +641,8 @@ public partial class PlayerController : NetworkBehaviour
     // the server for hit checks (ServerValidation.DistanceToRecentBody).
     public PositionHistory ServerHistory { get; private set; }
 
-    private float ServerMaxSpeed => sprintSpeed * ServerFastestBoost * serverSpeedTolerance;
+    private float ServerMaxSpeed => sprintSpeed * ServerFastestBoost * serverSpeedTolerance
+        * (boosts != null || TryGetComponent(out boosts) ? boosts.ServerSpeedBoost * boosts.ServerChargeSpeed : 1f);
 
     private float ServerMaxBudget => ServerMaxSpeed * serverMoveBurstSeconds + ServerBudgetSlackMeters;
 

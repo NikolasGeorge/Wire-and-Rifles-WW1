@@ -289,7 +289,9 @@ public class StrikeCaller : MonoBehaviour
 
     private void DrawMenu()
     {
-        const float tileWidth = 210f, tileHeight = 190f, gap = 8f, pad = 14f, header = 50f;
+        const float tileWidth = 210f, tileHeight = 190f, gap = 8f, pad = 14f, title = 50f;
+        int officers = setup != null ? FortificationManager.Instance.OfficersOn(setup.AssignedTeam) : 1;
+        float header = officers > 1 ? title + 22f : title;
         const int columns = 3;
         int rows = Mathf.CeilToInt(StrikeRules.MenuSlots / (float)columns);
         float width = columns * tileWidth + (columns - 1) * gap + pad * 2f;
@@ -297,7 +299,13 @@ public class StrikeCaller : MonoBehaviour
         Rect panel = new Rect((GuiScale.Width - width) * 0.5f, (GuiScale.Height - height) * 0.5f, width, height);
         GuiScale.RoundedBox(panel, new Color(0.06f, 0.05f, 0.04f, 0.9f), 6f);
         GuiScale.RoundedBox(panel, new Color(0.55f, 0.48f, 0.36f, 0.9f), 6f, 2f);
-        GUI.Label(new Rect(panel.x, panel.y + 6f, width, header - 8f), "FIRE SUPPORT", GuiFonts.Heading(Style(26, TextAnchor.MiddleCenter, Cream)));
+        GUI.Label(new Rect(panel.x, panel.y + 6f, width, title - 8f), "FIRE SUPPORT", GuiFonts.Heading(Style(26, TextAnchor.MiddleCenter, Cream)));
+
+        if (officers > 1)
+        {
+            GUI.Label(new Rect(panel.x, panel.y + title - 4f, width, 20f), officers + " OFFICERS ON YOUR SIDE: YOUR COOLDOWNS +"
+                + Mathf.RoundToInt((StrikeRules.CooldownFactor(officers) - 1f) * 100f) + "%", Style(14, TextAnchor.MiddleCenter, Cream));
+        }
 
         for (int i = 0; i < StrikeRules.MenuSlots; i++)
         {

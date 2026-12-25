@@ -12,7 +12,7 @@ using UnityEngine.Rendering;
 //   - Class strip and loadout bar along the bottom, DEPLOY bottom-right.
 // First join shows a team pick; after that the team is remembered (CHANGE
 // TEAM bottom-left). Loadout choices persist per class (LoadoutData).
-public class ClassSelectHud : MonoBehaviour
+public partial class ClassSelectHud : MonoBehaviour
 {
     private static readonly PlayerClass[] ClassOrder =
     {
@@ -444,78 +444,7 @@ public class ClassSelectHud : MonoBehaviour
         DrawOpenDropdownList();
     }
 
-    // ---- Screen 1: team selection ----
-
-    private void DrawTeamScreen()
-    {
-        GUI.color = new Color(0f, 0f, 0f, 0.65f);
-        GUI.DrawTexture(new Rect(0f, 0f, GuiScale.Width, GuiScale.Height), Texture2D.whiteTexture);
-        GUI.color = Color.white;
-
-        GUIStyle titleStyle = GuiFonts.Heading(new GUIStyle(GUI.skin.label)
-        {
-            alignment = TextAnchor.MiddleCenter,
-            fontSize = 44,
-            fontStyle = FontStyle.Bold
-        });
-        titleStyle.normal.textColor = Color.white;
-
-        GUI.Label(new Rect(0f, GuiScale.Height * 0.26f, GuiScale.Width, 48f), "WIRE AND WARFARE", titleStyle);
-
-        GUIStyle subtitleStyle = GuiFonts.Typed(new GUIStyle(titleStyle) { fontSize = 18, fontStyle = FontStyle.Normal });
-        subtitleStyle.normal.textColor = new Color(1f, 1f, 1f, 0.75f);
-        GUI.Label(new Rect(0f, GuiScale.Height * 0.26f + 52f, GuiScale.Width, 26f), "SELECT YOUR TEAM", subtitleStyle);
-
-        const float buttonWidth = 300f;
-        const float buttonHeight = 80f;
-        const float spacing = 40f;
-
-        float y = GuiScale.Height * 0.45f;
-        float x = (GuiScale.Width - buttonWidth * 2f - spacing) * 0.5f;
-
-        GUIStyle buttonStyle = new GUIStyle(GUI.skin.button)
-        {
-            fontSize = 20,
-            fontStyle = FontStyle.Bold,
-            alignment = TextAnchor.MiddleCenter,
-            richText = true
-        };
-
-        GetTeamSizes(out int allied, out int central);
-        int maxImbalance = ClassSpawnManager.Instance != null ? ClassSpawnManager.Instance.maxTeamImbalance : -1;
-        bool alliedOpen = TeamBalanceRules.CanJoin(allied, central, maxImbalance);
-        bool centralOpen = TeamBalanceRules.CanJoin(central, allied, maxImbalance);
-
-        // A zero-gap setting can close both; then let the server place them.
-        if (!alliedOpen && !centralOpen)
-        {
-            alliedOpen = true;
-            centralOpen = true;
-        }
-
-        bool previousEnabled = GUI.enabled;
-
-        GUI.enabled = previousEnabled && alliedOpen;
-
-        if (GUI.Button(new Rect(x, y, buttonWidth, buttonHeight), TeamButtonLabel("ALLIED POWERS", Team.AlliedPowers, allied, alliedOpen), buttonStyle))
-        {
-            selectedTeam = Team.AlliedPowers;
-            teamConfirmed = true;
-            selectedSpawnIndex = ClosestSpawn;
-        }
-
-        GUI.enabled = previousEnabled && centralOpen;
-
-        if (GUI.Button(new Rect(x + buttonWidth + spacing, y, buttonWidth, buttonHeight),
-            TeamButtonLabel("CENTRAL POWERS", Team.CentralPowers, central, centralOpen), buttonStyle))
-        {
-            selectedTeam = Team.CentralPowers;
-            teamConfirmed = true;
-            selectedSpawnIndex = ClosestSpawn;
-        }
-
-        GUI.enabled = previousEnabled;
-    }
+    // ---- Team sizes ----
 
     // Team sizes as the scoreboard knows them, not counting this player, so
     // switching sides is judged the same way the server judges it.
@@ -534,44 +463,6 @@ public class ClassSelectHud : MonoBehaviour
         int me = manager.ClientManager.Connection.ClientId;
         allied = manager.CountTeam(Team.AlliedPowers, me);
         central = manager.CountTeam(Team.CentralPowers, me);
-    }
-
-    private static string TeamButtonLabel(string teamName, Team team, int players, bool open)
-    {
-        string count = players == 1 ? "1 player" : players + " players";
-        string role = TeamTicketManager.Instance != null ? TeamTicketManager.Instance.RoleLabel(team) : "";
-
-        return teamName + "\n<size=14>" + (role.Length > 0 ? role + " - " : "")
-            + (open ? count : "FULL (" + count + ")") + "</size>";
-    }
-
-    // ---- Deploy screen chrome ----
-
-    private void DrawTopBar()
-    {
-        GUI.color = new Color(0f, 0f, 0f, 0.55f);
-        GUI.DrawTexture(new Rect(0f, 0f, GuiScale.Width, 44f), Texture2D.whiteTexture);
-        GUI.color = Color.white;
-
-        GUIStyle nameStyle = GuiFonts.Heading(new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 18,
-            fontStyle = FontStyle.Bold,
-            alignment = TextAnchor.MiddleLeft
-        });
-        nameStyle.normal.textColor = Color.white;
-
-        string teamName = selectedTeam == Team.AlliedPowers ? "ALLIED POWERS" : "CENTRAL POWERS";
-        GUI.Label(new Rect(20f, 0f, 600f, 44f), "WIRE AND WARFARE   |   " + teamName, nameStyle);
-
-        GUIStyle hintStyle = GuiFonts.Typed(new GUIStyle(nameStyle)
-        {
-            alignment = TextAnchor.MiddleRight,
-            fontSize = 13,
-            fontStyle = FontStyle.Normal
-        });
-        hintStyle.normal.textColor = new Color(1f, 1f, 1f, 0.7f);
-        GUI.Label(new Rect(GuiScale.Width - 420f, 0f, 400f, 44f), "CLICK A MARKER ON THE MAP TO PICK YOUR SPAWN", hintStyle);
     }
 
     // Objectives and the team base as clickable markers projected onto the
@@ -841,119 +732,7 @@ public class ClassSelectHud : MonoBehaviour
         return true;
     }
 
-    // ---- Bottom panel: classes + loadout ----
-
-    private void DrawBottomPanel()
-    {
-        float panelTop = GuiScale.Height - 150f;
-
-        GUI.color = new Color(0f, 0f, 0f, 0.7f);
-        GUI.DrawTexture(new Rect(0f, panelTop, GuiScale.Width, 150f), Texture2D.whiteTexture);
-        GUI.color = Color.white;
-
-        DrawClassStrip(panelTop + 10f);
-        DrawLoadoutStrip(panelTop + 58f);
-        DrawKitLine(panelTop + 100f);
-    }
-
-    private void DrawClassStrip(float y)
-    {
-        const float buttonWidth = 128f;
-        const float buttonHeight = 36f;
-        const float spacing = 6f;
-
-        float totalWidth = ClassOrder.Length * (buttonWidth + spacing) - spacing;
-        float x = (GuiScale.Width - totalWidth) * 0.5f;
-
-        for (int i = 0; i < ClassOrder.Length; i++)
-        {
-            PlayerClass playerClass = ClassOrder[i];
-            bool isSelected = playerClass == selectedClass;
-
-            GUIStyle style = new GUIStyle(GUI.skin.button)
-            {
-                fontSize = isSelected ? 15 : 13,
-                fontStyle = isSelected ? FontStyle.Bold : FontStyle.Normal,
-                alignment = TextAnchor.MiddleCenter
-            };
-
-            if (isSelected)
-            {
-                style.normal.textColor = Color.white;
-            }
-
-            Rect rect = new Rect(x + i * (buttonWidth + spacing), y, buttonWidth, buttonHeight);
-
-            string label = (isSelected ? "✚ " : "") + PlayerClasses.Get(playerClass).displayName.ToUpper();
-
-            if (GUI.Button(rect, label, style))
-            {
-                SelectClass(playerClass);
-            }
-        }
-    }
-
-    // Dropdown geometry, shared by the header row and the open option list.
-    private void GetDropdownRect(int id, out Rect rect)
-    {
-        float y = GuiScale.Height - 92f;
-        float x = (GuiScale.Width - 862f) * 0.5f;
-
-        switch (id)
-        {
-            case 1: rect = new Rect(x, y, 210f, 32f); break;
-            case 2: rect = new Rect(x + 218f, y, 190f, 32f); break;
-            case 5: rect = new Rect(x + 416f, y, 130f, 32f); break;
-            case 3: rect = new Rect(x + 554f, y, 150f, 32f); break;
-            default: rect = new Rect(x + 712f, y, 150f, 32f); break;
-        }
-    }
-
-    // Option labels for a dropdown in the current state.
-    private List<string> GetDropdownOptions(int id)
-    {
-        List<string> options = new List<string>();
-
-        switch (id)
-        {
-            case 1:
-                WeaponId[] weapons = PlayerClasses.Get(selectedClass).weaponOptions;
-
-                foreach (WeaponId weapon in weapons)
-                {
-                    options.Add(WeaponProfiles.Get(weapon).displayName);
-                }
-
-                break;
-
-            case 2:
-                foreach (GrenadeType grenade in LoadoutData.AssaultGrenadePool)
-                {
-                    options.Add(LoadoutData.GetGrenadeName(grenade));
-                }
-
-                break;
-
-            case 3:
-            case 4:
-                foreach (EquipmentType equipment in EquipmentChoices(id))
-                {
-                    options.Add(LoadoutData.GetEquipmentName(equipment));
-                }
-
-                break;
-
-            case 5:
-                foreach (DigTool tool in LoadoutData.GetDigToolPool(selectedClass))
-                {
-                    options.Add(LoadoutData.GetDigToolName(tool));
-                }
-
-                break;
-        }
-
-        return options;
-    }
+    // ---- Loadout (drawn in ClassSelectHud.Panel) ----
 
     private void ApplyDropdownChoice(int id, int optionIndex)
     {
@@ -1001,167 +780,9 @@ public class ClassSelectHud : MonoBehaviour
         return choices;
     }
 
-    // The selected class's slot-4 options (empty when its kit is locked).
-    private EquipmentType[] EquipmentPool()
-    {
-        return LoadoutData.GetEquipmentPool(selectedClass) ?? System.Array.Empty<EquipmentType>();
-    }
+    private EquipmentType[] EquipmentPool() => LoadoutData.GetEquipmentPool(selectedClass);
 
-    private void DrawLoadoutStrip(float y)
-    {
-        bool customizable = PlayerClasses.Get(selectedClass).customizableLoadout;
-        WeaponId[] weapons = PlayerClasses.Get(selectedClass).weaponOptions;
-
-        if (weapons == null || weapons.Length == 0)
-        {
-            return;
-        }
-
-        loadout.weaponIndex = Mathf.Clamp(loadout.weaponIndex, 0, weapons.Length - 1);
-
-        GUIStyle buttonStyle = new GUIStyle(GUI.skin.button)
-        {
-            fontSize = 12,
-            alignment = TextAnchor.MiddleCenter
-        };
-
-        DrawDropdownHeader(1, "WEAPON: " + WeaponProfiles.Get(weapons[loadout.weaponIndex]).displayName,
-            weapons.Length > 1, buttonStyle);
-        DrawDropdownHeader(2, "GRENADE: " + LoadoutData.GetGrenadeName(loadout.grenade), customizable, buttonStyle);
-        // The digging tool is a choice only for the Engineer; slot 4's item
-        // whenever the class has a pool, even if the rest of its kit is
-        // locked.
-        DrawDropdownHeader(5, LoadoutData.GetDigToolName(loadout.digTool),
-            LoadoutData.GetDigToolPool(selectedClass).Length > 1, buttonStyle);
-        DrawDropdownHeader(3, LoadoutData.GetEquipmentName(loadout.equipment1),
-            EquipmentPool().Length > 0, buttonStyle);
-        DrawDropdownHeader(4, LoadoutData.GetEquipmentName(loadout.equipment2), customizable, buttonStyle);
-    }
-
-    private void DrawDropdownHeader(int id, string label, bool interactable, GUIStyle style)
-    {
-        GetDropdownRect(id, out Rect rect);
-
-        // The open dropdown's header stays clickable (to close it); other
-        // controls are disabled while any dropdown is open.
-        GUI.enabled = interactable && (openDropdown == 0 || openDropdown == id);
-
-        string suffix = interactable ? (openDropdown == id ? "  ▾" : "  ▴") : "";
-
-        if (GUI.Button(rect, label + suffix, style))
-        {
-            openDropdown = openDropdown == id ? 0 : id;
-        }
-
-        GUI.enabled = openDropdown == 0;
-    }
-
-    // The open dropdown's option list, drawn last so it sits on top of the
-    // panel. Opens upward from its header.
-    private void DrawOpenDropdownList()
-    {
-        if (openDropdown == 0)
-        {
-            return;
-        }
-
-        GetDropdownRect(openDropdown, out Rect header);
-        List<string> options = GetDropdownOptions(openDropdown);
-
-        const float rowHeight = 30f;
-        float listHeight = options.Count * rowHeight;
-        Rect listRect = new Rect(header.x, header.y - listHeight - 4f, header.width, listHeight);
-
-        GUI.color = new Color(0f, 0f, 0f, 0.9f);
-        GUI.DrawTexture(new Rect(listRect.x - 2f, listRect.y - 2f, listRect.width + 4f, listRect.height + 4f),
-            Texture2D.whiteTexture);
-        GUI.color = Color.white;
-
-        GUIStyle optionStyle = new GUIStyle(GUI.skin.button)
-        {
-            fontSize = 12,
-            alignment = TextAnchor.MiddleLeft
-        };
-
-        for (int i = 0; i < options.Count; i++)
-        {
-            Rect row = new Rect(listRect.x, listRect.y + i * rowHeight, listRect.width, rowHeight);
-
-            if (GUI.Button(row, "  " + options[i], optionStyle))
-            {
-                ApplyDropdownChoice(openDropdown, i);
-                openDropdown = 0;
-            }
-        }
-    }
-
-    private void DrawKitLine(float y)
-    {
-        GUIStyle style = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 12,
-            alignment = TextAnchor.MiddleCenter
-        };
-        style.normal.textColor = new Color(1f, 1f, 1f, 0.6f);
-
-        GUI.Label(new Rect(0f, y, GuiScale.Width, 20f), PlayerClasses.Get(selectedClass).description, style);
-    }
-
-    // ---- Deploy / change team ----
-
-    private void DrawDeployButton()
-    {
-        GUIStyle deployStyle = GuiFonts.Heading(new GUIStyle(GUI.skin.button)
-        {
-            fontSize = 22,
-            fontStyle = FontStyle.Bold,
-            alignment = TextAnchor.MiddleCenter
-        });
-
-        Rect rect = new Rect(GuiScale.Width - 240f, GuiScale.Height - 218f, 210f, 54f);
-
-        RoundPhase phase = TeamTicketManager.Phase;
-        bool preRound = phase == RoundPhase.PreRound;
-        bool roundDecided = TeamTicketManager.IsMatchOver || RoundRules.IsRoundDecided(phase);
-
-        string label = "DEPLOY";
-
-        if (roundDecided)
-        {
-            label = "ROUND OVER";
-        }
-        else if (preRound && deployWhenRoundStarts)
-        {
-            int seconds = TeamTicketManager.Instance != null ? TeamTicketManager.Instance.PhaseSecondsRemaining : 0;
-            label = "READY  (" + seconds + ")";
-        }
-
-        bool previousEnabled = GUI.enabled;
-        GUI.enabled = previousEnabled && !roundDecided;
-
-        if (GUI.Button(rect, label, deployStyle))
-        {
-            if (preRound)
-            {
-                // Toggle: a second click un-readies.
-                LoadoutData.Set(selectedClass, loadout);
-                deployWhenRoundStarts = !deployWhenRoundStarts;
-            }
-            else
-            {
-                SendDeploy();
-            }
-        }
-
-        GUI.enabled = previousEnabled;
-
-        if (preRound && !deployWhenRoundStarts && !roundDecided)
-        {
-            GUIStyle hintStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, alignment = TextAnchor.MiddleCenter };
-            hintStyle.normal.textColor = new Color(1f, 1f, 1f, 0.7f);
-            GUI.Label(new Rect(rect.x, rect.y - 22f, rect.width, 20f), "PRESS TO READY UP", hintStyle);
-        }
-    }
+    // ---- Deploy ----
 
     private void SendDeploy()
     {
@@ -1186,20 +807,6 @@ public class ClassSelectHud : MonoBehaviour
         if (TeamTicketManager.SpawnAllowed && teamConfirmed && ClassSpawnManager.Instance != null)
         {
             SendDeploy();
-        }
-    }
-
-    private void DrawChangeTeamButton()
-    {
-        GUIStyle style = new GUIStyle(GUI.skin.button) { fontSize = 12 };
-
-        if (GUI.Button(new Rect(30f, GuiScale.Height - 204f, 130f, 30f), "CHANGE TEAM", style))
-        {
-            teamConfirmed = false;
-            pickedDugout = -1;
-            selectedTeam = Team.Neutral;
-            selectedSpawnIndex = ClosestSpawn;
-            deployWhenRoundStarts = false;
         }
     }
 }

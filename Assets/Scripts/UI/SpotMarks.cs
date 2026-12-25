@@ -4,7 +4,8 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
 
-// The red marks over enemies shown up by a flare. Drawn with the picture itself
+// The red marks over enemies shown up by a flare: the sign of his class (ClassIcons, the
+// user's wish) and how far off he is. Drawn with the picture itself
 // and not on top of it: through walls and ground, but behind every soldier in
 // sight (and the player's own hands and gun), so that a mark never hides a man,
 // and under all of the HUD. Installs itself; not on headless servers.
@@ -13,7 +14,7 @@ public static class SpotMarks
     // Asked right before the player's camera draws; answer with Show.
     public static event System.Action Gather;
 
-    private static readonly List<Vector3> feet = new List<Vector3>();
+    private static readonly List<(Vector3 feet, PlayerClass sign)> marked = new List<(Vector3 feet, PlayerClass sign)>();
     private static readonly List<Renderer> men = new List<Renderer>();
     private static float menFoundAt = -10f;
     private static Material material;
@@ -36,9 +37,9 @@ public static class SpotMarks
         }
     }
 
-    public static void Show(Vector3 at)
+    public static void Show(Vector3 feet, PlayerClass sign)
     {
-        feet.Add(at);
+        marked.Add((feet, sign));
     }
 
     private static void BeforeCamera(ScriptableRenderContext context, Camera camera)
@@ -48,10 +49,10 @@ public static class SpotMarks
             return;
         }
 
-        feet.Clear();
+        marked.Clear();
         Gather();
 
-        if (feet.Count > 0)
+        if (marked.Count > 0)
         {
             Draw(camera);
         }
@@ -93,7 +94,11 @@ public static class SpotMarks
         camera.GetUniversalAdditionalCameraData().scriptableRenderer.EnqueuePass(pass);
     }
 
-    // ---- The marks: a small arrow, and how far off he is ----
+    // ---- The marks: his class, and how far off he is ----
+
+    // Half as wide as it is drawn, in points of the HUD; its outline goes by the distances in
+    // the picture, so it is as wide everywhere.
+    private const float IconSize = 12.5f;
 
     private static readonly List<Vector3> points = new List<Vector3>();
     private static readonly List<Vector3> uvs = new List<Vector3>();
@@ -113,7 +118,7 @@ public static class SpotMarks
         // All on a plane a metre off; how near makes no difference to them.
         float unit = 2f * Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / GuiScale.ReferenceHeight;
 
-        foreach (Vector3 man in feet)
+        foreach ((Vector3 man, PlayerClass sign) in marked)
         {
             Vector3 way = man + Vector3.up * 2.2f - eye.position;
             float ahead = Vector3.Dot(way, eye.forward);
@@ -124,8 +129,8 @@ public static class SpotMarks
             }
 
             Vector3 at = eye.position + way / ahead, right = eye.right * unit, up = eye.up * unit;
-            Arrow(at - up * 1f, right, up, 10.5f, Edge);
-            Arrow(at, right, up, 8f, Red);
+            Sign(at, right, up, sign, 0.17f, Edge);
+            Sign(at, right, up, sign, 0f, Red);
 
             string text = Mathf.RoundToInt(Vector3.Distance(eye.position, man)) + "m";
             const float scale = 13f / fontSize;
@@ -142,8 +147,8 @@ public static class SpotMarks
             foreach (char letter in text)
             {
                 font.GetCharacterInfo(letter, out CharacterInfo info, fontSize, FontStyle.Bold);
-                Letter(at + right * (x + 1f) - up * 21f, right, up, info, scale, Edge);
-                Letter(at + right * x - up * 20f, right, up, info, scale, Red);
+                Letter(at + right * (x + 1f) - up * 26f, right, up, info, scale, Edge);
+                Letter(at + right * x - up * 25f, right, up, info, scale, Red);
                 x += info.advance * scale;
             }
         }
@@ -154,21 +159,24 @@ public static class SpotMarks
         mesh.SetColors(colours);
         mesh.SetTriangles(order, 0);
         material.SetTexture("_FontTex", font.material.mainTexture);
+        material.SetTexture("_IconTex", ClassIcons.Distances());
     }
 
-    private static void Arrow(Vector3 at, Vector3 right, Vector3 up, float size, Color colour)
+    // wider: by how much round its edge, of its half width.
+    private static void Sign(Vector3 at, Vector3 right, Vector3 up, PlayerClass sign, float wider, Color colour)
     {
         int first = points.Count;
-        points.Add(at - right * size + up * size * 0.75f);
-        points.Add(at + right * size + up * size * 0.75f);
-        points.Add(at - up * size * 0.75f);
+        float half = IconSize * ClassIcons.Room;
 
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 4; i++)
         {
-            uvs.Add(Vector3.zero);
+            float x = i > 1 ? 1f : 0f, y = i == 1 || i == 2 ? 1f : 0f;
+            points.Add(at + right * (x * 2f - 1f) * half + up * (y * 2f - 1f) * half);
+            uvs.Add(new Vector3(((int)sign + x) / ClassIcons.Count, y, 2f + ClassIcons.EdgeAt(wider)));
             colours.Add(colour);
-            order.Add(first + i);
         }
+
+        foreach (int corner in new[] { 0, 1, 2, 0, 2, 3 }) order.Add(first + corner);
     }
 
     private static void Letter(Vector3 at, Vector3 right, Vector3 up, CharacterInfo info, float scale, Color colour)

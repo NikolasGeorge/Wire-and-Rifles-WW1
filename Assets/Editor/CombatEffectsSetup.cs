@@ -37,6 +37,70 @@ public static class CombatEffectsSetup
         (WeaponId.Pistol, new[] { ReferenceShot }, 1f, 1f, 0f)
     };
 
+    // The same gun recorded from far off, for other people's shots past 60 m; the shorter ones,
+    // so that a machine gun's echoes do not pile up.
+    private static readonly string[] FarShots = { "ShotGun Shot Far_1", "ShotGun Shot Far_2", "ShotGun Shot Far_3" };
+
+    // What is heard of a bolt, a pump and a reload, picked by measured length and clicks. Loudness
+    // is against the bolt's recording; the moment that counts is the loudest one in each.
+    private const string ReferencePart = "Escuadra-25-Astra Load_2";
+
+    private static readonly (GunSound sound, float loudness, string[] clips)[] Parts =
+    {
+        (GunSound.BoltOpen, 0.8f, new[] { "Glock380 Loading_1" }),
+        (GunSound.ClipIn, 0.8f, new[] { "Glock380 Loading_5" }),
+        (GunSound.BoltShut, 1f, new[] { "Gun Loading_3" }), // was all there was of a reload
+        (GunSound.MagazineOut, 0.7f, new[] { "Smith&Wesson Loading_5" }),
+        (GunSound.MagazineIn, 1f, new[] { "Smith&Wesson Loading_1" }),
+        (GunSound.BreechShut, 1f, new[] { "Gun Loading_3" }),
+        (GunSound.Round, 0.7f, new[] { "ShotGun BulletsOn_1", "ShotGun BulletsOn_2", "ShotGun BulletsOn_4", "ShotGun BulletsOn_6" }),
+        (GunSound.Pump, 1.1f, new[] { "ShotGun Load_3" })
+    };
+
+    private static void SetUpParts(WeaponSounds sounds, float reference, StringBuilder log)
+    {
+        AudioClip[] far = FarShots.Select(name => AssetDatabase.LoadAssetAtPath<AudioClip>(Guns + name + ".wav")).Where(clip => clip != null).ToArray();
+        float farLoudness = FarShots.Average(name => Loudness(Guns + name + ".wav"));
+
+        foreach (WeaponSounds.Gun gun in sounds.guns)
+        {
+            if (gun.fireFar == null || gun.fireFar.Length == 0)
+            {
+                gun.fireFar = far;
+                gun.farVolume = gun.volume * reference / farLoudness;
+            }
+        }
+
+        log.AppendFormat("  far shots: {0}, volume x{1:0.00}\n", far.Length, reference / farLoudness);
+        var parts = new List<WeaponSounds.Part>(sounds.parts.Where(part => part != null && part.clip != null));
+        float partReference = Loudness(Guns + ReferencePart + ".wav");
+
+        foreach (var kind in Parts)
+        {
+            if (parts.Any(part => part.sound == kind.sound))
+            {
+                log.Append("  ").Append(kind.sound).Append(": kept\n");
+                continue;
+            }
+
+            foreach (string name in kind.clips)
+            {
+                string path = Guns + name + ".wav";
+                var part = new WeaponSounds.Part
+                {
+                    sound = kind.sound,
+                    clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path),
+                    beat = Beat(path),
+                    volume = kind.loudness * partReference / Mathf.Max(0.001f, Loudness(path))
+                };
+                parts.Add(part);
+                log.AppendFormat("  {0}: {1}, click at {2:0.00} s, volume x{3:0.00}\n", kind.sound, part.clip != null ? name : "NOT FOUND: " + name, part.beat, part.volume);
+            }
+        }
+
+        sounds.parts = parts.OrderBy(part => part.sound).ToArray();
+    }
+
     // Spent cases (length and base radius in m; neck = the mouth's share of
     // that radius, 1 = straight), and what they sound like landing. A quarter
     // over life size, or they are lost in the mud.
@@ -223,6 +287,9 @@ public static class CombatEffectsSetup
         (ImpactSurface.Flesh, "WFX_BImpact SoftBody", true, new Color(0.38f, 0.07f, 0.06f, 0.45f))
     };
 
+    // Batch, without the pictures.
+    public static void SoundsFromCommandLine() => Debug.Log(SetUp());
+
     [MenuItem("Tools/Wire and Warfare/Set Up Gun Sounds and Impacts", priority = 34)]
     public static void RunFromMenu() => Debug.Log(SetUp());
 
@@ -283,6 +350,7 @@ public static class CombatEffectsSetup
 
         sounds.guns = guns.OrderBy(gun => gun.weapon).ToArray();
         SetUpBrass(sounds, reference, log);
+        SetUpParts(sounds, reference, log);
         impacts.effects = effects.OrderBy(effect => effect.surface).ToArray();
         EditorUtility.SetDirty(sounds);
         EditorUtility.SetDirty(impacts);
@@ -305,8 +373,19 @@ public static class CombatEffectsSetup
 
     // The loudest 50 ms of a PCM WAV (RMS, 0..1), read from the file itself:
     // clips cannot be decoded in a batch run without sound.
-    private static float Loudness(string path)
+    private static float Loudness(string path) => Loudest(path, 20, out _);
+
+    // Where in it the loudest 10 ms are, in seconds.
+    private static float Beat(string path)
     {
+        Loudest(path, 100, out float at);
+        return at;
+    }
+
+    // Over stretches of a second / perSecond.
+    private static float Loudest(string path, int perSecond, out float loudestAt)
+    {
+        loudestAt = 0f;
         byte[] data = File.ReadAllBytes(path);
         int channels = 1, bits = 16, rate = 44100, at = 12;
 
@@ -326,7 +405,7 @@ public static class CombatEffectsSetup
                 size = Mathf.Min(size, data.Length - at - 8);
                 int bytes = bits / 8;
                 int frames = size / (bytes * channels);
-                int window = rate / 20;
+                int window = rate / perSecond;
                 double sum = 0;
                 float loudest = 0f;
 
@@ -346,7 +425,14 @@ public static class CombatEffectsSetup
 
                     if ((i + 1) % window == 0)
                     {
-                        loudest = Mathf.Max(loudest, Mathf.Sqrt((float)(sum / window)));
+                        float loud = Mathf.Sqrt((float)(sum / window));
+
+                        if (loud > loudest)
+                        {
+                            loudest = loud;
+                            loudestAt = (i + 1 - window) / (float)rate;
+                        }
+
                         sum = 0;
                     }
                 }

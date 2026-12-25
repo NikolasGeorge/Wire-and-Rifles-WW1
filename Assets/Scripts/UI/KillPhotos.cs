@@ -408,6 +408,7 @@ public class KillPhotos : MonoBehaviour
         float fog = RenderSettings.fogDensity;
         RenderSettings.fogDensity = KillPhotoRules.FogDensity(fog, view.direction.magnitude);
         DeathView.WithHead(true);
+        SoldierAnimationDriver.PoseFor(lens);
         lens.Render();
         DeathView.WithHead(false);
         RenderSettings.fogDensity = fog;
@@ -529,6 +530,12 @@ public class KillPhotos : MonoBehaviour
     private static bool Bone(Component soldier, HumanBodyBones bone, out Transform found)
     {
         SoldierAnimationDriver driver = soldier.GetComponentInChildren<SoldierAnimationDriver>();
+
+        if (driver != null)
+        {
+            driver.PoseNow();       // nobody may have looked at him
+        }
+
         found = driver != null && driver.animator != null && driver.animator.isHuman ? driver.animator.GetBoneTransform(bone) : null;
         return found != null;
     }

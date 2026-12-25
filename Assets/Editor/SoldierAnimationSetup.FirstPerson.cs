@@ -80,7 +80,7 @@ public static partial class SoldierAnimationSetup
         else
         {
             float halfBand = 0.02f * m;
-            Vector3 wrist = WeaponProfiles.IsLmg(weapon) && PistolGrip(shape, scale, out Vector3 pistolGripCentre)
+            Vector3 wrist = HasPistolGrip(weapon) && PistolGrip(shape, scale, out Vector3 pistolGripCentre)
                 ? pistolGripCentre
                 : Section(shape, shape.buttZ + WristFromButt(weapon) * m, halfBand);
             Vector3 foreEnd = Section(shape, wrist.z + ForeEndFromWrist(weapon) * m, halfBand);
@@ -93,7 +93,7 @@ public static partial class SoldierAnimationSetup
             g.leftOffset = toModel * leftOffset;
             g.leftEuler = (toModel * leftRotation).eulerAngles;
 
-            if (weapon == WeaponId.BoltAction || weapon == WeaponId.ScopedBoltAction)
+            if (AsFitted(weapon) == WeaponId.BoltAction || weapon == WeaponId.K98k || AsFitted(weapon) == WeaponId.ScopedBoltAction || weapon == WeaponId.TankGewehr)
             {
                 // The bolt handle: what sticks out furthest to the right just
                 // ahead of the wrist, near the bore.
@@ -583,18 +583,49 @@ public static partial class SoldierAnimationSetup
                 continue;
             }
 
+            if (item.id == WeaponVisuals.AlliedPouch || item.id == WeaponVisuals.CentralPouch)
+            {
+                HoldInView(item, lossy, new Vector3(0.1f, -0.15f, 0.38f), Quaternion.Euler(-10f, 0f, 0f) * Quaternion.Euler(0f, 194f, 0f));
+                continue;
+            }
+
+            if (item.id == WeaponVisuals.Periscope)
+            {
+                // By the handle, its top well ahead and out of the way.
+                item.fpScale = item.gripScale * lossy;
+                Quaternion lean = Quaternion.Euler(64f, -10f, 0f);
+                item.fpEuler = lean.eulerAngles;
+                item.fpPosition = new Vector3(0.23f, -0.25f, 0.4f) - lean * new Vector3(0f, PeriscopeHandle * item.fpScale, 0f);
+                continue;
+            }
+
             if (item.toEyes)
             {
                 HoldInView(item, lossy, new Vector3(0.15f, -0.19f, 0.42f), Quaternion.Euler(4f, -8f, -4f));
                 continue;
             }
 
+            if (item.OneHanded)
+            {
+                // Upright in his right hand, the edge ahead, the blade across the corner of his view.
+                item.fpPosition = new Vector3(0.24f, -0.2f, 0.42f);
+                item.fpEuler = Quaternion.LookRotation(new Vector3(-0.2f, 0.72f, 0.62f), new Vector3(0.12f, 0.6f, -0.75f)).eulerAngles;
+                item.fpScale = item.gripScale * lossy;
+                continue;
+            }
+
+            if (item.id == "Whistle" || item.id == "Morphine")
+            {
+                // Across his view, so that he can see what it is.
+                HoldInView(item, lossy, new Vector3(0.13f, -0.14f, 0.36f), Quaternion.Euler(-22f, -38f, 0f) * (item.id == "Whistle" ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity));
+                continue;
+            }
+
             if (item.id == MedicDressing)
             {
                 // The cross towards him.
-                Vector3 at = new Vector3(0.15f, -0.17f, 0.42f);
-                Vector3 face = (-at.normalized + Vector3.up * 0.35f).normalized;
-                HoldInView(item, lossy, at, Quaternion.LookRotation(Vector3.ProjectOnPlane(Vector3.right, face), face));
+                Vector3 face = new Vector3(-0.2f, 0f, -1f).normalized;
+                HoldInView(item, lossy, new Vector3(0.09f, -0.13f, 0.4f), Quaternion.LookRotation(Vector3.ProjectOnPlane(new Vector3(-0.12f, 1f, 0f), face), face));
                 continue;
             }
 

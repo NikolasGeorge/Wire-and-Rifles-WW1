@@ -36,7 +36,7 @@ namespace WireAndRifles.Tests
                 Assert.That(SoldierPoseRules.Pitch(pose), Is.EqualTo(45f));
             }
 
-            Assert.That(SoldierPoseRules.HeldSlot(SoldierPoseRules.Pack(false, false, false, 0f, 9)), Is.EqualTo(5));
+            Assert.That(SoldierPoseRules.HeldSlot(SoldierPoseRules.Pack(false, false, false, 0f, 9)), Is.EqualTo(SoldierPoseRules.MaxSlot));
             Assert.That(SoldierPoseRules.HeldSlot(SoldierPoseRules.Pack(false, false, false, 0f, 0)), Is.EqualTo(1));
         }
 

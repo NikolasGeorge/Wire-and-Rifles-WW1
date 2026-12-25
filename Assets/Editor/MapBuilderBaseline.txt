@@ -572,6 +572,10 @@
 /East Flank/Veh_FK_96_Destroyed _01#1	f2973d7bea2cc04b	c12147cfa7a74739	c470171a143827b3
 /East Flank/Veh_QF-18_Destroyed _01	39656d06be8112a5	909449eea3150863	0291f0bec5cc7c05
 /East Flank/Veh_QF-18_Destroyed _01#1	c4c35023eeaee6aa	909449eea3150863	9b946cc20e3f48f7
+/Elite Kits	2f7d561224527718	f159eef7e5d2824e	d097339fa29203e9
+/Elite Kits/Elite Kit Allied Spawn	2c552ecdde02a9c8	8638cca1507af541	8074efee6ac89daa
+/Elite Kits/Elite Kit Bridge	8c05ae10a6a23dfc	8638cca1507af541	531e2b8792314b35
+/Elite Kits/Elite Kit Central Spawn	2961b0d4606de0f7	8638cca1507af541	d1d11e511d6bc73b
 /Far Country	2f7d561224527718	f159eef7e5d2824e	d097339fa29203e9
 /Far Country/Bld_Bunker_01	4695b5f21d83dda2	f34ad174b4a4900d	7abe0b1cedd3bcd4
 /Far Country/Bld_Bunker_01#1	c93ff10ff0fee3df	f34ad174b4a4900d	1b34efb18ca90b19
@@ -2805,6 +2809,15 @@
 /Spent Cases/Prop_Shell_Sleeve_Stak_01#5	128e3081891ec9b9	306c9adbcf0af5be	77669c6d9d9770fc
 /Spent Cases/Prop_Shell_Sleeve_Stak_01#6	7bb2e76e26682e4d	306c9adbcf0af5be	a9e1d74425c17cf1
 /Spent Cases/Prop_Shell_Sleeve_Stak_01#7	0eeb88e3005f6a0e	306c9adbcf0af5be	3703d545f8f7d6cf
+/Tank Rest	2f7d561224527718	f159eef7e5d2824e	d097339fa29203e9
+/Tank Rest/Prop_Barrel_Stak_03	6be01c24439e76bf	df80ac61228edaf9	968fbe4eead2710b
+/Tank Rest/Prop_Barrel_Stak_03#1	13e85a157f728341	df80ac61228edaf9	c4c33b8ac99c620f
+/Tank Rest/Prop_Rope_01	c5f4ca89606ac253	363fda11079f4885	1db1780adc6f4cc9
+/Tank Rest/Prop_Rope_01#1	8b87dd8325c88e21	363fda11079f4885	4f37a84ae3c4dd1c
+/Tank Rest/Prop_Tin_Stak_02	1a18b5fee6b1724a	b2f265e8b13f520c	1b45e6650bfe0581
+/Tank Rest/Prop_Tin_Stak_02#1	8795cfa3a031b7e9	b2f265e8b13f520c	3c15159e4eee2e3e
+/Tank Rest/Veh_A7V_Destroyed_01	d330cb8a3e4d36a1	ef2e6a2cd29baf06	a00579d731898d8f
+/Tank Rest/Veh_Mark_5_Women_Destroyed_01	dbe483dba6dab6df	598b09f67823a290	c8e71da16353c0ea
 /Trench Life	2f7d561224527718	f159eef7e5d2824e	d097339fa29203e9
 /Trench Life/Chr_Attach_Eng_Backpack_01	bc91d7218272d9d0	19ee7166c2a357d9	ba0794249b1a4d2c
 /Trench Life/Chr_Attach_Eng_Backpack_01#1	20545907cf30463e	19ee7166c2a357d9	9fad9aaf990cf1b8

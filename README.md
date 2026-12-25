@@ -20,7 +20,10 @@ bridge and the trenches on either side.
   Engineers put up trench walls, sandbags, wire, roofs, ladders and dugouts,
   and teammates help build them.
 - **Six classes.** Assault, Medic, Support, Scout, Engineer and Officer, each
-  with its own weapons and equipment.
+  with its own weapons and equipment, and a bayonet charge for whoever carries
+  a rifle, shotgun or submachine gun.
+- **Elite kits.** Three wooden boxes on the map turn whoever opens one into a
+  stronger version of his class: better gun, more armour.
 - **Fire support.** Officers call in howitzers, mortars, smoke, gas, flares and
   creeping barrages.
 - **Gas, smoke and fire** flow along trenches and in through doors and windows,
@@ -56,10 +59,11 @@ covers port forwarding, the firewall and troubleshooting.
 | Space | Jump, climb over an edge |
 | Left Shift / Left Ctrl | Sprint / crouch |
 | Left mouse | Fire, use the item in hand |
-| Right mouse | Aim, look through binoculars |
+| Right mouse | Aim, look through binoculars or the Scout's trench periscope |
 | R | Reload |
 | 1 to 5 | Switch item |
-| F | Build / use |
+| F | Build / use (hold it at a wooden box for the elite kit) |
+| V | While sprinting: bayonet charge |
 | B | Engineer: build menu. Officer: fire support |
 | X | Remove the blueprint you're looking at |
 | Hold G | Take down a structure |

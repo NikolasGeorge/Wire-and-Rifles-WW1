@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using FishNet.Connection;
 using FishNet.Object;
+using FishNet.Object.Synchronizing;
 using UnityEngine;
 
 // The Officer's fire support, run by the server. On this manager like the
@@ -158,7 +159,7 @@ public partial class FortificationManager
         }
 
         float delay = StrikeRules.Delay(type, Vector3.Distance(setup.transform.position, target));
-        float cooldown = StrikeRules.Get(type).Cooldown;
+        float cooldown = StrikeRules.Cooldown(type, OfficersOn(setup.AssignedTeam)) * EliteRules.CallWait(setup.EliteStats);
         int seed = Random.Range(1, int.MaxValue);
         serverStrikeReadyAt[key] = Time.time + cooldown;
         Debug.Log("[Strikes] " + type + " called by client " + sender.ClientId + ", first shell in " + delay.ToString("0.0") + " s.");
@@ -189,6 +190,76 @@ public partial class FortificationManager
         {
             serverStrikeReadyAt.Remove((clientId, type));
         }
+
+        serverWhistleReadyAt.Remove(clientId);
+        ServerNoteClass(clientId, Team.Neutral, false);
+    }
+
+    // ---- The Officer's whistle (PlayerNetworkSetup.Boosts) ----
+    // Here for the same reason as his strikes: the wait outlives him.
+    private readonly Dictionary<int, float> serverWhistleReadyAt = new Dictionary<int, float>();
+    private float clientWhistleReadyAt;
+
+    public float WhistleWaitLeft => Mathf.Max(0f, clientWhistleReadyAt - Time.time);
+
+    public void ClientNoteWhistle(float wait) => clientWhistleReadyAt = Time.time + wait;
+
+    // wait: till the next one, or what is left of the last.
+    public bool ServerTryWhistle(int clientId, Team team, float share, out float wait)
+    {
+        // His own count began a trip over the network earlier.
+        const float early = 0.5f;
+        wait = serverWhistleReadyAt.TryGetValue(clientId, out float readyAt) ? readyAt - Time.time : 0f;
+
+        if (wait > early)
+        {
+            return false;
+        }
+
+        wait = BoostRules.WhistleWait(OfficersOn(team)) * share;
+        serverWhistleReadyAt[clientId] = Time.time + wait;
+        return true;
+    }
+
+    // ---- How many Officers a side has ----
+    // Everyone who came in as one, till he comes in as something else or leaves: one who is
+    // dead for the moment counts. What is ready again already, or on its way to it, stays so.
+    private readonly Dictionary<int, Team> serverOfficers = new Dictionary<int, Team>();
+    private readonly SyncVar<int> syncAlliedOfficers = new SyncVar<int>();
+    private readonly SyncVar<int> syncCentralOfficers = new SyncVar<int>();
+
+    public int OfficersOn(Team team) => team == Team.CentralPowers ? syncCentralOfficers.Value : syncAlliedOfficers.Value;
+
+    public void ServerNoteClass(int clientId, Team team, bool officer)
+    {
+        if (officer)
+        {
+            serverOfficers[clientId] = team;
+        }
+        else
+        {
+            serverOfficers.Remove(clientId);
+        }
+
+        ServerCountOfficers();
+    }
+
+    private void ServerCountOfficers()
+    {
+        if (!IsServerInitialized)
+        {
+            return;
+        }
+
+        int allied = 0, central = 0;
+
+        foreach (Team team in serverOfficers.Values)
+        {
+            if (team == Team.CentralPowers) central++; else allied++;
+        }
+
+        syncAlliedOfficers.Value = allied;
+        syncCentralOfficers.Value = central;
     }
 
     // Gas knows no sides: everyone in it without a mask, the officer's own men
@@ -282,6 +353,9 @@ public partial class FortificationManager
     private void ServerClearStrikes()
     {
         serverStrikeReadyAt.Clear();
+        serverWhistleReadyAt.Clear();
+        serverOfficers.Clear();
+        ServerCountOfficers();
         GasField.ClearAll();
         SmokeField.ClearAll();
 
@@ -354,6 +428,7 @@ public partial class FortificationManager
 
     private void ClientClearStrikes()
     {
+        clientWhistleReadyAt = 0f;
         System.Array.Clear(clientStrikeReadyAt, 0, clientStrikeReadyAt.Length);
         StrikeMessageUntil = 0f;
         StrikeSignal.ClearAll();
@@ -365,6 +440,9 @@ public partial class FortificationManager
     {
         base.OnStartNetwork();
         serverStrikeReadyAt.Clear();
+        serverOfficers.Clear();
+        serverWhistleReadyAt.Clear();
+        clientWhistleReadyAt = 0f;
         System.Array.Clear(clientStrikeReadyAt, 0, clientStrikeReadyAt.Length);
         StrikeMessageUntil = 0f;
     }

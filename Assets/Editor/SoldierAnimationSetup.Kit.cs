@@ -60,7 +60,7 @@ public static partial class SoldierAnimationSetup
     private static SoldierKit.Side Side(Team team, string soldier, string tag, Avatar avatar)
     {
         GameObject Piece(string name) => AssetDatabase.LoadAssetAtPath<GameObject>(Ww1 + "Characters/Chr_Attach_" + tag + "_" + name + ".prefab");
-        var side = new SoldierKit.Side { team = team, cap = Piece("Cap_01"), gasMask = Piece("Gasmask_01"), pack = Piece("Backpack_01") };
+        var side = new SoldierKit.Side { team = team, cap = Piece("Cap_01"), gasMask = MaskOf(team), pack = Piece("Backpack_01") };
 
         // The rest pose, as the pack was modelled for: level with the chest,
         // its near face just in the cloth of his back.
@@ -84,6 +84,8 @@ public static partial class SoldierAnimationSetup
         animator.avatar = avatar;
         side.hat = ScoutHat(tag, side.cap);
         side.hood = SniperHood(team, tag, man, animator, side.hat);
+        side.net = HelmetNet(team, tag, man);
+        if (team == Team.CentralPowers) PlainOfficer(side, man, animator);
         Transform chest = animator.GetBoneTransform(HumanBodyBones.Chest);
         var baked = new Mesh();
         skin.BakeMesh(baked);
@@ -128,7 +130,7 @@ public static partial class SoldierAnimationSetup
         // turn: the model's own pose before it is faced outwards. sunk: how
         // far its near face goes in; outer: put its far face there instead.
         void Hang(string label, GameObject prefab, Transform bone, HumanBodyBones boneId, Vector3 point, Vector3 outward, Vector3 turn, float scale,
-            PlayerClass[] classes, int oneIn = 1, bool onPack = false, float sunk = 0.012f, bool outer = false, int digTool = -1)
+            PlayerClass[] classes, int oneIn = 1, bool onPack = false, float sunk = 0.012f, bool outer = false, int digTool = -1, EliteKind elite = EliteKind.None)
         {
             if (prefab == null)
             {
@@ -154,6 +156,7 @@ public static partial class SoldierAnimationSetup
                 oneIn = oneIn,
                 onPack = onPack,
                 digTool = digTool,
+                elite = elite,
                 bone = boneId,
                 position = bone.InverseTransformPoint(where),
                 euler = (Quaternion.Inverse(bone.rotation) * piece.transform.rotation).eulerAngles,
@@ -169,7 +172,7 @@ public static partial class SoldierAnimationSetup
         }
 
         GameObject Prop(string name) => AssetDatabase.LoadAssetAtPath<GameObject>(Ww1 + "Props/" + name + ".prefab");
-        GameObject Arm(string name) => AssetDatabase.LoadAssetAtPath<GameObject>(Ww1 + "Weapons/" + name + ".prefab");
+        GameObject Arm(string name) => OrFinished(Ww1 + "Weapons/" + name + ".prefab");
         bool allied = team == Team.AlliedPowers;
         PlayerClass[] only(params PlayerClass[] who) => who;
 
@@ -211,9 +214,9 @@ public static partial class SoldierAnimationSetup
         OnBelt("Knife", Arm("Wep_Melee_Knife_03"), -152f, 0.12f, new Vector3(0f, 90f, 180f), 0.8f, only(PlayerClass.Assault, PlayerClass.Scout));
 
         // Medic: first aid kits on the belt.
-        GameObject firstAid = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Kabungus/HouseholdItems/Prefabs/Medkit.prefab");
-        OnBelt("First aid kit", firstAid, -98f, 0.06f, Vector3.zero, 0.38f, only(PlayerClass.Medic));
-        OnBelt("First aid kit", firstAid, 180f, 0.06f, Vector3.zero, 0.38f, only(PlayerClass.Medic));
+        GameObject firstAid = Equipment("MedBox_Shut");
+        OnBelt("First aid kit", firstAid, -98f, 0.06f, Vector3.zero, 0.33f, only(PlayerClass.Medic));
+        OnBelt("First aid kit", firstAid, 180f, 0.06f, Vector3.zero, 0.33f, only(PlayerClass.Medic));
 
         // Support: a second set of cartridge pouches, round the back of the
         // belt (made to go round the front, so by their outer face).
@@ -221,7 +224,7 @@ public static partial class SoldierAnimationSetup
             Skin(180f, belt) + Vector3.back * 0.05f, Vector3.back, Vector3.zero, 1.08f, only(PlayerClass.Support), outer: true);
 
         // Engineer: his toolbox strapped under the pack, as wide as it is.
-        GameObject tools = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Kabungus/HouseholdItems/Prefabs/ToolboxRed.prefab");
+        GameObject tools = Equipment("Toolbox");
         GameObject box = Object.Instantiate(tools);
         Bounds boxSize = box.GetComponentsInChildren<Renderer>().Select(r => r.bounds).Aggregate((a, b) => { a.Encapsulate(b); return a; });
         Object.DestroyImmediate(box);
@@ -236,22 +239,28 @@ public static partial class SoldierAnimationSetup
             new Vector3(0f, packLow + 0.2f, packOut), Vector3.back, Vector3.zero, 0.9f, only(PlayerClass.Engineer), onPack: true, digTool: (int)DigTool.Shovel);
         Hang("Pickaxe", Arm("Wep_Melee_Pickaxe_01"), chest, HumanBodyBones.Chest,
             new Vector3(0f, packLow + 0.2f, packOut), Vector3.back, new Vector3(0f, 90f, 0f), 0.75f, only(PlayerClass.Engineer), onPack: true, digTool: (int)DigTool.Pickaxe);
-        OnBelt("Axe", Arm("Wep_Melee_Axe_01"), -106f, 0.13f, new Vector3(0f, 90f, 0f), 0.72f, only(PlayerClass.Engineer));
+        OnBelt("Axe", Equipment("Axe"), -106f, 0.13f, Quaternion.LookRotation(Vector3.up, Vector3.right).eulerAngles, 0.72f, only(PlayerClass.Engineer));
 
         // Scout and officer: their side's field glasses on the chest. Officer:
         // a leather satchel.
-        Hang("Field glasses", Prop(allied ? AlliedBinoculars : CentralBinoculars), chest, HumanBodyBones.Chest, Skin(0f, chest.position.y - 0.02f), Vector3.forward,
-            new Vector3(-90f, 0f, 0f), 0.72f, only(PlayerClass.Scout, PlayerClass.Officer));
+        Hang("Field glasses", Equipment(allied ? "Glasses_Eng" : "Glasses_Ger"), chest, HumanBodyBones.Chest, Skin(0f, chest.position.y - 0.02f), Vector3.forward,
+            new Vector3(-90f, 0f, 0f), 1.25f, only(PlayerClass.Scout, PlayerClass.Officer));
 
         // Its strap reaches in towards him: placed by the bag's outer face.
         Vector3 hip = Quaternion.Euler(0f, -100f, 0f) * Vector3.forward;
         Hang("Satchel", Satchel(), hips, HumanBodyBones.Hips, Skin(-100f, belt - 0.06f) + hip * 0.075f + Vector3.down * 0.03f, hip,
-            Vector3.zero, 0.62f, only(PlayerClass.Officer), outer: true);
+            Vector3.zero, 0.62f, only(PlayerClass.Officer), outer: true, digTool: (int)DigTool.Shovel); // his scabbard hangs there
 
         // Some packs have a tin mug on them.
         Hang("Tin mug", Prop("Prop_Cup_01"), chest, HumanBodyBones.Chest, new Vector3(packSide, packLow + 0.1f, (packOut + back) * 0.5f), Vector3.right,
             new Vector3(0f, 0f, 0f), 0.62f, only(), 3, true);
 
+        // The elites: the Wex tank where the pack was, the rest made round his body.
+        Hang("Tank", EliteThing("WexTank"), chest, HumanBodyBones.Chest, Skin(180f, chest.position.y) + Vector3.back * 0.03f, Vector3.back, new Vector3(0f, 180f, 0f), 1f, only(), onPack: true, elite: EliteKind.FlameTrooper);
+        items.AddRange(EliteWear(team, tag, man, animator, belt));
+
+        side.elites = items.Where(i => i.elite != EliteKind.None).ToArray();
+        items.RemoveAll(i => i.elite != EliteKind.None);
         side.items = items.ToArray();
         Debug.Log("[Kit] " + team + ": pack depth " + side.packDepth.ToString("0.000") + ", belt at " + belt.ToString("0.00") + " m, pack from "
             + packLow.ToString("0.00") + " m, " + items.Count + " things to carry");

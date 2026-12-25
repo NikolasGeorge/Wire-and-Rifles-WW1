@@ -17,7 +17,9 @@ public class FrameProbe : MonoBehaviour
 
     private static readonly string[] engine =
     {
-        "PlayerLoop", "BehaviourUpdate", "LateBehaviourUpdate", "FixedBehaviourUpdate", "CoroutinesDelayedCalls", "GUI.Repaint", "GUI.ProcessEvents",
+        "PlayerLoop", "Instantiate", "Instantiate.Produce", "Instantiate.Awake", "Instantiate.Copy", "GameObject.Activate", "GameObject.Deactivate", "GarbageCollectAssetsProfile",
+        "Loading.UpdatePreloading", "Shader.CreateGPUProgram", "Mesh.CreateMesh", "Camera.Render", "UniversalRenderPipeline.Render", "ScriptableRenderContext.Submit", "Destroy", "Object.Destroy",
+        "MeshSkinning.Update", "Physics.UpdateBodies", "Physics.FetchResults", "Animator.Initialize", "Animators.Rebind", "PostLateUpdate.UpdateAllRenderers", "BehaviourUpdate", "LateBehaviourUpdate", "FixedBehaviourUpdate", "CoroutinesDelayedCalls", "GUI.Repaint", "GUI.ProcessEvents",
         "UGUI.Rendering.UpdateBatches", "Physics.Processing", "Physics.Simulate", "Physics.SyncTransforms", "Animators.Update", "Animators.IKAndRotation",
         "ParticleSystem.Update", "Inl_UniversalRenderPipeline.RenderSingleCameraInternal", "RenderPipelineManager.DoRenderLoop_Internal()", "Culling", "GC.Collect",
         "Gfx.WaitForPresentOnGfxThread", "Gfx.WaitForGfxCommandsFromMainThread", "WaitForTargetFPS", "Terrain.Heightmap.Update", "AudioManager.Update"
@@ -72,6 +74,14 @@ public class FrameProbe : MonoBehaviour
         }
 
         frames++;
+
+        // A long one by itself: what was dear in it.
+        if (Time.unscaledDeltaTime > 0.045f)
+        {
+            Debug.Log("[Probe] Long frame " + (Time.unscaledDeltaTime * 1000f).ToString("0") + " ms at " + Time.realtimeSinceStartup.ToString("0.0") + ": "
+                + string.Join(", ", marks.Select(m => (m.name, ms: m.time.LastValue / 1e6)).Where(m => m.ms > 1.5).OrderByDescending(m => m.ms).Take(14).Select(m => m.name + " " + m.ms.ToString("0.0"))));
+        }
+
         Add(marks);
         Add(counts);
         if (on < After + For) return;

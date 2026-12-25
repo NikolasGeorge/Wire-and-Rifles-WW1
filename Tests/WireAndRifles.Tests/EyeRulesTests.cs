@@ -84,6 +84,16 @@ public class EyeRulesTests
     }
 
     [Test]
+    public void On_field_glasses_they_are_round_but_for_the_hurt_and_the_dead()
+    {
+        Assert.That(EyeRules.LensOpen(EyeRules.Of(EyeMood.Aiming)), Is.EqualTo(1f).Within(0.001f));
+        Assert.That(EyeRules.LensOpen(EyeRules.Of(EyeMood.Startled)), Is.EqualTo(1f));
+        Assert.That(EyeRules.LensOpen(EyeRules.Of(EyeMood.Hurt)), Is.LessThan(0.85f));
+        Assert.That(EyeRules.LensOpen(EyeRules.Of(EyeMood.Dead)), Is.EqualTo(EyeRules.Shut));
+        Assert.That(EyeRules.LensPupil(EyeRules.Of(EyeMood.Startled)), Is.LessThan(EyeRules.LensPupil(EyeRules.Of(EyeMood.Calm))));
+    }
+
+    [Test]
     public void He_gets_used_to_bullets_but_not_to_shells()
     {
         Assert.That(EyeRules.Frightens(false, 2f), Is.False);

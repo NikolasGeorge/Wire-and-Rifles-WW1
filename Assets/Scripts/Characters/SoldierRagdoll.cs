@@ -68,6 +68,12 @@ public sealed class SoldierRagdoll : MonoBehaviour
             old.Stop();
         }
 
+        // Everybody else's bodies go by this one: from the pose he is in, not one he was left in.
+        if (animator.TryGetComponent(out SoldierAnimationDriver soldier))
+        {
+            soldier.PoseNow();
+        }
+
         GunParts.Settle(animator.gameObject);
         SoldierRagdoll ragdoll = animator.gameObject.AddComponent<SoldierRagdoll>();
         ragdoll.animator = animator;
@@ -508,32 +514,46 @@ public sealed class SoldierRagdoll : MonoBehaviour
     }
 
     // Nobody trips over him, and nobody shoves him: again now and then while he
-    // falls, for those who come running.
+    // falls, for those who come running. Only who is near, and only until he lies still
+    // (Forget): whenever a man is taken away the engine goes through every pair there is, and
+    // each body paired with all 64 made that 30 ms.
+    private const float SparedWithin = 8f;
+    private readonly HashSet<Collider> spared = new HashSet<Collider>();
+
     private void PassThroughTheLiving()
     {
         sparedAt = Time.time;
-        var living = new HashSet<Collider>();
 
-        foreach (CharacterController player in FindObjectsByType<CharacterController>())
+        foreach (Collider near in Physics.OverlapSphere(Hips.position, SparedWithin, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {
-            living.Add(player);
-        }
-
-        foreach (Collider near in Physics.OverlapSphere(Hips.position, 6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-        {
-            if (near.GetComponentInParent<PlayerNetworkSetup>() != null || near.GetComponentInParent<GarrisonBody>() != null)
+            if (near.GetComponentInParent<PlayerNetworkSetup>() == null && near.GetComponentInParent<GarrisonBody>() == null)
             {
-                living.Add(near);
+                continue;
+            }
+
+            spared.Add(near);
+
+            foreach (Collider own in ownColliders)
+            {
+                Physics.IgnoreCollision(own, near, true);
             }
         }
+    }
 
-        foreach (Collider other in living)
+    private void Forget()
+    {
+        foreach (Collider other in spared)
         {
             foreach (Collider own in ownColliders)
             {
-                Physics.IgnoreCollision(own, other, true);
+                if (other != null && own != null)
+                {
+                    Physics.IgnoreCollision(own, other, false);
+                }
             }
         }
+
+        spared.Clear();
     }
 
     private void Throw(Vector3 walking, Vector3 push, bool head, System.Random random, bool blast = false)
@@ -888,6 +908,7 @@ public sealed class SoldierRagdoll : MonoBehaviour
     {
         led = true;
         Moving = true;
+        Forget();
 
         foreach (Part part in parts)
         {
@@ -1000,6 +1021,7 @@ public sealed class SoldierRagdoll : MonoBehaviour
     private void Rest()
     {
         Moving = false;
+        Forget();
 
         foreach (Part part in parts)
         {

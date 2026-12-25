@@ -18,6 +18,7 @@ public static partial class SoldierAnimationSetup
     public const string Mg08Path = Ww1 + "Weapons/Wep_MG_MG_08_01.prefab";
     public const string M1911Path = Ww1 + "Weapons/Wep_Pistol_M1911_01.prefab";
     public const string C96Path = Ww1 + "Weapons/Wep_Pistol_Mauser_C96_01.prefab";
+    public const string Mp18Path = Ww1 + "Weapons/Wep_Smg_MP_18_01.prefab";
     private const string FittedBefore = "Assets/Data/Weapons/OldWeaponVisuals.asset";
 
     public static void SetUpGunsFromCommandLine()
@@ -48,6 +49,32 @@ public static partial class SoldierAnimationSetup
         FitAnew(AssetDatabase.LoadAssetAtPath<WeaponVisuals>(VisualsPath), log, new[] { WeaponId.M1911, WeaponId.C96 }, WeaponId.Pistol, WeaponId.M1911, WeaponId.C96);
     }
 
+    // The guns that came last, one of every kind and the submachine guns (reload-*.png).
+    public static void SetUpMoreGunsFromCommandLine()
+    {
+        WeaponId[] more = { WeaponId.K98k, WeaponId.Garand, WeaponId.Bar, WeaponId.Mp18, WeaponId.Mp40, WeaponId.Thompson, WeaponId.Stg44, WeaponId.HuntingShotgun };
+        FitAnew(AssetDatabase.LoadAssetAtPath<WeaponVisuals>(VisualsPath), new StringBuilder("[Guns]\n"), more, WeaponId.Pistol, more);
+    }
+
+    // The rifles only one side has: the Lee-Enfield in his own hands, the German with a telescope.
+    public static void SetUpSideRiflesFromCommandLine()
+    {
+        WeaponId[] both = { WeaponId.LeeEnfield, WeaponId.ScopedGewehr };
+        FitAnew(AssetDatabase.LoadAssetAtPath<WeaponVisuals>(VisualsPath), new StringBuilder("[Guns]\n"), both, WeaponId.BoltAction, both);
+    }
+
+    // The elites' three (SoldierAnimationSetup.Elites.cs).
+    public static void SetUpEliteGunsFromCommandLine()
+    {
+        WeaponId[] theirs = { WeaponId.TankGewehr, WeaponId.Flamethrower, WeaponId.SawnOff };
+        EliteThingsAnew("TankGewehr", "Flamethrower", "SawnOff", "TankRound");
+        FitAnew(AssetDatabase.LoadAssetAtPath<WeaponVisuals>(VisualsPath), new StringBuilder("[Guns]\n"), theirs, WeaponId.SemiAutoRifle, theirs);
+    }
+
+    // Whose shot and cases a gun without its own has.
+    private static WeaponId SoundsLike(WeaponId gun, WeaponId otherwise) => gun == WeaponId.TankGewehr ? WeaponId.BoltAction : gun == WeaponId.SawnOff ? WeaponId.Shotgun : WeaponProfiles.IsSmg(gun) ? gun == WeaponId.Stg44 ? WeaponId.SemiAutoRifle : WeaponId.Pistol
+        : WeaponProfiles.KindOf(gun) != gun ? WeaponProfiles.KindOf(gun) : otherwise;
+
     // The grip where the pistol's is, at the hip as well as aimed, and the front sight in the middle.
     private static void HoldLikeThePistol(WeaponVisuals visuals, WeaponVisuals.WeaponModel entry, StringBuilder log)
     {
@@ -55,6 +82,15 @@ public static partial class SoldierAnimationSetup
         Vector3 offset = like.modelOffset + like.grips.rightGrip * like.modelScale - entry.grips.rightGrip * entry.modelScale, moved = offset - entry.modelOffset;
         entry.modelOffset = offset;
         entry.aimPosition = new Vector3(entry.aimPosition.x - moved.x, entry.aimPosition.y - moved.y, like.aimPosition.z);
+
+        // The sawn-off at arm's length: over its hammers and the lever to the bead in front.
+        if (entry.weapon == WeaponId.SawnOff)
+        {
+            Vector3 eye = new Vector3(0f, 0.055f, -0.42f), bead = new Vector3(0f, 0.0367f, 0.298f), line = bead - eye;
+            entry.aimEuler = new Vector3(-Mathf.Atan2(-line.y, line.z) * Mathf.Rad2Deg, 0f, 0f);
+            entry.aimPosition = -(Quaternion.Euler(entry.aimEuler) * (offset + eye * entry.modelScale));
+        }
+
         log.AppendFormat("  {0}: offset {1}, aim {2}, muzzle {3}\n", entry.weapon, offset.ToString("F3"), entry.aimPosition.ToString("F3"), entry.muzzle.ToString("F3"));
     }
 
@@ -77,7 +113,8 @@ public static partial class SoldierAnimationSetup
         visuals.defaultGrips = before.defaultGrips;
         visuals.models = visuals.models.Select(e => anew.Contains(e.weapon) ? e : before.models.First(b => b.weapon == e.weapon)).ToArray();
         visuals.worldWeapons = visuals.worldWeapons.Select(e => anew.Contains(e.weapon) ? e : before.worldWeapons.First(b => b.weapon == e.weapon && b.team == e.team)).ToArray();
-        foreach (WeaponVisuals.WeaponModel entry in visuals.models) if (anew.Contains(entry.weapon) && WeaponProfiles.IsPistol(entry.weapon)) HoldLikeThePistol(visuals, entry, log);
+        foreach (WeaponVisuals.WeaponModel entry in visuals.models) if (anew.Contains(entry.weapon) && (WeaponProfiles.IsPistol(entry.weapon) || entry.weapon == WeaponId.SawnOff)) HoldLikeThePistol(visuals, entry, log);
+        FitBayonets(visuals, rifle, log);
         EditorUtility.SetDirty(visuals);
 
         WeaponSounds sounds = AssetDatabase.LoadAssetAtPath<WeaponSounds>("Assets/Resources/WeaponSounds.asset");
@@ -85,8 +122,9 @@ public static partial class SoldierAnimationSetup
         foreach (WeaponId gun in same)
         {
             if (sounds.Get(gun) != null) continue;
-            WeaponSounds.Gun sound = Object.Instantiate(sounds).Get(like);
+            WeaponSounds.Gun sound = Object.Instantiate(sounds).Get(SoundsLike(gun, like));
             sound.weapon = gun;
+            if (gun == WeaponId.Flamethrower) FlameSounds(sound);
             sounds.guns = sounds.guns.Append(sound).ToArray();
             EditorUtility.SetDirty(sounds);
         }
@@ -94,7 +132,8 @@ public static partial class SoldierAnimationSetup
         AssetDatabase.SaveAssets();
         Object.DestroyImmediate(soldier.root);
         ReloadPreviews(visuals, rifle, log, false, same);
+        HoldPreviews(visuals, same);
         Debug.Log(log.ToString());
-        EditorApplication.Exit(0);
+        Finished();
     }
 }

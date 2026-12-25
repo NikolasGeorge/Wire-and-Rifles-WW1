@@ -41,6 +41,27 @@ public static class LookRules
         return (float)(half * 2.0 * 180.0 / Math.PI);
     }
 
+    // The trench periscope (the Scout's): two mirrors and little glass, so it magnifies less
+    // than the binoculars do; its upper mirror is so many metres over his eyes.
+    public const float PeriscopeLeast = 1.5f, PeriscopeMost = 4f, PeriscopeStep = 0.5f;
+    public const float PeriscopeUp = 0.75f;
+
+    public static float StepPeriscope(float times, float scroll)
+    {
+        float step = scroll > 0f ? PeriscopeStep : scroll < 0f ? -PeriscopeStep : 0f;
+        return Math.Max(PeriscopeLeast, Math.Min(PeriscopeMost, times + step));
+    }
+
+    // free: metres of air over his eyes. Under a roof it goes up only so far.
+    public static float PeriscopeLift(float free) => Math.Max(0f, Math.Min(PeriscopeUp, free - 0.05f));
+
+    // The field of view that shows everything so many times as large as at hipFov.
+    public static float FieldOfViewAt(float hipFov, float times)
+    {
+        double half = Math.Atan(Math.Tan(hipFov * 0.5 * Math.PI / 180.0) / Math.Max(1f, times));
+        return (float)(half * 2.0 * 180.0 / Math.PI);
+    }
+
     // The zoom scale times the player's Aim Sensitivity setting, which only
     // applies while zoomed in.
     public static float LookScale(float currentFov, float referenceFov, float aimSensitivity)

@@ -70,6 +70,8 @@ public static partial class SoldierAnimationSetup
         switch (weapon)
         {
             case WeaponId.BoltAction: return team == Team.CentralPowers ? 1.25f : 1.13f;
+            case WeaponId.LeeEnfield: return 1.13f;
+            case WeaponId.ScopedGewehr: return 1.25f;
             case WeaponId.ScopedBoltAction: return 1.1f;
             case WeaponId.SemiAutoRifle: return 0.9f;
             case WeaponId.Shotgun: return 1.0f;
@@ -79,13 +81,25 @@ public static partial class SoldierAnimationSetup
             case WeaponId.Pistol: return 0.24f;
             case WeaponId.M1911: return 0.23f;
             case WeaponId.C96: return 0.3f;
+            case WeaponId.Bar: return 1.21f;
+            case WeaponId.Mp18: return 0.82f;
+            case WeaponId.Mp40: return 0.85f;
+            case WeaponId.TankGewehr: return 1.57f;
+            case WeaponId.Flamethrower: return 1.16f;
+            case WeaponId.SawnOff: return 0.47f;
+            case WeaponId.Thompson: return 0.83f;
+            case WeaponId.Stg44: return 0.95f;
             default: return 1.1f;
         }
     }
 
     // Long guns: the right hand round the wrist of the stock, this far from
     // the butt, and the left hand under the fore-end this far in front of it.
-    private static float WristFromButt(WeaponId weapon) => weapon == WeaponId.SemiAutoRifle ? 0.27f : 0.29f;
+    private static float WristFromButt(WeaponId weapon) => weapon == WeaponId.SemiAutoRifle || weapon == WeaponId.K98k || weapon == WeaponId.Mp18 ? 0.27f : 0.29f;
+
+    // The hand round a grip of its own, not the wrist of the stock.
+    private static bool HasPistolGrip(WeaponId weapon) => WeaponProfiles.IsLmg(weapon) || weapon == WeaponId.Mp40 || weapon == WeaponId.Thompson || weapon == WeaponId.Stg44
+        || WeaponProfiles.IsElite(weapon);
 
     private static float ForeEndFromWrist(WeaponId weapon)
     {
@@ -96,6 +110,12 @@ public static partial class SoldierAnimationSetup
             case WeaponId.Lmg:
             case WeaponId.Mg08:
             case WeaponId.Mg42: return 0.36f;
+            case WeaponId.Mp18: return 0.29f;
+            case WeaponId.Mp40: return 0.2f;
+            case WeaponId.TankGewehr: return 0.38f;
+            case WeaponId.Flamethrower: return 0.36f;
+            case WeaponId.SawnOff: return 0.2f;
+            case WeaponId.Stg44: return 0.33f;
             default: return 0.34f;
         }
     }
@@ -566,6 +586,7 @@ public static partial class SoldierAnimationSetup
         public Animator animator;
         public SoldierAnimationDriver driver;
         public int upperLayer;
+        public bool runs;
 
         // Set up the way PlayerNetworkSetup.EnsureSoldierModel does it.
         public static Soldier Spawn(string prefabPath, AnimatorController controller, Avatar avatar, StringBuilder log)
@@ -648,7 +669,7 @@ public static partial class SoldierAnimationSetup
             driver.StanceOverride = stance;
             driver.HeldSlot = slot;
             driver.Aiming = aim;
-            driver.Sprinting = false;
+            driver.Sprinting = runs;
             driver.CrouchWeight = crouch;
             driver.PitchDegrees = pitch;
 
@@ -671,6 +692,7 @@ public static partial class SoldierAnimationSetup
 
             driver.ApplyToAnimator(0f);
             driver.PostAnimate();
+            foreach (WornCloak cloak in root.GetComponentsInChildren<WornCloak>()) cloak.Settle(Vector3.zero, 0f);
         }
 
         // Part way through a fall, as SoldierAnimationDriver plays it.
@@ -984,8 +1006,8 @@ public static partial class SoldierAnimationSetup
     {
         var wanted = new List<(WeaponId weapon, Team team, GameObject model, bool knownForward)>
         {
-            (WeaponId.BoltAction, Team.AlliedPowers, AssetDatabase.LoadAssetAtPath<GameObject>(Ww1 + "Weapons/Wep_Rifle_LeeEnfield_01.prefab"), false),
-            (WeaponId.BoltAction, Team.CentralPowers, AssetDatabase.LoadAssetAtPath<GameObject>(Ww1 + "Weapons/Wep_Rifle_Gewehr_98_01.prefab"), false),
+            (WeaponId.BoltAction, Team.AlliedPowers, OrFinished(Ww1 + "Weapons/Wep_Rifle_LeeEnfield_01.prefab"), false),
+            (WeaponId.BoltAction, Team.CentralPowers, OrFinished(Ww1 + "Weapons/Wep_Rifle_Gewehr_98_01.prefab"), false),
         };
 
         foreach (WeaponVisuals.WeaponModel entry in visuals.models)
@@ -1130,7 +1152,7 @@ public static partial class SoldierAnimationSetup
 
             existing.stance = HeldStance.Rifle;
             float halfBand = 0.02f / scale;
-            Vector3 wrist = WeaponProfiles.IsLmg(want.weapon) && PistolGrip(shape, scale, out Vector3 pistolGripCentre)
+            Vector3 wrist = HasPistolGrip(want.weapon) && PistolGrip(shape, scale, out Vector3 pistolGripCentre)
                 ? pistolGripCentre
                 : Section(shape, shape.buttZ + WristFromButt(want.weapon) / scale, halfBand);
             Vector3 foreEnd = Section(shape, wrist.z + ForeEndFromWrist(want.weapon) / scale, halfBand);
@@ -1192,7 +1214,7 @@ public static partial class SoldierAnimationSetup
     {
         GrenadeVisuals grenades = AssetDatabase.LoadAssetAtPath<GrenadeVisuals>(GrenadesPath);
         FortificationVisuals forts = AssetDatabase.LoadAssetAtPath<FortificationVisuals>(FortificationsPath);
-        GameObject Prefab(string path) => AssetDatabase.LoadAssetAtPath<GameObject>(Ww1 + path);
+        GameObject Prefab(string path) => OrFinished(Ww1 + path);
 
         var wanted = new List<(string id, GameObject model, HeldStance stance, float length)>();
 
@@ -1202,18 +1224,27 @@ public static partial class SoldierAnimationSetup
         }
 
         wanted.Add(("Shovel", visuals.shovel, HeldStance.Tool, 0.75f));
-        wanted.Add(("Axe", Prefab("Weapons/Wep_Melee_Axe_01.prefab"), HeldStance.Tool, 0.7f));
+        wanted.Add(("Axe", Equipment("Axe"), HeldStance.Tool, 0.7f));
         wanted.Add(("Pickaxe", Prefab("Weapons/Wep_Melee_Pickaxe_01.prefab"), HeldStance.Tool, 0.8f));
-        wanted.Add(("FlareGun", Prefab("Weapons/Wep_Pistol_Mauser_C96_01.prefab"), HeldStance.Pistol, 0.29f));
+        wanted.Add(("Raider Club", Prefab("Weapons/Wep_Melee_Baton_02.prefab"), HeldStance.Tool, 0.66f));
+        wanted.Add((WeaponVisuals.AlliedSword, SwordThing(true, false), HeldStance.Tool, 0f));
+        wanted.Add((WeaponVisuals.CentralSword, SwordThing(false, false), HeldStance.Tool, 0f));
+        wanted.Add(("FlareGun", Equipment("FlarePistol"), HeldStance.Pistol, 0.2f));
+        wanted.Add(("Whistle", Equipment("Whistle"), HeldStance.Grenade, 0f));
+        wanted.Add(("Morphine", Equipment("Morphine"), HeldStance.Grenade, 0f));
+        wanted.Add((WeaponVisuals.Periscope, Gadget(WeaponVisuals.Periscope), HeldStance.Tool, 0f));
+        wanted.Add((WeaponVisuals.AlliedPouch, AmmoPouch(true), HeldStance.Grenade, 0.112f));
+        wanted.Add((WeaponVisuals.CentralPouch, AmmoPouch(false), HeldStance.Grenade, 0.102f));
         // The deployed boxes, carried smaller; bandages are only ever carried.
-        wanted.Add(("AmmoCrate", forts != null && forts.ammoCrate != null ? forts.ammoCrate : Household("AmmoCase"), HeldStance.Kit, 0.4f));
-        wanted.Add(("MedicalKit", forts != null && forts.medCrate != null ? forts.medCrate : Household("Medkit"), HeldStance.Kit, 0.4f));
-        wanted.Add(("Toolbox", forts != null && forts.toolbox != null ? forts.toolbox : Household("ToolboxRed"), HeldStance.Kit, 0.42f));
-        wanted.Add(("Bandages", Household("Bandages"), HeldStance.Grenade, 0.1f));
+        wanted.Add(("AmmoCrate", Equipment("AmmoBox_Shut"), HeldStance.Kit, 0.4f));
+        wanted.Add(("MedicalKit", Equipment("MedBox_Shut"), HeldStance.Kit, 0.4f));
+        wanted.Add(("Toolbox", Equipment("Toolbox"), HeldStance.Kit, 0.42f));
+        wanted.Add((WeaponVisuals.Satchel, Equipment("GrenadeSatchel"), HeldStance.Kit, 0.3f));
+        wanted.Add(("Bandages", Equipment("Bandage"), HeldStance.Grenade, 0.1f));
         // The medic's own dressing, with the red cross; each side's binoculars.
-        wanted.Add((MedicDressing, Prefab("Props/Prop_Bandage_01.prefab"), HeldStance.Grenade, 0.17f));
-        wanted.Add(("Binoculars.Allied", Prefab("Props/" + AlliedBinoculars + ".prefab"), HeldStance.Grenade, 0.2f));
-        wanted.Add(("Binoculars.Central", Prefab("Props/" + CentralBinoculars + ".prefab"), HeldStance.Grenade, 0.2f));
+        wanted.Add((MedicDressing, Equipment("Dressing"), HeldStance.Grenade, 0.17f));
+        wanted.Add(("Binoculars.Allied", Equipment("Glasses_Eng"), HeldStance.Grenade, 0.17f));
+        wanted.Add(("Binoculars.Central", Equipment("Glasses_Ger"), HeldStance.Grenade, 0.17f));
 
         soldier.ClearProps();
         Transform rightBone = soldier.Bone(HumanBodyBones.RightHand);
@@ -1283,10 +1314,10 @@ public static partial class SoldierAnimationSetup
 
             if (want.stance == HeldStance.Pistol)
             {
-                Shape shape = MeasureGun(points, false, log, want.id + " (" + want.model.name + ")");
-                scale = want.length / shape.length;
-                rotation = aimHolder * shape.toHolder;
-                position = aimHand.grip - aimHolder * (PistolHandle(shape) * scale);
+                // The flare pistol is our own: barrel +z, the butt here.
+                scale = 1f;
+                rotation = aimHolder;
+                position = aimHand.grip - aimHolder * new Vector3(0f, -0.036f, -0.036f);
                 RelativeToHand(aimHandPosition, aimHandRotation, rightBone, position, rotation, scale,
                     out existing.gripPosition, out existing.gripEuler, out existing.gripScale);
                 log.AppendFormat("  {0}: pistol grip, scale {1:0.000}\n", want.id, scale);
@@ -1297,18 +1328,42 @@ public static partial class SoldierAnimationSetup
             Vector3 max = points.Aggregate(Vector3.Max);
             Vector3 size = max - min;
 
-            if (want.id.StartsWith("Binoculars."))
+            if (existing.OneHanded)
+            {
+                // The sword is our own: its grip at 0, the bow before his knuckles.
+                scale = 1f;
+                rotation = Quaternion.LookRotation(hand.thumbSide, -hand.fingers);
+                position = hand.grip;
+                how = "by the grip";
+                HangSword(existing, want.id == WeaponVisuals.AlliedSword, log);
+            }
+            else if (want.id == WeaponVisuals.Periscope)
+            {
+                scale = 1f; // our own, as large as it was
+                how = FitPeriscope(existing, hand, otherPalm, otherRotation, out position, out rotation);
+            }
+            else if (want.id.StartsWith("Binoculars."))
             {
                 scale = want.length / size.z;
                 how = FitBinoculars(existing, min, max, scale, hand, otherPalm, otherRotation, out position, out rotation);
             }
+            else if (want.id == "Whistle" || want.id == "Morphine")
+            {
+                scale = 1.3f;
+                how = FitSmall(existing, min, max, scale, hand, out position, out rotation);
+            }
             else if (want.id == MedicDressing)
             {
-                // Flat on the palm, the cross outwards.
+                // By one long edge, the fingers behind it.
                 scale = want.length / size.z;
-                rotation = Quaternion.LookRotation(hand.thumbSide, hand.normal);
-                position = hand.palm + hand.normal * 0.012f - rotation * (new Vector3((min.x + max.x) * 0.5f, min.y, (min.z + max.z) * 0.5f) * scale);
-                how = "flat on the palm";
+                rotation = Quaternion.LookRotation(hand.thumbSide, -hand.fingers);
+                position = hand.palm + hand.normal * 0.01f - rotation * (new Vector3(max.x - 0.003f, 0.004f, (min.z + max.z) * 0.5f) * scale);
+                how = "by its edge";
+            }
+            else if (want.id == WeaponVisuals.AlliedPouch || want.id == WeaponVisuals.CentralPouch)
+            {
+                scale = want.length / size.x;
+                how = FitPouch(min, max, scale, hand, out position, out rotation);
             }
             else if (want.stance == HeldStance.Kit)
             {
@@ -1327,7 +1382,7 @@ public static partial class SoldierAnimationSetup
             else
             {
                 ItemShape shape = MeasureItem(points);
-                bool round = want.stance == HeldStance.Grenade && shape.length < shape.width * 2.5f;
+                bool round = want.stance == HeldStance.Grenade && (shape.length < shape.width * 2.5f || want.id == "Grenade.Flare");
                 float length = want.length > 0f ? want.length : round ? (shape.length < shape.width * 1.4f ? 0.095f : 0.13f) : 0.36f;
                 scale = length / shape.length;
 
@@ -1346,11 +1401,6 @@ public static partial class SoldierAnimationSetup
 
                     // In the palm, the fingers round it.
                     rotation = Quaternion.LookRotation(hand.thumbSide, -hand.fingers) * Quaternion.Inverse(Quaternion.LookRotation(shape.axis, shape.side));
-
-                    if (want.id == "Bandages")
-                    {
-                        rotation = GreenFaceToEye(visuals, want.model, shape.axis, rotation, handRotation, log, want.id);
-                    }
 
                     Vector3 centre = (min + max) * 0.5f;
                     position = hand.palm + hand.normal * (shape.width * scale * 0.5f + 0.008f) - rotation * (centre * scale);
@@ -1374,6 +1424,11 @@ public static partial class SoldierAnimationSetup
 
         visuals.worldItems = list.ToArray();
         ItemGrips(visuals, Quaternion.Inverse(handRotation) * (hand.grip - handPosition), Quaternion.Inverse(aimHandRotation) * (aimHand.grip - aimHandPosition), rightBone.lossyScale.x, log);
+
+        foreach (WeaponVisuals.WorldItem item in visuals.worldItems)
+        {
+            if (item.id == WeaponVisuals.AlliedPouch || item.id == WeaponVisuals.CentralPouch) HoldPouch(item, hand, handPosition, handRotation);
+        }
     }
 
     // ---------------------------------------------------------------- previews and QA
@@ -1676,9 +1731,10 @@ public static partial class SoldierAnimationSetup
         Object.DestroyImmediate(ground);
     }
 
-    private static void Sheet(string folder, string name, int columns, (System.Action pose, System.Func<(Vector3 position, Vector3 target)> view)[] shots)
+    private static Color sheetBack = new Color(0.62f, 0.68f, 0.72f);
+
+    private static void Sheet(string folder, string name, int columns, (System.Action pose, System.Func<(Vector3 position, Vector3 target)> view)[] shots, int width = 420, int height = 520)
     {
-        const int width = 420, height = 520;
         int rows = Mathf.CeilToInt(shots.Length / (float)columns);
         var sheet = new Texture2D(width * columns, height * rows, TextureFormat.RGB24, false);
         var go = new GameObject("ShotCamera");
@@ -1687,7 +1743,7 @@ public static partial class SoldierAnimationSetup
         cam.nearClipPlane = 0.02f;
         cam.farClipPlane = 50f;
         cam.clearFlags = CameraClearFlags.SolidColor;
-        cam.backgroundColor = new Color(0.62f, 0.68f, 0.72f);
+        cam.backgroundColor = sheetBack;
         var rt = new RenderTexture(width, height, 24);
         cam.targetTexture = rt;
 

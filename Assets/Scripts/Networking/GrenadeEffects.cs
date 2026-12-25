@@ -128,19 +128,46 @@ public class FlareVisual : MonoBehaviour
     private Light flareLight;
     private float baseIntensity;
     private StrikeFlare chute;
+    private FlareFire fire;
 
-    public static void Spawn(Vector3 origin, Vector3 velocity, float burnSeconds, bool enemy, bool fromStrike = false)
+    // The one who fires it, in a joined game, sees it at once (as GrenadeVisual). Without the
+    // server's word of it, it goes out again: nobody is shown up by it.
+    private const float Unconfirmed = 1.5f;
+    private static readonly List<FlareVisual> waiting = new List<FlareVisual>();
+    private Vector3 from;
+    private float outAt = float.PositiveInfinity;
+
+    public static void SpawnOwn(Vector3 origin, Vector3 velocity, float burnSeconds)
     {
-        GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        visual.name = "FlareVisual";
-        visual.transform.position = origin;
-        visual.transform.localScale = Vector3.one * 0.35f;
-        Object.Destroy(visual.GetComponent<Collider>());
+        using FrameCosts.Taken told = FrameCosts.Of("own flare");
+        FlareVisual own = Spawn(origin, velocity, burnSeconds, false);
+        own.from = origin;
+        own.outAt = Time.time + Unconfirmed;
+        waiting.Add(own);
+    }
 
-        visual.GetComponent<Renderer>().material = new Material(Shader.Find("Sprites/Default"))
+    public static bool Confirm(Vector3 origin)
+    {
+        foreach (FlareVisual own in waiting)
         {
-            color = enemy ? new Color(1f, 0.24f, 0.05f, 1f) : new Color(1f, 0.55f, 0.2f, 0.5f)
-        };
+            if (own != null && (own.from - origin).sqrMagnitude < 0.0001f)
+            {
+                using FrameCosts.Taken told = FrameCosts.Of("own flare confirmed");
+                own.outAt = float.PositiveInfinity;
+                waiting.Remove(own);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void OnDestroy() => waiting.Remove(this);
+
+    public static FlareVisual Spawn(Vector3 origin, Vector3 velocity, float burnSeconds, bool enemy, bool fromStrike = false)
+    {
+        var visual = new GameObject("FlareVisual");
+        visual.transform.position = origin;
 
         Light light = visual.AddComponent<Light>();
         light.type = LightType.Point;
@@ -154,13 +181,16 @@ public class FlareVisual : MonoBehaviour
         flare.flareLight = light;
         flare.baseIntensity = light.intensity;
         flare.chute = fromStrike ? ShellBarrage.HangFlare(visual.transform, enemy) : null;
+        flare.fire = FlareFire.Light(visual.transform, enemy, flare.chute != null);
+        flare.Update();
+        return flare;
     }
 
     private void Update()
     {
         lifeRemaining -= Time.deltaTime;
 
-        if (lifeRemaining <= 0f)
+        if (lifeRemaining <= 0f || Time.time > outAt)
         {
             if (chute != null)
             {
@@ -192,6 +222,9 @@ public class FlareVisual : MonoBehaviour
         {
             flareLight.intensity = baseIntensity * flicker * fade;
         }
+
+        Camera eyes = PlayerNetworkSetup.LocalPlayerCamera;
+        fire.Burn(Time.time, resting ? Vector3.zero : velocity, fade, eyes != null ? eyes.transform.position : transform.position);
     }
 }
 
@@ -221,12 +254,41 @@ public class GrenadeVisual : MonoBehaviour
         waiting.Add(own);
     }
 
+    // A supply box too. It comes down before the real one does, by as much as the way to the
+    // server and back takes, and lies there till then.
+    private float handOver = 0.3f;
+
+    public static void SpawnOwnBox(Vector3 origin, Vector3 velocity, FortificationType crateType, float pingSeconds)
+    {
+        using FrameCosts.Taken told = FrameCosts.Of("own box");
+        GrenadeVisual own = Spawn(origin, velocity, true, crateType: crateType);
+        own.from = origin;
+        own.handOver += Mathf.Clamp(pingSeconds, 0f, 1f);
+        own.lifeRemaining += own.handOver;
+        waiting.Add(own);
+    }
+
+    public static bool ConfirmBox(Vector3 origin)
+    {
+        foreach (GrenadeVisual own in waiting)
+        {
+            if (own != null && own.isBox && (own.from - origin).sqrMagnitude < 0.0001f)
+            {
+                using FrameCosts.Taken told = FrameCosts.Of("own box confirmed");
+                waiting.Remove(own);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // True: the player at this screen threw it and has it in the air already.
     public static bool Confirm(Vector3 origin, float fuseSeconds)
     {
         for (int i = 0; i < waiting.Count; i++)
         {
-            if (waiting[i] != null && (waiting[i].from - origin).sqrMagnitude < 0.0001f)
+            if (waiting[i] != null && !waiting[i].isBox && (waiting[i].from - origin).sqrMagnitude < 0.0001f)
             {
                 using FrameCosts.Taken told = FrameCosts.Of("own grenade confirmed");
                 waiting[i].lifeRemaining = fuseSeconds;
@@ -251,11 +313,12 @@ public class GrenadeVisual : MonoBehaviour
     {
         GameObject visual = null;
 
-        // A thrown supply box flies as the box that lands.
+        // A thrown supply box flies as the box that lands, but shut.
         if (box)
         {
             FortificationVisuals forts = FortificationVisuals.Load();
-            GameObject model = forts != null ? forts.GetPrefab(crateType) : null;
+            GameObject shut = forts == null ? null : crateType == FortificationType.AmmoCrate ? forts.ammoShut : crateType == FortificationType.MedCrate ? forts.medShut : null;
+            GameObject model = shut != null ? shut : forts != null ? forts.GetPrefab(crateType) : null;
 
             if (model != null)
             {
@@ -345,13 +408,13 @@ public class GrenadeVisual : MonoBehaviour
             // the server spawns at the same spot.
             if (resting && isBox)
             {
-                lifeRemaining = Mathf.Min(lifeRemaining, 0.3f);
+                lifeRemaining = Mathf.Min(lifeRemaining, handOver);
             }
         }
     }
 }
 
-// Burning ground patch left by an incendiary grenade: a flat translucent
+// Burning ground patch left by an incendiary grenade or a flamethrower: a flat translucent
 // orange disc with flickering flame blobs. Visual only — damage is
 // server-side.
 public class FireCreepFx : MonoBehaviour
@@ -359,7 +422,7 @@ public class FireCreepFx : MonoBehaviour
     private struct Flame
     {
         public Vector3 at;
-        public float from, size, turn, beat;
+        public float from, size, tall, turn, beat;
         public bool glow;
         public Color colour;
     }
@@ -371,15 +434,40 @@ public class FireCreepFx : MonoBehaviour
     private readonly List<Flame> flames = new List<Flame>();
     private ParticleSystem fire, glow;
     private ParticleSystem.Particle[] drawn;
+    private FireNoise noise;
+    private bool allied;
 
-    public static void Spawn(Vector3 position, float radius, float duration)
+    public static void Spawn(Vector3 position, float radius, float duration, Team whose)
     {
         GameObject root = new GameObject("FireCreepFx");
         root.transform.position = position;
 
         FireCreepFx fx = root.AddComponent<FireCreepFx>();
         fx.duration = duration;
-        fx.Plan(FireField.Add(position, radius));
+        fx.allied = whose == Team.AlliedPowers;
+        fx.Plan(FireField.Add(position, radius, duration, whose));
+    }
+
+    // A flamethrower leaves many close together: one light and one voice for all within so far.
+    private const float SmallerThan = 3.5f, OneVoice = 3.2f;
+    private static readonly List<FireCreepFx> small = new List<FireCreepFx>();
+
+    private bool Silent(float reach)
+    {
+        if (reach >= SmallerThan)
+        {
+            return false;
+        }
+
+        small.RemoveAll(other => other == null);
+
+        if (small.Exists(other => other.duration - other.age > 1.5f && Vector3.Distance(other.transform.position, transform.position) < OneVoice))
+        {
+            return true;
+        }
+
+        small.Add(this);
+        return false;
     }
 
     // Flames on every bit of floor it gets to (FireField), so that what burns is
@@ -395,13 +483,20 @@ public class FireCreepFx : MonoBehaviour
             float shake = spot.Solid ? cell * 0.1f : cell * 0.35f;
             var at = new Vector3(spot.X + Roll(-shake, shake), spot.Floor, spot.Z + Roll(-shake, shake));
             float big = Mathf.Lerp(0.62f, 0.4f, spot.Share) * Roll(0.75f, 1.25f);
-            flames.Add(new Flame { at = at + Vector3.up * 0.04f, from = spot.At, size = cell * (spot.Solid ? 1.1f : 1.5f), turn = Roll(0f, 360f), beat = Roll(0f, 9f), glow = true, colour = new Color(1f, 0.4f, 0.1f, 0.2f) });
-            flames.Add(new Flame { at = at, from = spot.At, size = big, turn = Roll(0f, 360f), beat = Roll(0f, 9f), colour = new Color(1f, Roll(0.32f, 0.5f), 0.05f, 0.85f) });
+            flames.Add(new Flame { at = at + Vector3.up * 0.04f, from = spot.At, size = cell * (spot.Solid ? 1.1f : 1.5f), turn = Roll(0f, 360f), beat = Roll(0f, 9f), glow = true, colour = !allied ? new Color(1f, 0.4f, 0.1f, 0.2f) : random.NextDouble() < 0.05 ? new Color(0.4f, 0.5f, 0.64f, 0.16f) : new Color(1f, 0.78f, 0.22f, 0.17f) });
+            flames.Add(new Flame { at = at, from = spot.At, size = big, tall = Mathf.Lerp(2.6f, 1.6f, spot.Share), turn = Roll(0f, 360f), beat = Roll(0f, 9f), colour = FirePaint.Outer(allied, Roll(0f, 1f)) });
 
             if (random.NextDouble() < 0.6)
             {
                 Vector3 aside = new Vector3(Roll(-0.16f, 0.16f), 0f, Roll(-0.16f, 0.16f));
-                flames.Add(new Flame { at = at + aside, from = spot.At + 0.1f, size = big * 0.6f, turn = Roll(0f, 360f), beat = Roll(0f, 9f), colour = new Color(1f, Roll(0.62f, 0.78f), 0.12f, 0.9f) });
+                flames.Add(new Flame { at = at + aside, from = spot.At + 0.1f, size = big * 0.6f, tall = Mathf.Lerp(2.4f, 1.5f, spot.Share), turn = Roll(0f, 360f), beat = Roll(0f, 9f), colour = FirePaint.Inner(allied, Roll(0f, 1f)) });
+            }
+
+            // Blue about the feet of a few.
+            if (allied && random.NextDouble() < 0.22)
+            {
+                Vector3 aside = new Vector3(Roll(-0.24f, 0.24f), 0f, Roll(-0.24f, 0.24f));
+                flames.Add(new Flame { at = at + aside, from = spot.At + 0.05f, size = big * Roll(0.4f, 0.62f), tall = Roll(1f, 1.4f), turn = Roll(0f, 360f), beat = Roll(0f, 9f), colour = FirePaint.Blue(Roll(0f, 1f)) });
             }
         }
 
@@ -414,7 +509,17 @@ public class FireCreepFx : MonoBehaviour
 
         drawn = new ParticleSystem.Particle[flames.Count];
         glow = Drawer("Glow", glowMesh);
-        fire = Drawer("Flames", flameMesh);
+        fire = Drawer("Flames", FireNoise.Blaze);
+        float reach = field.Flow.Style.Reach;
+
+        if (!Silent(reach))
+        {
+            float strong = reach < SmallerThan ? 0.6f : 1f;
+            noise = FireNoise.At(transform, Vector3.up * 1.1f, 9f * strong, 6f * strong, 0.7f * strong, 60f * strong, allied);
+            noise.Sparks(flames.Count * 0.5f, reach * 0.55f);
+            noise.Smoke(7f * strong, reach * 0.4f, 0.55f);
+        }
+
         Draw();
     }
 
@@ -445,6 +550,7 @@ public class FireCreepFx : MonoBehaviour
     private void Draw()
     {
         float fade = Mathf.Clamp01((duration - age) / 2f);
+        if (noise != null) noise.Strength = fade * Mathf.Clamp01(age / 0.6f);
 
         foreach (ParticleSystem system in new[] { glow, fire })
         {
@@ -466,7 +572,7 @@ public class FireCreepFx : MonoBehaviour
                 drawn[count++] = new ParticleSystem.Particle
                 {
                     position = flame.at,
-                    startSize3D = flame.glow ? new Vector3(wide, 1f, wide) : new Vector3(wide, wide * 1.5f * lick * fade, wide),
+                    startSize3D = flame.glow ? new Vector3(wide, 1f, wide) : new Vector3(wide, wide * flame.tall * lick * fade, wide),
                     rotation3D = new Vector3(0f, flame.turn + (flame.glow ? 0f : Mathf.Sin(age * 3f + flame.beat) * 25f), 0f),
                     startColor = colour,
                     startLifetime = 10f,
@@ -479,6 +585,8 @@ public class FireCreepFx : MonoBehaviour
     }
 
     // A tongue of flame with flat sides, 1 wide and 1 high, its tip off to one side.
+    public static Mesh Tongue => flameMesh != null ? flameMesh : flameMesh = FlameMesh();
+
     private static Mesh FlameMesh()
     {
         const int sides = 5;
@@ -539,97 +647,6 @@ public class FireCreepFx : MonoBehaviour
     {
         age = seconds;
         Draw();
-    }
-}
-
-// Flames on a man the incendiary's fire has caught: players and the men at the
-// bunker windows. Visual only. Lit again = burns longer, not twice.
-public class BodyFireFx : MonoBehaviour
-{
-    private static readonly Dictionary<Transform, BodyFireFx> burning = new Dictionary<Transform, BodyFireFx>();
-    private static Material[] flameMaterials;
-
-    private readonly List<Transform> flames = new List<Transform>();
-    private readonly List<float> sizes = new List<float>();
-    private Transform body;
-    private float height;
-    private float until;
-    private System.Func<bool> alight;
-
-    // feetOffset: from the body's position up to the soles. stillAlight false
-    // puts it out early (he is down).
-    public static void Attach(Transform body, float feetOffset, float seconds, System.Func<bool> stillAlight)
-    {
-        if (body == null || seconds <= 0f || Application.isBatchMode)
-        {
-            return;
-        }
-
-        if (burning.TryGetValue(body, out BodyFireFx old) && old != null)
-        {
-            old.until = Mathf.Max(old.until, Time.time + seconds);
-            return;
-        }
-
-        BodyFireFx fx = new GameObject("BodyFireFx").AddComponent<BodyFireFx>();
-        fx.body = body;
-        fx.height = feetOffset;
-        fx.until = Time.time + seconds;
-        fx.alight = stillAlight;
-        burning[body] = fx;
-
-        if (flameMaterials == null || flameMaterials[0] == null)
-        {
-            Shader shader = Shader.Find("Sprites/Default");
-            flameMaterials = new Material[3];
-
-            for (int i = 0; i < flameMaterials.Length; i++)
-            {
-                flameMaterials[i] = new Material(shader) { color = new Color(1f, 0.35f + 0.15f * i, 0.05f, 0.75f) };
-            }
-        }
-
-        for (int i = 0; i < 7; i++)
-        {
-            GameObject flame = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            Destroy(flame.GetComponent<Collider>());
-            flame.transform.SetParent(fx.transform, false);
-            float turn = i * 2.4f;
-            flame.transform.localPosition = new Vector3(Mathf.Cos(turn) * 0.2f, 0.3f + 0.17f * i, Mathf.Sin(turn) * 0.2f);
-            Renderer flameRenderer = flame.GetComponent<Renderer>();
-            flameRenderer.sharedMaterial = flameMaterials[i % flameMaterials.Length];
-            flameRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            fx.flames.Add(flame.transform);
-            fx.sizes.Add(0.24f - 0.018f * i);
-        }
-
-        fx.LateUpdate();
-    }
-
-    private void LateUpdate()
-    {
-        if (body == null || !body.gameObject.activeInHierarchy || Time.time >= until || (alight != null && !alight()))
-        {
-            Destroy(gameObject);
-            return;
-        }
-
-        transform.position = body.position + Vector3.up * height;
-        float fade = Mathf.Clamp01((until - Time.time) / 0.8f);
-
-        for (int i = 0; i < flames.Count; i++)
-        {
-            float pulse = 0.75f + 0.4f * Mathf.Sin(Time.time * (9f + i) + i * 1.7f);
-            flames[i].localScale = new Vector3(1f, 1.5f, 1f) * (sizes[i] * pulse * fade);
-        }
-    }
-
-    private void OnDestroy()
-    {
-        if (!ReferenceEquals(body, null) && burning.TryGetValue(body, out BodyFireFx mine) && ReferenceEquals(mine, this))
-        {
-            burning.Remove(body);
-        }
     }
 }
 

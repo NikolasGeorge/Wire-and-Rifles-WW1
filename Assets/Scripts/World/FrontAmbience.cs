@@ -41,8 +41,6 @@ public class FrontAmbience : MonoBehaviour
     private RoundPhase lastPhase;
     private bool phaseKnown;
     private Terrain terrain;
-    private AudioListener listener;
-    private float nextListenerLookup;
     private float nextGun;
     private float flash;
     private Vector3 flashDirection = Vector3.forward;
@@ -211,27 +209,6 @@ public class FrontAmbience : MonoBehaviour
     // the camera in use (the local player's, else the scene camera).
     private Vector3 Eye()
     {
-        if ((listener == null || !listener.isActiveAndEnabled) && Time.time >= nextListenerLookup)
-        {
-            nextListenerLookup = Time.time + 1f;
-            listener = null;
-
-            foreach (AudioListener candidate in FindObjectsByType<AudioListener>())
-            {
-                if (candidate.isActiveAndEnabled)
-                {
-                    listener = candidate;
-                    break;
-                }
-            }
-        }
-
-        if (listener != null)
-        {
-            return listener.transform.position;
-        }
-
-        Camera main = Camera.main;
-        return main != null ? main.transform.position : transform.position;
+        return Ear.TryGet(out Vector3 position) ? position : transform.position;
     }
 }

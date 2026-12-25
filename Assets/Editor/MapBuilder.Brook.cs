@@ -362,7 +362,7 @@ public static partial class MapBuilder
         var strip = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
         strip.transform.SetParent(group, false);
         strip.GetComponent<MeshFilter>().sharedMesh = mesh;
-        strip.GetComponent<MeshRenderer>().sharedMaterial = CanalWaterMaterial();
+        strip.GetComponent<MeshRenderer>().sharedMaterial = BrookWaterMaterial();
         strip.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }
 }

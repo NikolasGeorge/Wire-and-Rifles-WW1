@@ -14,7 +14,7 @@ public class GasMask : MonoBehaviour
     public static GasMask Local { get; private set; }
 
     // Putting it on or off: nothing else can be done with his hands.
-    public static bool HandsBusy => Local != null && Local.changing;
+    public static bool HandsBusy => Local != null && Local.changing || BayonetCharge.Busy;
 
     public bool Worn { get; private set; }
 
@@ -82,7 +82,7 @@ public class GasMask : MonoBehaviour
                 ShowHands(HeldAction.None);
             }
         }
-        else if (GameSettings.Pressed(GameAction.GasMask) && !PauseMenu.IsOpen && !FortificationBuilder.MenuOpen && !SpawnSwoop.IsPlaying)
+        else if (GameSettings.Pressed(GameAction.GasMask) && !Fixed && !PauseMenu.IsOpen && !FortificationBuilder.MenuOpen && !SpawnSwoop.IsPlaying && !BayonetCharge.Busy)
         {
             if (slots == null)
             {
@@ -99,6 +99,16 @@ public class GasMask : MonoBehaviour
         }
 
         ShowGlasses();
+    }
+
+    // An elite: gas does nothing to him, whatever he has on his face.
+    private bool Fixed => TryGetComponent(out PlayerNetworkSetup setup) && setup.Elite != EliteKind.None;
+
+    public void TakeOff()
+    {
+        if (changing) ShowHands(HeldAction.None);
+        changing = false;
+        Worn = false;
     }
 
     // What his hands and eyes are doing while he puts it on or takes it off.

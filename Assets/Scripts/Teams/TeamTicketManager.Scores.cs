@@ -242,7 +242,8 @@ public partial class TeamTicketManager
             alignment = TextAnchor.MiddleRight,
             fontSize = 14,
             fontStyle = FontStyle.Bold,
-            richText = true
+            richText = true,
+            wordWrap = false
         };
 
         boardTitleStyle = GuiFonts.Heading(new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold });
@@ -282,7 +283,7 @@ public partial class TeamTicketManager
 
         EnsureScoreStyles();
 
-        float width = 420f;
+        float width = 640f; // two long names and a gun's
         float x = GuiScale.Width - width - 16f;
         float y = 70f;
 

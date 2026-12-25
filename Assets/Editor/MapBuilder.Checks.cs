@@ -108,7 +108,7 @@ public static partial class MapBuilder
 
         foreach (Transform group in root)
         {
-            if (group.name == "Bridges" || group.name == "Trench Life" || group.name == "Village Life" || group.name == "Light Railway" || group.name == "Trench Signs" || group.name == "Shell Hole Water" || group.name == "Rats" || group.name == "Barricades" || group.name == "Covered Ways" || group.name.Contains("Bounds")) continue;
+            if (group.name == "Bridges" || group.name == "Trench Life" || group.name == "Village Life" || group.name == "Light Railway" || group.name == "Trench Signs" || group.name == "Shell Hole Water" || group.name == "Rats" || group.name == "Barricades" || group.name == "Covered Ways" || group.name == "Elite Kits" || group.name.Contains("Bounds")) continue;
 
             foreach (Transform piece in group)
             {

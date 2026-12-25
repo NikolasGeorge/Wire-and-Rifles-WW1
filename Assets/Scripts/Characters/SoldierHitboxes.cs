@@ -10,6 +10,11 @@ using Vec = System.Numerics.Vector3;
 // limbs only take what would have gone past. On every other player's soldier and
 // the garrison's; they count for as long as his body's hitbox is on.
 //
+// What an elite wears counts as well, as an arm does (the user: their hurtboxes have to work): a
+// third of what one sees of the Flame Trooper is his cloak and his tank, and bullets went through
+// both. Plates, helmets, hoods and capes are felt out on their plain models, only when nothing else
+// of him was struck. Not what only hangs on him: bags, grenades, spikes, bits of net.
+//
 // It also makes every soldier the same target. They are copies of the scene's practice
 // dummies, and those were not: one of the Allied ones had fifteen hitboxes, the Central
 // one two and a helmet that counted as his head.
@@ -21,11 +26,39 @@ public class SoldierHitboxes : MonoBehaviour
         public Vector3 from;
         public Vector3 to;
         public float radius;
-        public bool limb;
+        public BodyPart part;
     }
 
     private static readonly List<SoldierHitboxes> all = new List<SoldierHitboxes>();
 
+    private sealed class Shape
+    {
+        public Vector3[] points;
+        public int[] triangles;
+        public BoneWeight[] weights;
+        public Matrix4x4[] binds;
+    }
+
+    private sealed class Worn
+    {
+        public Transform piece;
+        public Renderer look;
+        public Shape shape;
+        public Transform[] bones; // cloth; null = it is stiff
+        public Vector3[] posed;
+        public Vector3 middle;
+        public float round = -1f;
+        public int posedAt = -1;
+    }
+
+    private static readonly string[] Loose = { "Spike", "Grenade Rack", "Haversacks", "Low Belts", "Net " };
+    private static readonly Dictionary<Mesh, Shape> shapes = new Dictionary<Mesh, Shape>();
+    private static int moved;
+
+    // Only for whoever poses him more than once in a frame (the set-up tool).
+    public static void Moved() => moved++;
+
+    private readonly List<Worn> worn = new List<Worn>();
     private readonly List<Part> parts = new List<Part>();
     private Collider body;
     private Transform hips;
@@ -51,30 +84,157 @@ public class SoldierHitboxes : MonoBehaviour
 
         // Measured from the skin on each bone, in the bone's own metres; both sides'
         // soldiers are built alike.
-        void Add(HumanBodyBones bone, Vector3 from, Vector3 to, float radius, bool limb)
+        void Add(HumanBodyBones bone, Vector3 from, Vector3 to, float radius, BodyPart part)
         {
             Transform on = animator.GetBoneTransform(bone);
-            if (on != null) boxes.parts.Add(new Part { bone = on, from = from, to = to, radius = radius, limb = limb });
+            if (on != null) boxes.parts.Add(new Part { bone = on, from = from, to = to, radius = radius, part = part });
         }
 
-        Add(HumanBodyBones.Neck, new Vector3(0f, 0.03f, 0.02f), new Vector3(0f, 0.11f, 0.075f), 0.065f, false);
-        Add(HumanBodyBones.UpperChest, new Vector3(-0.09f, 0.11f, 0.01f), new Vector3(0.09f, 0.11f, 0.01f), 0.115f, false);
-        Add(HumanBodyBones.Chest, new Vector3(-0.045f, 0.02f, 0.02f), new Vector3(0.045f, 0.02f, 0.02f), 0.135f, false);
-        Add(HumanBodyBones.Spine, new Vector3(-0.045f, 0.03f, 0.02f), new Vector3(0.045f, 0.03f, 0.02f), 0.135f, false);
-        Add(HumanBodyBones.Hips, new Vector3(-0.055f, -0.03f, -0.005f), new Vector3(0.055f, -0.03f, -0.005f), 0.13f, false);
+        Add(HumanBodyBones.Neck, new Vector3(0f, 0.03f, 0.02f), new Vector3(0f, 0.11f, 0.075f), 0.065f, BodyPart.Chest);
+        Add(HumanBodyBones.UpperChest, new Vector3(-0.09f, 0.11f, 0.01f), new Vector3(0.09f, 0.11f, 0.01f), 0.115f, BodyPart.Chest);
+        Add(HumanBodyBones.Chest, new Vector3(-0.045f, 0.02f, 0.02f), new Vector3(0.045f, 0.02f, 0.02f), 0.135f, BodyPart.Chest);
+        Add(HumanBodyBones.Spine, new Vector3(-0.045f, 0.03f, 0.02f), new Vector3(0.045f, 0.03f, 0.02f), 0.135f, BodyPart.Belly);
+        Add(HumanBodyBones.Hips, new Vector3(-0.055f, -0.03f, -0.005f), new Vector3(0.055f, -0.03f, -0.005f), 0.13f, BodyPart.Belly);
 
         foreach (bool left in new[] { true, false })
         {
             float out1 = left ? 1f : -1f;
-            Add(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm, new Vector3(-0.012f * out1, 0.03f, 0.006f), new Vector3(-0.012f * out1, 0.2f, 0.006f), 0.07f, true);
-            Add(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm, new Vector3(-0.006f * out1, 0.03f, -0.006f), new Vector3(-0.006f * out1, 0.29f, -0.006f), 0.048f, true);
-            Add(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand, new Vector3(0f, 0.02f, 0.015f), new Vector3(0f, 0.12f, 0.015f), 0.045f, true);
-            Add(left ? HumanBodyBones.LeftUpperLeg : HumanBodyBones.RightUpperLeg, new Vector3(0f, 0.04f, -0.008f), new Vector3(0f, 0.36f, -0.012f), 0.095f, true);
-            Add(left ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg, new Vector3(0.006f * out1, 0.03f, -0.012f), new Vector3(0.006f * out1, 0.36f, -0.012f), 0.062f, true);
-            Add(left ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot, new Vector3(0f, 0f, -0.05f), new Vector3(0f, 0.19f, 0.015f), 0.052f, true);
+            Add(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm, new Vector3(-0.012f * out1, 0.03f, 0.006f), new Vector3(-0.012f * out1, 0.2f, 0.006f), 0.07f, BodyPart.Limb);
+            Add(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm, new Vector3(-0.006f * out1, 0.03f, -0.006f), new Vector3(-0.006f * out1, 0.29f, -0.006f), 0.048f, BodyPart.Limb);
+            Add(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand, new Vector3(0f, 0.02f, 0.015f), new Vector3(0f, 0.12f, 0.015f), 0.045f, BodyPart.Limb);
+            Add(left ? HumanBodyBones.LeftUpperLeg : HumanBodyBones.RightUpperLeg, new Vector3(0f, 0.04f, -0.008f), new Vector3(0f, 0.36f, -0.012f), 0.095f, BodyPart.Limb);
+            Add(left ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg, new Vector3(0.006f * out1, 0.03f, -0.012f), new Vector3(0.006f * out1, 0.36f, -0.012f), 0.062f, BodyPart.Limb);
+            Add(left ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot, new Vector3(0f, 0f, -0.05f), new Vector3(0f, 0.19f, 0.015f), 0.052f, BodyPart.Limb);
         }
 
+        boxes.WearAll();
         return boxes;
+    }
+
+    // Once he is dressed as an elite (SoldierKit.DressElite).
+    public void WearAll()
+    {
+        worn.Clear();
+
+        foreach (Transform piece in GetComponentsInChildren<Transform>(true))
+        {
+            if (!piece.name.StartsWith(SoldierKit.EliteName) || System.Array.Exists(Loose, l => piece.name.StartsWith(SoldierKit.EliteName + l)))
+            {
+                continue;
+            }
+
+            // Its plain one, for afar.
+            LODGroup levels = piece.GetComponentInChildren<LODGroup>(true);
+            LOD[] all = levels != null ? levels.GetLODs() : null;
+            Renderer[] looks = all != null && all.Length > 0 ? all[all.Length - 1].renderers : piece.GetComponentsInChildren<Renderer>(true);
+
+            foreach (Renderer look in looks)
+            {
+                if (look == null || look is ParticleSystemRenderer) continue;
+                SkinnedMeshRenderer cloth = look as SkinnedMeshRenderer;
+                Mesh mesh = cloth != null ? cloth.sharedMesh : look.TryGetComponent(out MeshFilter filter) ? filter.sharedMesh : null;
+                if (mesh == null || !mesh.isReadable) continue;
+
+                if (!shapes.TryGetValue(mesh, out Shape shape))
+                {
+                    shapes[mesh] = shape = new Shape { points = mesh.vertices, triangles = mesh.triangles, weights = cloth != null ? mesh.boneWeights : null, binds = cloth != null ? mesh.bindposes : null };
+                }
+
+                worn.Add(new Worn { piece = piece, look = look, shape = shape, bones = cloth != null ? cloth.bones : null });
+            }
+        }
+    }
+
+    // A ray and all he wears; nearest = how far it is.
+    private bool StrikeWorn(Ray ray, ref float nearest, ref Vector3 normal)
+    {
+        bool any = false;
+
+        foreach (Worn one in worn)
+        {
+            // His helmet may be lying somewhere by now.
+            if (one.piece == null || one.look == null || !one.look.enabled || !one.look.gameObject.activeInHierarchy || !one.piece.IsChildOf(transform)
+                || (one.bones == null && !one.look.bounds.IntersectRay(ray)))
+            {
+                continue;
+            }
+
+            Shape shape = one.shape;
+            Pose(one);
+            Vector3[] posed = one.posed;
+            Vector3 off = one.middle - ray.origin;
+            if ((off - ray.direction * Vector3.Dot(off, ray.direction)).sqrMagnitude > one.round * one.round) continue;
+
+            for (int i = 0; i < shape.triangles.Length; i += 3)
+            {
+                Vector3 a = posed[shape.triangles[i]], b = posed[shape.triangles[i + 1]], c = posed[shape.triangles[i + 2]];
+
+                if (HitboxRules.RayTriangle(To(ray.origin), To(ray.direction), To(a), To(b), To(c), out float at) && at < nearest)
+                {
+                    nearest = at;
+                    normal = Vector3.Cross(b - a, c - a).normalized;
+                    if (Vector3.Dot(normal, ray.direction) > 0f) normal = -normal;
+                    any = true;
+                }
+            }
+        }
+
+        return any;
+    }
+
+    // Where every corner of it is, once a frame however many pellets come.
+    private static void Pose(Worn one)
+    {
+        int now = Time.frameCount * 64 + moved;
+
+        if (one.posedAt == now)
+        {
+            return;
+        }
+
+        one.posedAt = now;
+        Shape shape = one.shape;
+        Vector3[] posed = one.posed ??= new Vector3[shape.points.Length];
+
+        if (one.bones == null)
+        {
+            Matrix4x4 lies = one.look.transform.localToWorldMatrix;
+            for (int i = 0; i < shape.points.Length; i++) posed[i] = lies.MultiplyPoint3x4(shape.points[i]);
+        }
+        else
+        {
+            for (int i = 0; i < shape.points.Length; i++)
+            {
+                BoneWeight w = shape.weights[i];
+                Vector3 p = shape.points[i];
+                posed[i] = Held(one, w.boneIndex0, p) * w.weight0;
+                if (w.weight1 > 0f) posed[i] += Held(one, w.boneIndex1, p) * w.weight1;
+                if (w.weight2 > 0f) posed[i] += Held(one, w.boneIndex2, p) * w.weight2;
+                if (w.weight3 > 0f) posed[i] += Held(one, w.boneIndex3, p) * w.weight3;
+            }
+        }
+
+        var about = new Bounds(posed[0], Vector3.zero);
+        for (int i = 1; i < shape.points.Length; i++) about.Encapsulate(posed[i]);
+        one.middle = about.center;
+        one.round = about.extents.magnitude;
+    }
+
+    private static Vector3 Held(Worn one, int bone, Vector3 point) => one.bones[bone].TransformPoint(one.shape.binds[bone].MultiplyPoint3x4(point));
+
+    // The nearest corner of it, for those who only hear where a shot struck.
+    private bool WornAt(Vector3 point)
+    {
+        const float near = 0.05f;
+
+        foreach (Vector3 way in new[] { Vector3.up, Vector3.right, Vector3.forward })
+        {
+            float far = near * 2f;
+            Vector3 normal = Vector3.zero;
+            if (StrikeWorn(new Ray(point - way * near, way), ref far, ref normal)) return true;
+        }
+
+        return false;
     }
 
     // Of the dummy's own hitboxes only these two stay, both sides' at one size. His body's
@@ -117,26 +277,32 @@ public class SoldierHitboxes : MonoBehaviour
         return body;
     }
 
-    // Like Physics.Raycast for a bullet or a blade, with the limbs in it. share: what
-    // a limb or side takes of the damage; 0 = ask the collider's own zone. A limb
+    // Like Physics.Raycast for a bullet or a blade, with the limbs in it. part: where he
+    // is struck; None = nobody, or his head (ask the collider's own zone). A limb
     // comes back as a hit on his body's collider, at the place on the limb.
-    public static bool Raycast(Ray ray, out RaycastHit hit, float range, out float share)
+    public static bool Raycast(Ray ray, out RaycastHit hit, float range, out BodyPart part)
     {
-        share = 0f;
+        part = BodyPart.None;
         bool struck = Physics.Raycast(ray, out hit, range, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
         float nearest = struck ? hit.distance : range;
         SoldierHitboxes man = null;
         Vector3 normal = Vector3.zero;
-        bool limb = false;
+        BodyPart struckPart = BodyPart.None;
 
         foreach (SoldierHitboxes one in all)
         {
-            if (one.Counts && one.Strike(ray, nearest, out float distance, out Vector3 facing, out bool onLimb))
+            if (struck && one.body == hit.collider)
+            {
+                bool high = one.body.transform.InverseTransformPoint(hit.point).y > HitboxRules.ChestFrom;
+                part = high ? BodyPart.Chest : BodyPart.Belly;
+            }
+
+            if (one.Counts && one.Strike(ray, nearest, out float distance, out Vector3 facing, out BodyPart on1))
             {
                 nearest = distance;
                 man = one;
                 normal = facing;
-                limb = onLimb;
+                struckPart = on1;
             }
         }
 
@@ -157,7 +323,7 @@ public class SoldierHitboxes : MonoBehaviour
         on.normal = normal;
         on.distance = nearest;
         hit = on;
-        share = limb ? HitboxRules.LimbDamage : 1f;
+        part = struckPart;
         return true;
     }
 
@@ -178,6 +344,8 @@ public class SoldierHitboxes : MonoBehaviour
                     return true;
                 }
             }
+
+            if (one.worn.Count > 0 && one.WornAt(point)) return true;
         }
 
         return false;
@@ -185,11 +353,11 @@ public class SoldierHitboxes : MonoBehaviour
 
     private bool Counts => body != null && body.enabled && body.gameObject.activeInHierarchy;
 
-    public bool Strike(Ray ray, float range, out float distance, out Vector3 normal, out bool limb)
+    public bool Strike(Ray ray, float range, out float distance, out Vector3 normal, out BodyPart where)
     {
         distance = range;
         normal = Vector3.zero;
-        limb = false;
+        where = BodyPart.None;
         Vector3 way = ray.direction;
         Vector3 to = hips.position - ray.origin;
         float along = Vector3.Dot(to, way);
@@ -212,9 +380,15 @@ public class SoldierHitboxes : MonoBehaviour
                 normal = point - new Vector3(nearest.X, nearest.Y, nearest.Z);
                 normal = normal.sqrMagnitude > 1e-6f && at > 0f ? normal.normalized : -way;
                 distance = at;
-                limb = part.limb;
+                where = part.part;
                 any = true;
             }
+        }
+
+        if (!any && worn.Count > 0 && StrikeWorn(ray, ref distance, ref normal))
+        {
+            where = BodyPart.Limb;
+            any = true;
         }
 
         return any;

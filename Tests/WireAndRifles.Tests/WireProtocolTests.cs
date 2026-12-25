@@ -45,6 +45,14 @@ namespace WireAndRifles.Tests
                 Assert.That((byte)WeaponId.Mg42, Is.EqualTo(7));
                 Assert.That((byte)WeaponId.M1911, Is.EqualTo(8));
                 Assert.That((byte)WeaponId.C96, Is.EqualTo(9));
+                Assert.That((byte)WeaponId.K98k, Is.EqualTo(10));
+                Assert.That((byte)WeaponId.HuntingShotgun, Is.EqualTo(17));
+                Assert.That((byte)WeaponId.Howell, Is.EqualTo(21));
+                Assert.That((byte)WeaponId.Sturmgewehr, Is.EqualTo(22));
+                Assert.That((byte)WeaponId.SteyrAuto, Is.EqualTo(28));
+                Assert.That((byte)WeaponId.LeeEnfield, Is.EqualTo(29));
+                Assert.That((byte)WeaponId.ScopedGewehr, Is.EqualTo(30));
+                Assert.That((byte)WeaponId.Mondragon, Is.EqualTo(31));
             });
         }
 
@@ -67,6 +75,8 @@ namespace WireAndRifles.Tests
             // Shovel must stay 0: it is what everyone has.
             Assert.That((byte)DigTool.Shovel, Is.EqualTo(0));
             Assert.That((byte)DigTool.Pickaxe, Is.EqualTo(1));
+            Assert.That((byte)DigTool.Club, Is.EqualTo(2));
+            Assert.That((byte)DigTool.Sword, Is.EqualTo(3));
         }
 
         [Test]

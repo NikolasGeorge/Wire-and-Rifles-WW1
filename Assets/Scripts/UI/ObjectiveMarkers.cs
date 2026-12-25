@@ -79,7 +79,7 @@ public class ObjectiveMarkers : MonoBehaviour
         // in the layout event, not when it is drawn.
         GUI.depth = 10;
 
-        if (Event.current.type != EventType.Repaint || viewer == null || !viewer.isActiveAndEnabled || viewerTeam == null
+        if (Event.current.type != EventType.Repaint || TestRange.On || viewer == null || !viewer.isActiveAndEnabled || viewerTeam == null
             || viewerHealth == null || viewerHealth.NetworkObject == null || viewerHealth.IsDead)
         {
             return;
@@ -124,6 +124,43 @@ public class ObjectiveMarkers : MonoBehaviour
             Vector3 way = zones[i].transform.position - eye;
             way.y = 0f;
             Draw(x, y, zones[i].objectiveLetter, Mathf.RoundToInt(way.magnitude) + " m", ColourOf(zones[i].controllingTeam), opacity);
+        }
+
+        DrawEliteKits(eye);
+    }
+
+    // The elites' boxes while there is something in them: only in view, and not for
+    // somebody who is one already.
+    private const float EliteKitsSeenFrom = 90f;
+    private static readonly Color Gold = new Color(0.85f, 0.62f, 0.18f);
+    private PlayerNetworkSetup viewerSetup;
+
+    private void DrawEliteKits(Vector3 eye)
+    {
+        if (viewerSetup == null || viewerSetup.gameObject != viewerHealth.gameObject)
+        {
+            viewerSetup = viewerHealth.GetComponent<PlayerNetworkSetup>();
+        }
+
+        if (viewerSetup == null || viewerSetup.Elite != EliteKind.None)
+        {
+            return;
+        }
+
+        foreach (EliteCrate crate in EliteCrate.All)
+        {
+            Vector3 point = crate.transform.position + Vector3.up * 1.7f;
+            Vector3 screen = viewer.WorldToScreenPoint(point);
+            float far = Vector3.Distance(eye, point);
+
+            if (screen.z <= 0f || far > EliteKitsSeenFrom || far < 3f || !crate.There)
+            {
+                continue;
+            }
+
+            var at = new Vector2(screen.x / GuiScale.Factor, (Screen.height - screen.y) / GuiScale.Factor);
+            float fromAim = Vector2.Distance(at, new Vector2(GuiScale.Width, GuiScale.Height) * 0.5f);
+            Draw(at.x, at.y, "E", Mathf.RoundToInt(far) + " m", Gold, 0.75f * Mathf.Lerp(0.3f, 1f, Mathf.InverseLerp(AimClearRadius * 0.5f, AimClearRadius, fromAim)));
         }
     }
 

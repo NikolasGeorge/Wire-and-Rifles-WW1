@@ -17,6 +17,11 @@ MonoBehaviour:
     fire:
     - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
     volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
     pitch: 1
     pitchSpread: 0
     brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
@@ -31,6 +36,11 @@ MonoBehaviour:
     fire:
     - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
     volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
     pitch: 1
     pitchSpread: 0
     brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
@@ -45,6 +55,11 @@ MonoBehaviour:
     fire:
     - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
     volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
     pitch: 1
     pitchSpread: 0
     brass: {fileID: 7997056235179700740, guid: 9b8cfebface43c84cbca620b416a263c, type: 3}
@@ -58,6 +73,11 @@ MonoBehaviour:
     fire:
     - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
     volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
     pitch: 1
     pitchSpread: 0
     brass: {fileID: 4159425872567885341, guid: aa1e61188276d454994d488246d106d5, type: 3}
@@ -71,6 +91,11 @@ MonoBehaviour:
     fire:
     - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
     volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
     pitch: 1
     pitchSpread: 0
     brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
@@ -85,6 +110,11 @@ MonoBehaviour:
     fire:
     - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
     volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
     pitch: 1
     pitchSpread: 0
     brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
@@ -98,6 +128,11 @@ MonoBehaviour:
     fire:
     - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
     volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
     pitch: 1
     pitchSpread: 0
     brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
@@ -112,6 +147,11 @@ MonoBehaviour:
     fire:
     - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
     volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
     pitch: 1
     pitchSpread: 0
     brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
@@ -126,6 +166,11 @@ MonoBehaviour:
     fire:
     - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
     volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
     pitch: 1
     pitchSpread: 0
     brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
@@ -139,6 +184,11 @@ MonoBehaviour:
     fire:
     - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
     volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
     pitch: 1
     pitchSpread: 0
     brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
@@ -148,4 +198,451 @@ MonoBehaviour:
     - {fileID: 8300000, guid: f4309457f958dd94987f2971d4517050, type: 3}
     - {fileID: 8300000, guid: 734a99fa7df800a4c90886cf8e67f967, type: 3}
     brassVolume: 2.7111175
-  othersFullVolumeDistance: 1
+  - weapon: 10
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 7266db348a3085b4d84cfcbc9602f5d0, type: 3}
+    - {fileID: 8300000, guid: 3f58b1c62b9a0634c98595bd6a222126, type: 3}
+    - {fileID: 8300000, guid: 422f8551f2814de4bac7360eadd57a3c, type: 3}
+    - {fileID: 8300000, guid: 72c8c619fdfb05644b9398a8b7e236e5, type: 3}
+    - {fileID: 8300000, guid: 7e9075f287b53eb47bbc688840f4fd18, type: 3}
+    brassVolume: 0.9710747
+  - weapon: 11
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 7997056235179700740, guid: 9b8cfebface43c84cbca620b416a263c, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 40c76e89b96114c40ba32feec73fd2af, type: 3}
+    - {fileID: 8300000, guid: 2f473aeee9b92de4f8218918ffb3cb62, type: 3}
+    - {fileID: 8300000, guid: 0a7718948b97f0a408a9471812b3a3ed, type: 3}
+    - {fileID: 8300000, guid: 27fa8cad7bdf8c946a1c0104514720f6, type: 3}
+    brassVolume: 1.9963169
+  - weapon: 12
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 7e9075f287b53eb47bbc688840f4fd18, type: 3}
+    - {fileID: 8300000, guid: b4160769d52fa3645a16eb60a0bc9658, type: 3}
+    - {fileID: 8300000, guid: a20bad9ccc132b84f80e1c8aa5878ff1, type: 3}
+    - {fileID: 8300000, guid: afc4fd330983e8d48b6d532cfc194b73, type: 3}
+    - {fileID: 8300000, guid: e04978019bdbf1f4a88c08dde0452ed5, type: 3}
+    brassVolume: 0.86366904
+  - weapon: 13
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: f8314d238fadaf44494971394a195e84, type: 3}
+    - {fileID: 8300000, guid: fb483f60aeb5a6d45a12fb058f98ae08, type: 3}
+    - {fileID: 8300000, guid: f4309457f958dd94987f2971d4517050, type: 3}
+    - {fileID: 8300000, guid: 734a99fa7df800a4c90886cf8e67f967, type: 3}
+    brassVolume: 2.7111175
+  - weapon: 14
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: f8314d238fadaf44494971394a195e84, type: 3}
+    - {fileID: 8300000, guid: fb483f60aeb5a6d45a12fb058f98ae08, type: 3}
+    - {fileID: 8300000, guid: f4309457f958dd94987f2971d4517050, type: 3}
+    - {fileID: 8300000, guid: 734a99fa7df800a4c90886cf8e67f967, type: 3}
+    brassVolume: 2.7111175
+  - weapon: 15
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: f8314d238fadaf44494971394a195e84, type: 3}
+    - {fileID: 8300000, guid: fb483f60aeb5a6d45a12fb058f98ae08, type: 3}
+    - {fileID: 8300000, guid: f4309457f958dd94987f2971d4517050, type: 3}
+    - {fileID: 8300000, guid: 734a99fa7df800a4c90886cf8e67f967, type: 3}
+    brassVolume: 2.7111175
+  - weapon: 16
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 7997056235179700740, guid: 9b8cfebface43c84cbca620b416a263c, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 40c76e89b96114c40ba32feec73fd2af, type: 3}
+    - {fileID: 8300000, guid: 2f473aeee9b92de4f8218918ffb3cb62, type: 3}
+    - {fileID: 8300000, guid: 0a7718948b97f0a408a9471812b3a3ed, type: 3}
+    - {fileID: 8300000, guid: 27fa8cad7bdf8c946a1c0104514720f6, type: 3}
+    brassVolume: 1.9963169
+  - weapon: 17
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 4159425872567885341, guid: aa1e61188276d454994d488246d106d5, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: ec42ac37071683e44a7a7c3a4c7f32ce, type: 3}
+    - {fileID: 8300000, guid: 3bc133248a8daca48b1bbfb88a14afd7, type: 3}
+    - {fileID: 8300000, guid: 51edf88ff2d49a246bf83d001d8d43fe, type: 3}
+    - {fileID: 8300000, guid: f6a95b312f10acc4d87fcdc379733bc1, type: 3}
+    brassVolume: 1.4496951
+  - weapon: 18
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 7266db348a3085b4d84cfcbc9602f5d0, type: 3}
+    - {fileID: 8300000, guid: 3f58b1c62b9a0634c98595bd6a222126, type: 3}
+    - {fileID: 8300000, guid: 422f8551f2814de4bac7360eadd57a3c, type: 3}
+    - {fileID: 8300000, guid: 72c8c619fdfb05644b9398a8b7e236e5, type: 3}
+    - {fileID: 8300000, guid: 7e9075f287b53eb47bbc688840f4fd18, type: 3}
+    brassVolume: 0.9710747
+  - weapon: 19
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 7997056235179700740, guid: 9b8cfebface43c84cbca620b416a263c, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 40c76e89b96114c40ba32feec73fd2af, type: 3}
+    - {fileID: 8300000, guid: 2f473aeee9b92de4f8218918ffb3cb62, type: 3}
+    - {fileID: 8300000, guid: 0a7718948b97f0a408a9471812b3a3ed, type: 3}
+    - {fileID: 8300000, guid: 27fa8cad7bdf8c946a1c0104514720f6, type: 3}
+    brassVolume: 1.9963169
+  - weapon: 20
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 4159425872567885341, guid: aa1e61188276d454994d488246d106d5, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: ec42ac37071683e44a7a7c3a4c7f32ce, type: 3}
+    - {fileID: 8300000, guid: 3bc133248a8daca48b1bbfb88a14afd7, type: 3}
+    - {fileID: 8300000, guid: 51edf88ff2d49a246bf83d001d8d43fe, type: 3}
+    - {fileID: 8300000, guid: f6a95b312f10acc4d87fcdc379733bc1, type: 3}
+    brassVolume: 1.4496951
+  - weapon: 29
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 7266db348a3085b4d84cfcbc9602f5d0, type: 3}
+    - {fileID: 8300000, guid: 3f58b1c62b9a0634c98595bd6a222126, type: 3}
+    - {fileID: 8300000, guid: 422f8551f2814de4bac7360eadd57a3c, type: 3}
+    - {fileID: 8300000, guid: 72c8c619fdfb05644b9398a8b7e236e5, type: 3}
+    - {fileID: 8300000, guid: 7e9075f287b53eb47bbc688840f4fd18, type: 3}
+    brassVolume: 0.9710747
+  - weapon: 30
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 7266db348a3085b4d84cfcbc9602f5d0, type: 3}
+    - {fileID: 8300000, guid: 3f58b1c62b9a0634c98595bd6a222126, type: 3}
+    - {fileID: 8300000, guid: 422f8551f2814de4bac7360eadd57a3c, type: 3}
+    - {fileID: 8300000, guid: 72c8c619fdfb05644b9398a8b7e236e5, type: 3}
+    - {fileID: 8300000, guid: 7e9075f287b53eb47bbc688840f4fd18, type: 3}
+    brassVolume: 0.9710747
+  - weapon: 21
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 7997056235179700740, guid: 9b8cfebface43c84cbca620b416a263c, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 40c76e89b96114c40ba32feec73fd2af, type: 3}
+    - {fileID: 8300000, guid: 2f473aeee9b92de4f8218918ffb3cb62, type: 3}
+    - {fileID: 8300000, guid: 0a7718948b97f0a408a9471812b3a3ed, type: 3}
+    - {fileID: 8300000, guid: 27fa8cad7bdf8c946a1c0104514720f6, type: 3}
+    brassVolume: 1.9963169
+  - weapon: 22
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 7997056235179700740, guid: 9b8cfebface43c84cbca620b416a263c, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 40c76e89b96114c40ba32feec73fd2af, type: 3}
+    - {fileID: 8300000, guid: 2f473aeee9b92de4f8218918ffb3cb62, type: 3}
+    - {fileID: 8300000, guid: 0a7718948b97f0a408a9471812b3a3ed, type: 3}
+    - {fileID: 8300000, guid: 27fa8cad7bdf8c946a1c0104514720f6, type: 3}
+    brassVolume: 1.9963169
+  - weapon: 23
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: f8314d238fadaf44494971394a195e84, type: 3}
+    - {fileID: 8300000, guid: fb483f60aeb5a6d45a12fb058f98ae08, type: 3}
+    - {fileID: 8300000, guid: f4309457f958dd94987f2971d4517050, type: 3}
+    - {fileID: 8300000, guid: 734a99fa7df800a4c90886cf8e67f967, type: 3}
+    brassVolume: 2.7111175
+  - weapon: 24
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: f8314d238fadaf44494971394a195e84, type: 3}
+    - {fileID: 8300000, guid: fb483f60aeb5a6d45a12fb058f98ae08, type: 3}
+    - {fileID: 8300000, guid: f4309457f958dd94987f2971d4517050, type: 3}
+    - {fileID: 8300000, guid: 734a99fa7df800a4c90886cf8e67f967, type: 3}
+    brassVolume: 2.7111175
+  - weapon: 25
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: f8314d238fadaf44494971394a195e84, type: 3}
+    - {fileID: 8300000, guid: fb483f60aeb5a6d45a12fb058f98ae08, type: 3}
+    - {fileID: 8300000, guid: f4309457f958dd94987f2971d4517050, type: 3}
+    - {fileID: 8300000, guid: 734a99fa7df800a4c90886cf8e67f967, type: 3}
+    brassVolume: 2.7111175
+  - weapon: 26
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 4167535268888846256, guid: f6ba38a1f1d3fde4f8903c7e36606090, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 7e9075f287b53eb47bbc688840f4fd18, type: 3}
+    - {fileID: 8300000, guid: b4160769d52fa3645a16eb60a0bc9658, type: 3}
+    - {fileID: 8300000, guid: a20bad9ccc132b84f80e1c8aa5878ff1, type: 3}
+    - {fileID: 8300000, guid: afc4fd330983e8d48b6d532cfc194b73, type: 3}
+    - {fileID: 8300000, guid: e04978019bdbf1f4a88c08dde0452ed5, type: 3}
+    brassVolume: 0.86366904
+  - weapon: 27
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: f8314d238fadaf44494971394a195e84, type: 3}
+    - {fileID: 8300000, guid: fb483f60aeb5a6d45a12fb058f98ae08, type: 3}
+    - {fileID: 8300000, guid: f4309457f958dd94987f2971d4517050, type: 3}
+    - {fileID: 8300000, guid: 734a99fa7df800a4c90886cf8e67f967, type: 3}
+    brassVolume: 2.7111175
+  - weapon: 28
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 819235103928328910, guid: c3cac3a33df6fda4682a3a916db9d906, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: f8314d238fadaf44494971394a195e84, type: 3}
+    - {fileID: 8300000, guid: fb483f60aeb5a6d45a12fb058f98ae08, type: 3}
+    - {fileID: 8300000, guid: f4309457f958dd94987f2971d4517050, type: 3}
+    - {fileID: 8300000, guid: 734a99fa7df800a4c90886cf8e67f967, type: 3}
+    brassVolume: 2.7111175
+  - weapon: 31
+    fire:
+    - {fileID: 8300000, guid: ec74244db866d154dba2cfb885da464c, type: 3}
+    volume: 1
+    fireFar:
+    - {fileID: 8300000, guid: beb894accab2dd048bf509fd7afc1e7a, type: 3}
+    - {fileID: 8300000, guid: 7fa32c77e7764e14aacaca1175e54b33, type: 3}
+    - {fileID: 8300000, guid: 15d5e9a4fe4bf784db12486ce27a2e19, type: 3}
+    farVolume: 1.0899763
+    pitch: 1
+    pitchSpread: 0
+    brass: {fileID: 7997056235179700740, guid: 9b8cfebface43c84cbca620b416a263c, type: 3}
+    brassLands:
+    - {fileID: 8300000, guid: 40c76e89b96114c40ba32feec73fd2af, type: 3}
+    - {fileID: 8300000, guid: 2f473aeee9b92de4f8218918ffb3cb62, type: 3}
+    - {fileID: 8300000, guid: 0a7718948b97f0a408a9471812b3a3ed, type: 3}
+    - {fileID: 8300000, guid: 27fa8cad7bdf8c946a1c0104514720f6, type: 3}
+    brassVolume: 1.9963169
+  othersHalfVolumeDistance: 20
+  parts:
+  - sound: 0
+    clip: {fileID: 8300000, guid: 43c19934fc1923142889b49065b8f57a, type: 3}
+    beat: 0.07
+    volume: 1.0989068
+  - sound: 1
+    clip: {fileID: 8300000, guid: cddcd362cb8510a4084e2adb0fab7894, type: 3}
+    beat: 0.05
+    volume: 0.9631948
+  - sound: 2
+    clip: {fileID: 8300000, guid: 8f8bd7a3309c24349a1de01679ae0454, type: 3}
+    beat: 0.33
+    volume: 1.7045172
+  - sound: 3
+    clip: {fileID: 8300000, guid: 3da43668720421a46a6903c8cea4fcaf, type: 3}
+    beat: 0.02
+    volume: 0.5012729
+  - sound: 4
+    clip: {fileID: 8300000, guid: ca24ab80a8c2c9f4aafd2912312e9e48, type: 3}
+    beat: 0.14
+    volume: 0.59679693
+  - sound: 5
+    clip: {fileID: 8300000, guid: 8f8bd7a3309c24349a1de01679ae0454, type: 3}
+    beat: 0.33
+    volume: 1.7045172
+  - sound: 6
+    clip: {fileID: 8300000, guid: 3ead0142a95211844a02ba58213335ba, type: 3}
+    beat: 0.05
+    volume: 1.4949309
+  - sound: 6
+    clip: {fileID: 8300000, guid: 7d79ab3cc9468ba4ca6ef1e106631176, type: 3}
+    beat: 0.04
+    volume: 1.2648411
+  - sound: 6
+    clip: {fileID: 8300000, guid: 34cb4bf1213c04f4584d1a0a3e250420, type: 3}
+    beat: 0.08
+    volume: 1.3488234
+  - sound: 6
+    clip: {fileID: 8300000, guid: 3d0835185bfe1724a9446d290cd738ed, type: 3}
+    beat: 0.05
+    volume: 4.008745
+  - sound: 7
+    clip: {fileID: 8300000, guid: b67841a573feea349a38ca310de16830, type: 3}
+    beat: 0.02
+    volume: 0.47359204

@@ -197,6 +197,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
         if (IsOwner)
         {
             ownerSpawnTime = Time.time;
+            OwnerHud.For(this);
 
             // Bodies that went down before this player existed only ignored the
             // controllers present at that moment; extend that to this one.
@@ -334,6 +335,11 @@ public class PlayerNetworkHealth : NetworkBehaviour
     // down, for a man of the other side; null = nobody's kill.
     public bool ServerTakeGas(float damage, PlayerNetworkSetup attacker)
     {
+        if (setup != null && setup.Elite != EliteKind.None)
+        {
+            return false;
+        }
+
         if (ServerCanTakeDamage)
         {
             ServerNoteDamage(attacker, "Gas");
@@ -466,10 +472,12 @@ public class PlayerNetworkHealth : NetworkBehaviour
         && syncState.Value != PlayerLifeState.Dead
         && Time.time >= serverSpawnProtectedUntil;
 
-    // The same as far as any client can tell (that he shot, and so gave his protection up, it
-    // does not know: then the server's own mark is the first).
+    // The same as far as any client can tell.
     private float hereSince;
     public bool LooksHittable => State != PlayerLifeState.Dead && Time.time >= hereSince + spawnProtectionDuration;
+
+    // He shot, on every screen: his protection is over (ServerCancelSpawnProtection).
+    public void SeenShooting() => hereSince = float.NegativeInfinity;
 
     // Called by the rifle when the owner fires: shooting ends protection.
     public void ServerCancelSpawnProtection()
@@ -502,8 +510,11 @@ public class PlayerNetworkHealth : NetworkBehaviour
             ServerNoteDamage(setup, "Redeploy");
         }
 
-        ServerTakeDamage(maxHealth + downedHealth + 100f);
+        ServerTakeDamage(SurelyDead);
     }
+
+    // Enough for both his pools, with morphine in him too.
+    private float SurelyDead => (maxHealth + downedHealth) / BoostRules.MorphineDamage + 100f;
 
     // Left the battlefield and stayed out, or fell out of the world
     // (BoundsWatch): always a full death, through spawn protection and the
@@ -535,7 +546,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
 
         Debug.Log("[Bounds] " + gameObject.name + ": " + reason + " at " + transform.position.ToString("0.0"));
-        ServerTakeDamage(maxHealth + downedHealth + 100f);
+        ServerTakeDamage(SurelyDead);
     }
 
     // The dugout he was in has been blown up: through spawn protection too, there is no
@@ -550,7 +561,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
         PlayerNetworkSetup own = GetComponent<PlayerNetworkSetup>();
         serverSpawnProtectedUntil = 0f;
         ServerNoteDamage(!ReferenceEquals(attacker, null) && own != null && attacker.ServerSide == own.AssignedTeam ? null : attacker, "Dugout");
-        ServerTakeDamage(maxHealth + downedHealth + 100f);
+        ServerTakeDamage(SurelyDead);
     }
 
     // Burn (incendiary): a damage-over-time that lingers after leaving the
@@ -558,13 +569,22 @@ public class PlayerNetworkHealth : NetworkBehaviour
     private float serverBurnedUntil;
     private float serverBurnDps;
     private float burnDamageAccumulator;
+    private float serverFlamesSince, serverFlamesAt = -99f;
 
     // Who lit this player up, so the DOT's damage still reports hit markers
     // to them. Null for self-inflicted burns.
     private PlayerNetworkSetup serverBurnSource;
 
+    // Burning ground or a flamethrower's flames: worse the longer he stays in them (BurnRules).
     public void ServerIgnite(float damagePerSecond, float duration, PlayerNetworkSetup source = null)
     {
+        if (setup != null && setup.EliteStats.FireProof)
+        {
+            return;
+        }
+
+        if (!BurnRules.InFlames(Time.time - serverFlamesAt)) serverFlamesSince = Time.time;
+        serverFlamesAt = Time.time;
         serverBurnedUntil = Mathf.Max(serverBurnedUntil, Time.time + duration);
         serverBurnDps = Mathf.Max(serverBurnDps, damagePerSecond);
         serverBurnSource = source;
@@ -572,17 +592,26 @@ public class PlayerNetworkHealth : NetworkBehaviour
         // The fire lights him again every half second while he stands in it.
         if (IsServerInitialized && Time.time >= nextBurnShowAt)
         {
-            nextBurnShowAt = Time.time + 1f;
-            ObserversBurning(duration);
+            nextBurnShowAt = Time.time + 0.5f;
+            // No source: his own fire.
+            ObserversBurning(duration, !ReferenceEquals(source, null) ? source.ServerSide : setup != null ? setup.AssignedTeam : Team.Neutral);
         }
     }
 
     private float nextBurnShowAt;
 
-    [ObserversRpc(ExcludeOwner = true)]
-    private void ObserversBurning(float seconds)
+    // Everybody sees him in flames; he himself sees them lick up before his eyes, and his own
+    // body burns once he is dead and can see it.
+    [ObserversRpc]
+    private void ObserversBurning(float seconds, Team whose)
     {
-        BodyFireFx.Attach(transform, 0f, seconds, () => State == PlayerLifeState.Alive);
+        if (IsOwner)
+        {
+            BurnView.Feed(this, seconds, whose);
+        }
+
+        BodyFireFx.Attach(transform, seconds, whose, () => State == PlayerLifeState.Alive);
+        SoldierTracks.NoteBurn(setup, seconds, whose == Team.AlliedPowers);
     }
 
     [Header("Passive Regen")]
@@ -601,10 +630,9 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
     }
 
-    // Bandages (PlayerNetworkSetup.RequestUseBandage): heals now, and regen
-    // runs again from this moment even if rounds are still cracking past
+    // Bandages (PlayerNetworkSetup.RequestUseBandage): so much, a little every second, and
+    // regen runs again from this moment even if rounds are still cracking past
     // (the next near miss pauses it again).
-    // After it, serverBandageLeft more, a little every second.
     private float serverBandageLeft;
     private float bandageAccumulator;
 
@@ -635,15 +663,16 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
     }
 
-    public void ServerBandage(float amount)
+    public bool ServerBandageStillWorks => FieldKitRules.BandageStillWorks(serverBandageLeft);
+
+    public void ServerBandage()
     {
         if (!IsServerInitialized || syncState.Value != PlayerLifeState.Alive)
         {
             return;
         }
 
-        ServerHeal(amount);
-        serverBandageLeft += FieldKitRules.BandageOverTime;
+        serverBandageLeft = FieldKitRules.BandageOverTime;
         serverRegenPausedUntil = 0f;
         regenAccumulator = 0f;
     }
@@ -697,7 +726,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
             // the fire, in half-second bites.
             if (syncState.Value == PlayerLifeState.Alive && Time.time < serverBurnedUntil && serverBurnDps > 0f)
             {
-                burnDamageAccumulator += serverBurnDps * Time.deltaTime;
+                burnDamageAccumulator += BurnRules.DamagePerSecond(serverBurnDps, Time.time - serverFlamesSince, Time.time - serverFlamesAt) * Time.deltaTime;
 
                 if (burnDamageAccumulator >= serverBurnDps * 0.5f)
                 {
@@ -833,6 +862,11 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
             syncHealth.Value = remainingPool;
             return false;
+        }
+
+        if (setup != null)
+        {
+            damage = BoostRules.Damage(damage, setup.OnMorphine);
         }
 
         float newHealth = syncHealth.Value - damage;
@@ -1248,13 +1282,9 @@ public class PlayerNetworkHealth : NetworkBehaviour
     private (int, int) barNumbers;
     private string barText;
 
-    private void OnGUI()
+    // From OwnerHud, for the owner alone.
+    public void DrawHud()
     {
-        if (!IsOwner)
-        {
-            return;
-        }
-
         GuiScale.Begin();
 
         // Healing reads as a warm glow around the EDGES only — the centre of
@@ -1275,6 +1305,15 @@ public class PlayerNetworkHealth : NetworkBehaviour
             flash.a *= damageFlashStrength;
             GUI.color = flash;
             GUI.DrawTexture(new Rect(0f, 0f, GuiScale.Width, GuiScale.Height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+        }
+
+        // On fire: the edges glow, unsteadily.
+        if (BurnView.Heat > 0f)
+        {
+            Color glow = BurnView.Glow;
+            GUI.color = new Color(glow.r, glow.g, glow.b, BurnView.Heat * (0.62f + 0.3f * Mathf.PerlinNoise(Time.time * 9f, 0.7f)));
+            GUI.DrawTexture(new Rect(0f, 0f, GuiScale.Width, GuiScale.Height), VignetteTexture());
             GUI.color = Color.white;
         }
 
@@ -1400,6 +1439,11 @@ public class PlayerNetworkHealth : NetworkBehaviour
         GuiScale.RoundedBox(panel, new Color(0.05f, 0.06f, 0.05f, 0.62f), 10f);
         GuiScale.RoundedBox(panel, new Color(1f, 1f, 1f, 0.08f), 10f, 1.5f);
 
+        if (setup != null)
+        {
+            setup.DrawBoosts(panel.xMax + 10f, panel.yMax);
+        }
+
         // Cross badge.
         Rect badge = new Rect(x + 11f, y + 11f, 54f, 54f);
         GuiScale.RoundedBox(badge, Color.Lerp(barColour, Color.white, pulse * 0.4f), 9f);
@@ -1466,6 +1510,11 @@ public class PlayerNetworkHealth : NetworkBehaviour
             // The host applies visuals through its client callback; a dedicated
             // server has nothing to show. Team capture flags are set separately.
             return;
+        }
+
+        if (next != PlayerLifeState.Alive && setup != null)
+        {
+            setup.EnsureBody();
         }
 
         clientSeesDead = next == PlayerLifeState.Dead;
@@ -2022,6 +2071,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
             // state and carry into the revive.
             if (downed)
             {
+                rifle.BreakOffReload();
                 rifle.ForceStopAiming();
             }
 
@@ -2031,6 +2081,12 @@ public class PlayerNetworkHealth : NetworkBehaviour
         if (setup != null && setup.cameraRoot != null)
         {
             Vector3 cameraPosition = standingCameraLocalPosition;
+
+            // His own eyes first, or the periscope's height is taken off what is set here.
+            if (playerController != null)
+            {
+                playerController.CameraLift = 0f;
+            }
 
             if (downed)
             {

@@ -59,18 +59,29 @@ namespace WireAndRifles.Tests
         public void ThePouchHoldsOneClipAndTheLifeHasTwoBandages()
         {
             Assert.That(FieldKitRules.AmmoPouchRounds(5), Is.EqualTo(5));
-            Assert.That(FieldKitRules.BandageHeal, Is.EqualTo(15f));
             Assert.That(FieldKitRules.BandagesPerLife, Is.EqualTo(2));
             Assert.That(FieldKitRules.AmmoPouchCharges, Is.EqualTo(1));
         }
 
         [Test]
-        public void ABandageGivesFifteenMoreOverFifteenSeconds()
+        public void ABandageGivesTenASecondForTenSeconds()
         {
-            Assert.That(FieldKitRules.BandageLeft(FieldKitRules.BandageOverTime, 0f), Is.EqualTo(15f).Within(1e-4));
-            Assert.That(FieldKitRules.BandageLeft(FieldKitRules.BandageOverTime, 5f), Is.EqualTo(10f).Within(1e-4));
-            Assert.That(FieldKitRules.BandageLeft(FieldKitRules.BandageOverTime, 15f), Is.EqualTo(0f).Within(1e-4));
+            Assert.That(FieldKitRules.BandageLeft(FieldKitRules.BandageOverTime, 0f), Is.EqualTo(100f).Within(1e-4));
+            Assert.That(FieldKitRules.BandageLeft(FieldKitRules.BandageOverTime, 4f), Is.EqualTo(60f).Within(1e-4));
+            Assert.That(FieldKitRules.BandageLeft(FieldKitRules.BandageOverTime, 10f), Is.EqualTo(0f).Within(1e-4));
             Assert.That(FieldKitRules.BandageLeft(3f, 60f), Is.EqualTo(0f));
+        }
+
+        // The user's rule: two out of the satchel, over the usual number too, but never piled up.
+        [TestCase(0, 2, 2)]
+        [TestCase(1, 2, 3)]
+        [TestCase(2, 2, 4)]
+        [TestCase(3, 2, 4)]
+        [TestCase(4, 2, 4)]
+        [TestCase(6, 2, 6)]
+        public void TwoGrenadesAreTakenPastTheLimitOnce(int have, int usual, int after)
+        {
+            Assert.That(FieldKitRules.GrenadesAfterTaking(have, usual), Is.EqualTo(after));
         }
 
         [Test]

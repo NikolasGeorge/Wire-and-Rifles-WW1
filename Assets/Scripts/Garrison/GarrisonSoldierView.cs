@@ -541,11 +541,11 @@ public class GarrisonSoldierView : MonoBehaviour
         }
     }
 
-    public void Burn(float seconds)
+    public void Burn(float seconds, Team whose)
     {
         if (rig != null && state == GarrisonManager.PostState.Manned)
         {
-            BodyFireFx.Attach(rig, floorY - rig.position.y, seconds, () => state == GarrisonManager.PostState.Manned);
+            BodyFireFx.Attach(rig, seconds, whose, () => state == GarrisonManager.PostState.Manned);
         }
     }
 
@@ -731,7 +731,9 @@ public class GarrisonSoldierView : MonoBehaviour
 
         raised = Mathf.MoveTowards(raised, aiming ? 1f : 0f, Time.deltaTime / RaiseSeconds);
         GarrisonRules.Stand(yaw, raised, out float right, out float forward);
-        Vector3 stand = facing * new Vector3(right, 0f, forward);
+        // His gun is further out and more to the right than his body (SoldierAnimationDriver.SeatGun).
+        Vector3 gun = Quaternion.Euler(0f, yaw, 0f) * Vector3.Lerp(new Vector3(0f, 0f, 0.09f), new Vector3(SoldierAnimationDriver.AimAside, 0f, 0.1f), raised);
+        Vector3 stand = facing * (new Vector3(right, 0f, forward) - gun);
 
         // The first frame he is simply there; after that he steps.
         stood = stood.HasValue ? Vector3.MoveTowards(stood.Value, stand, StepSpeed * Time.deltaTime) : stand;

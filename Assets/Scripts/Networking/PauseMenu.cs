@@ -399,6 +399,13 @@ public class PauseMenu : MonoBehaviour
             GameSettings.ShowPerformance = showPerformance;
             GameSettings.Save();
         }
+
+        bool funny = ToggleRow("The Funny", GameSettings.Funny);
+        if (funny != GameSettings.Funny)
+        {
+            GameSettings.Funny = funny;
+            GameSettings.Save();
+        }
     }
 
     private void DrawKeybinds()

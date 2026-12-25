@@ -4,23 +4,24 @@ using System;
 // passive health regen runs. No Unity dependency, so the test project
 // compiles this file directly.
 //
-// - Bandages: 2 per life, each heals BandageHeal and starts regen again at
-//   once, even under fire, and BandageOverTime more over BandageOverSeconds on
-//   top of that regen, fire or no fire. Held down for BandageSelfSeconds on yourself, or
+// - Bandages: 2 per life, each heals 10 a second for 10 seconds, fire or no fire, and
+//   starts regen again at once. Held down for BandageSelfSeconds on yourself, or
 //   BandageMateSeconds on a teammate in front of you.
 // - Ammo pouch: one charge, one clip of the class weapon into the reserve
 //   (up to the reserve's usual cap); it fills again after one second per
 //   round in that clip (5 s for a 5-round clip). It can be given to a
 //   teammate instead: a clip of his own weapon.
+// - Taken from a teammate, walking up to him and pressing Interact (the user, after
+//   Battlefield 4): a bandage from a Medic, a clip from a Support, two grenades from an
+//   Engineer. It costs him nothing; whoever takes has to wait before he can again.
 // - Passive regen stops while you are suppressed and for
 //   RegenPauseAfterSuppression after it.
 public static class FieldKitRules
 {
     public const int BandagesPerLife = 2;
     public const int AmmoPouchCharges = 1;
-    public const float BandageHeal = 15f;
-    public const float BandageOverTime = 15f;
-    public const float BandageOverSeconds = 15f;
+    public const float BandageOverTime = 100f;
+    public const float BandageOverSeconds = 10f;
     public const int AmmoPouchClips = 1;
     public const float AmmoPouchSecondsPerRound = 1f;
 
@@ -32,14 +33,29 @@ public static class FieldKitRules
     public const float MateReach = 2.5f;
     public const float MateReachSlack = 1.5f;
 
-    // What a bandage still has to give after this much time. A second one adds
-    // its own to what is left of the first.
+    // Till the same man can take the next one, from whomever.
+    public const float BandageAgainSeconds = 20f;
+    public const float GrenadesAgainSeconds = 60f;
+
+    // Out of the satchel at once, over what he usually carries too (at most this much over).
+    public const int GrenadesTaken = 2;
+
+    // An ammunition box gives one grenade back in this time (it was 2 s; the user wants it
+    // slower).
+    public const float GrenadeRestockSeconds = 20f;
+
+    public static int GrenadesAfterTaking(int have, int usual) => Math.Max(have, Math.Min(have + GrenadesTaken, usual + GrenadesTaken));
+
+    // A new one only once the last has done half its work.
+    public static bool BandageStillWorks(float left) => left > BandageOverTime * 0.5f;
+
+    // What a bandage still has to give after this much time.
     public static float BandageLeft(float left, float seconds)
     {
         return Math.Max(0f, left - Math.Max(0f, seconds) * BandageOverTime / BandageOverSeconds);
     }
 
-    public static string BandageWords => "  +" + BandageHeal.ToString("0") + " HP, +" + BandageOverTime.ToString("0") + " OVER " + BandageOverSeconds.ToString("0") + " S";
+    public static string BandageWords => "  +" + (BandageOverTime / BandageOverSeconds).ToString("0") + " HP A SECOND FOR " + BandageOverSeconds.ToString("0") + " s";
 
     public static float BandageSeconds(bool onMate) => onMate ? BandageMateSeconds : BandageSelfSeconds;
 

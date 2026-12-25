@@ -8,11 +8,13 @@ using System;
 // Heights can be in any one unit (TerrainDigManager passes normalised
 // heightmap values), as long as every argument uses the same one.
 // What is in item slot 3. Everyone has the shovel; the engineer may take a
-// pickaxe instead (LoadoutData). Sent between client and server by value.
+// pickaxe instead, the officer his sword (LoadoutData). Sent between client and server by value.
 public enum DigTool : byte
 {
     Shovel = 0,
-    Pickaxe = 1
+    Pickaxe = 1,
+    Club = 2, // the Trench Raider's (EliteRules): to hit with, not to dig
+    Sword = 3 // digs like the shovel (the user's wish)
 }
 
 public static class DigRules
@@ -25,6 +27,9 @@ public static class DigRules
     public const float ShovelFill = 2f;
     public const float PickaxeDig = 2f;
     public const float PickaxeFill = 0.5f;
+
+    // What a blow of the officer's sword takes off a man (the shovel: 70).
+    public const float SwordDamage = 100f;
 
     public static float ScoopStrength(DigTool tool, bool fill)
     {

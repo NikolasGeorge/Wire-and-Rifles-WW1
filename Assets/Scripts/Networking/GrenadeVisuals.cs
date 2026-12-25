@@ -11,6 +11,9 @@ public class GrenadeVisuals : ScriptableObject
     public GameObject fragGrenade;
     public GameObject stickGrenade;
     public GameObject smokeGrenade;
+    public GameObject flareGrenade;
+    [Tooltip("The tin a flare burns in, in the air and on the ground; its burning end is its middle (FlareFire).")]
+    public GameObject flareCandle;
     public GameObject explosionFx;
     public GameObject smokeFx;
 
@@ -32,6 +35,7 @@ public class GrenadeVisuals : ScriptableObject
         {
             case GrenadeType.Stick: return stickGrenade;
             case GrenadeType.Smoke: return smokeGrenade != null ? smokeGrenade : fragGrenade;
+            case GrenadeType.Flare: return flareGrenade != null ? flareGrenade : fragGrenade;
             default: return fragGrenade;
         }
     }

@@ -212,7 +212,7 @@ public class GroundSettle : MonoBehaviour
         }
 
         // Its branches are no part of a tree's foot.
-        bool tall = size.size.y > 1.4f * Mathf.Max(size.size.x, size.size.z);
+        bool tall = piece.transform.name.StartsWith("Env_Tree_Dead") || size.size.y > 1.4f * Mathf.Max(size.size.x, size.size.z);
         Vector3 middle = tall ? Vector3.zero : new Vector3(size.center.x, 0f, size.center.z);
         piece.middle = piece.home + Quaternion.Euler(0f, piece.turned.eulerAngles.y, 0f) * middle;
         piece.halfX = tall ? 0.35f : Mathf.Max(0.05f, size.extents.x * 0.85f);

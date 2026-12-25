@@ -114,6 +114,7 @@ public partial class FirstPersonView : MonoBehaviour
                 leftHand = animator.GetBoneTransform(HumanBodyBones.LeftHand)
             };
 
+            if (arms.leftUpper != null) arms.leftShoulder = arms.leftUpper.localPosition;
             if (arms.rightLower != null) arms.rightLowerScale = arms.rightLower.localScale;
             if (arms.leftLower != null) arms.leftLowerScale = arms.leftLower.localScale;
 
@@ -193,6 +194,15 @@ public partial class FirstPersonView : MonoBehaviour
             }
         }
 
+        private Vector3 leftShoulder;
+
+        // His left shoulder out of its place by so much, for a hold from above.
+        public void ShiftLeft(Vector3 by)
+        {
+            leftUpper.localPosition = leftShoulder;
+            leftUpper.position += by;
+        }
+
         // Shrinks a forearm (and the hand on it) into the elbow, or restores it.
         public void Fold(bool right, bool fold)
         {
@@ -215,7 +225,8 @@ public partial class FirstPersonView : MonoBehaviour
         public WeaponVisuals.HandGrips grips;
         public HeldStance stance;
         public bool weapon; // actions turn about its barrel, not the view
-        public bool edged;  // axe, pickaxe: strikes with the edge
+        public bool edged;  // axe, pickaxe, sword: strikes with the edge
+        public bool oneHanded; // the sword: the left hand stays out of it
     }
 
     private Camera view;
@@ -322,13 +333,13 @@ public partial class FirstPersonView : MonoBehaviour
     }
 
     // After a shot with a gun that has one.
-    public void PlayPump()
+    public void PlayPump(float interval)
     {
         if (ResolveHeld(out Held held) && held.grips != null && held.grips.HasPump)
         {
             pendingBolt = HeldAction.Pump;
             pendingBoltAt = Time.time + HeldActionRules.PumpDelay;
-            pendingBoltSeconds = HeldActionRules.PumpSeconds;
+            pendingBoltSeconds = HeldActionRules.PumpTakes(interval);
         }
     }
 
@@ -338,6 +349,24 @@ public partial class FirstPersonView : MonoBehaviour
         StartAction(HeldAction.Reload, seconds, strokes, boltAction);
         SoldierTracks.NoteReload(setup, seconds, strokes, boltAction);
     }
+
+    // Broken off: his hands go back from wherever they are.
+    public void StopReload()
+    {
+        if (action == HeldAction.Reload)
+        {
+            brokenPose = CurrentPose();
+            brokenAt = Time.time;
+            action = HeldAction.None;
+            SoldierTracks.NoteReloadStopped(setup);
+        }
+    }
+
+    private HeldPose brokenPose;
+    private float brokenAt = -1f;
+
+    // At work on a mate, a blueprint: no hand free to load.
+    public bool HandsAtWork => HeldActionRules.IsHands(action);
 
     public void PlaySwing()
     {
@@ -388,14 +417,12 @@ public partial class FirstPersonView : MonoBehaviour
         {
             float t = (Time.time - actionStart) / actionDuration;
 
-            // A reload cut short (out of rounds, swapped away) eases out.
+            // Cut short without a word: whatever it was, he is not at it any more.
             if (action == HeldAction.Reload && rifle != null && !rifle.IsReloading && t < 0.85f)
             {
-                actionStart = Time.time - 0.85f * actionDuration;
-                t = 0.85f;
+                StopReload();
             }
-
-            if (t >= 1f)
+            else if (t >= 1f)
             {
                 if (action == HeldAction.Throw)
                 {
@@ -421,6 +448,12 @@ public partial class FirstPersonView : MonoBehaviour
         if (action == HeldAction.None)
         {
             pose = HeldPose.Lerp(default, HeldActionRules.Cook, HeldActionRules.Ease(cookWeight));
+            float back = (Time.time - brokenAt) / HeldActionRules.BreakOffSeconds;
+
+            if (brokenAt >= 0f && back < 1f)
+            {
+                pose = HeldPose.Lerp(brokenPose, pose, HeldActionRules.Ease(back));
+            }
         }
         else
         {
@@ -457,7 +490,7 @@ public partial class FirstPersonView : MonoBehaviour
             }
             else
             {
-                arms.SetStance(held.stance, held.grips != null && held.grips.leftHand ? 1f : Mathf.Max(pose.swing, Mathf.Max(pose.leftToLoad, pose.leftToPouch)));
+                arms.SetStance(held.stance, held.grips != null && held.grips.leftHand ? 1f : Mathf.Max(held.oneHanded ? 0f : pose.swing, Mathf.Max(pose.leftToLoad, pose.leftToPouch)));
             }
         }
     }
@@ -499,8 +532,8 @@ public partial class FirstPersonView : MonoBehaviour
         UpdateBodyMotion(dt, out Vector3 bobShift, out Vector3 bobAngles);
         UpdateCarry(dt, hasHeld ? held.stance : HeldStance.Rifle);
         Carry(hasHeld ? held.stance : HeldStance.Rifle, HeldActionRules.Ease(running) * carried, HeldActionRules.Ease(climbing) * carried, out Vector3 carryShift, out Vector3 carryAngles);
-        bobShift += carryShift;
-        bobAngles += carryAngles;
+        bobShift += carryShift + (ChargeShift + Vector3.forward * pose.z) * pose.level;
+        bobAngles += carryAngles + ChargeAngles * pose.level;
 
         // Down out of the way while he puts his gas mask on or takes it off.
         // And for good when he is brought down: the gun does not float there
@@ -527,7 +560,7 @@ public partial class FirstPersonView : MonoBehaviour
 
         if (show && held.weapon)
         {
-            GunParts.Of(held.model, held.grips).Legs = HeldActionRules.Ease(aimBlend);
+            GunParts.Of(held.model, held.grips).Legs = held.grips.fromAbove ? 0f : HeldActionRules.Ease(aimBlend);
         }
 
         if (show)
@@ -634,8 +667,16 @@ public partial class FirstPersonView : MonoBehaviour
                 : ReachFromEye + new Vector3(0.2f - Mathf.Sin(around) * 0.03f, -Mathf.Cos(around) * 0.03f, 0f);
             root.position += (root.parent.TransformPoint(to) - held.model.position) * Mathf.Max(pose.wrap, pose.reach);
         }
+        else if (!held.weapon && pose.toMouth > 0f && held.model != null && root.parent != null)
+        {
+            // Up to his lips, straight out from them.
+            Quaternion turn = Quaternion.Slerp(Quaternion.identity, root.parent.rotation * Quaternion.Inverse(held.model.rotation), pose.toMouth);
+            Vector3 at = Vector3.Lerp(held.model.position, root.parent.TransformPoint(LipsFromEye), pose.toMouth);
+            root.SetPositionAndRotation(at + turn * (root.position - held.model.position), turn * root.rotation);
+        }
     }
 
+    private static readonly Vector3 LipsFromEye = new Vector3(0.01f, -0.115f, 0.24f);
     private static readonly Vector3 ForearmFromEye = new Vector3(0f, -0.2f, 0.4f);
     private static readonly Vector3 ReachFromEye = new Vector3(-0.1f, -0.2f, 0.5f);
 
@@ -669,7 +710,7 @@ public partial class FirstPersonView : MonoBehaviour
         if (swungModel != held.model || swungShape == null)
         {
             swungModel = held.model;
-            swungShape = ToolShape.Of(held.model, held.grips, held.model.position, held.edged);
+            swungShape = ToolShape.Of(held.model, held.grips, held.model.position, held.edged, held.oneHanded);
         }
 
         return swungShape;
@@ -703,6 +744,9 @@ public partial class FirstPersonView : MonoBehaviour
         angles = (gun ? new Vector3(9f, -34f, -12f) : stance == HeldStance.Pistol ? new Vector3(24f, -6f, 0f) : new Vector3(-7f, 0f, 0f)) * running
             + new Vector3(-24f, -10f, 0f) * climbing;
     }
+
+    // The bayonet levelled: from the right across his view, or the barrel would hide the blade.
+    public static readonly Vector3 ChargeShift = new Vector3(0.05f, -0.03f, 0.04f), ChargeAngles = new Vector3(9f, -7f, -24f);
 
     private void UpdateBodyMotion(float dt, out Vector3 shift, out Vector3 angles)
     {
@@ -885,6 +929,7 @@ public partial class FirstPersonView : MonoBehaviour
         held.stance = worldItem.stance;
         held.weapon = false;
         held.edged = worldItem.Edged;
+        held.oneHanded = worldItem.OneHanded;
         return true;
     }
 
@@ -927,7 +972,7 @@ public partial class FirstPersonView : MonoBehaviour
 
             // A little lower than seen from outside: the fingertips that curl
             // over a thin fore-end would cover the front sight.
-            leftPosition += g.Frame(m.rotation) * (Vector3.down * LeftHandDrop) + g.PumpShift(pose, m.rotation);
+            leftPosition += g.Frame(m.rotation) * (Vector3.down * (g.fromAbove ? 0f : LeftHandDrop)) + g.PumpShift(pose, m.rotation);
         }
         else
         {
@@ -939,11 +984,13 @@ public partial class FirstPersonView : MonoBehaviour
         GunParts.LeftHand(pose, g, m, loadTravel, camera.TransformPoint(PouchFromEye),
             camera.rotation * GunParts.LeftHandTurn(new Vector3(0.35f, -0.5f, 0.8f), Vector3.right), ref leftPosition, ref leftRotation);
 
-        if (pose.swing > 0f)
+        float swing = held.oneHanded ? 0f : pose.swing;
+
+        if (swing > 0f)
         {
             Shape(held).LeftHand(m, camera.right, camera.forward, out Vector3 onShaft, out Quaternion shaftRotation);
-            leftPosition = Vector3.Lerp(leftPosition, onShaft, pose.swing);
-            leftRotation = Quaternion.Slerp(leftRotation, shaftRotation, pose.swing);
+            leftPosition = Vector3.Lerp(leftPosition, onShaft, swing);
+            leftRotation = Quaternion.Slerp(leftRotation, shaftRotation, swing);
         }
 
         float hands = Mathf.Max(pose.wrap, pose.reach);
@@ -959,7 +1006,11 @@ public partial class FirstPersonView : MonoBehaviour
             leftRotation = Quaternion.Slerp(leftRotation, camera.rotation * turn, hands);
         }
 
-        GunParts.ReachLeft(arms.leftUpper, arms.leftLower, arms.leftHand, leftPosition, leftRotation, 1f, Mathf.Max(Mathf.Max(pose.swing, hands), Mathf.Max(pose.leftToLoad, pose.leftToPouch)));
+        // From above on the handle, his arm over the gun.
+        float over = g.fromAbove ? 1f - Mathf.Max(Mathf.Max(swing, hands), Mathf.Max(pose.leftToLoad, pose.leftToPouch)) : 0f;
+        arms.ShiftLeft(camera.rotation * ShoulderOut * over);
+        if (g.fromAbove) GunParts.ReachOver(arms.leftUpper, arms.leftLower, arms.leftHand, leftPosition, leftRotation, camera.rotation * ElbowOut, 1f, over);
+        else GunParts.ReachLeft(arms.leftUpper, arms.leftLower, arms.leftHand, leftPosition, leftRotation, 1f, Mathf.Max(Mathf.Max(swing, hands), Mathf.Max(pose.leftToLoad, pose.leftToPouch)));
         arms.Fold(false, Vector3.Distance(camera.position, leftPosition) < HandClearance);
 
         if (held.weapon)
@@ -968,6 +1019,9 @@ public partial class FirstPersonView : MonoBehaviour
         }
     }
 
+    // The arm on a handle on top of the gun comes up from below the view, clear of the crosshair (the user, after a
+    // picture of Team Fortress 2's Heavy): the elbow under the hand, the shoulder in towards the gun.
+    private static readonly Vector3 ElbowOut = new Vector3(-0.2f, -1f, 0f), ShoulderOut = new Vector3(0.18f, 0.1f, 0f);
     private static readonly Vector3 PouchFromEye = new Vector3(-0.17f, -0.52f, 0.2f);
 
     // Closer than this to the camera a hand (wrist) is folded away.

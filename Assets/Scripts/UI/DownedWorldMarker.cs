@@ -192,6 +192,12 @@ public class DownedWorldMarker : MonoBehaviour
             }
         }
 
+        // Only for whoever can do something about it (the user's wish).
+        if (localPlayerTeam != null && localPlayerTeam.TryGetComponent(out PlayerNetworkSetup me) && !PlayerClasses.Get(me.AssignedClass).canRevive)
+        {
+            return false;
+        }
+
         Vector3 markerPosition = GetMarkerWorldPosition();
         float distance = Vector3.Distance(playerCamera.transform.position, markerPosition);
 

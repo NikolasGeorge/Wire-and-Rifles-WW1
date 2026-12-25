@@ -259,14 +259,7 @@ public static class GarrisonRules
     // the body (WeaponProfiles), wherever it strikes: no headshots.
     public static float Damage(GarrisonRole role, float distance)
     {
-        WeaponProfile profile = WeaponProfiles.Get(WeaponOf(role));
-
-        if (distance <= profile.closeRangeEnd)
-        {
-            return profile.damageClose;
-        }
-
-        return distance <= profile.midRangeEnd ? profile.damageMid : profile.damageLong;
+        return WeaponProfiles.DamageAt(WeaponProfiles.Get(WeaponOf(role)), distance);
     }
 
     public static float MuzzleVelocity(GarrisonRole role)

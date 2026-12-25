@@ -335,7 +335,7 @@ public class ClassSpawnManager : NetworkBehaviour
 
     // requestedTeam: the player's own pick from the join screen; Neutral
     // falls back to the alternating auto-assignment.
-    // weaponIndex indexes the class's weaponOptions (validated server-side).
+    // weaponIndex indexes the class's options on his side (PlayerClasses.Options; validated server-side).
     // spawnObjectiveIndex: -1 spawns at the team base; otherwise an index
     // into GetZonesSortedByLetter(), valid only while that team owns the zone.
     [ServerRpc(RequireOwnership = false)]
@@ -367,11 +367,16 @@ public class ClassSpawnManager : NetworkBehaviour
 
         Vector3 position = Vector3.zero;
         Quaternion rotation = Quaternion.identity;
-        bool positioned = false, inDugout = false;
+        bool inDugout = false, positioned = TestRange.TryGetSpawn(out Vector3 range, out Quaternion alongRange);
+
+        if (positioned)
+        {
+            (position, rotation) = (range, alongRange);
+        }
 
         // Through a dugout he has picked, or not at all: he stays on the deploy screen
         // and is told why, rather than finding himself at the base.
-        if (dugout >= 0 && FortificationManager.Instance != null)
+        if (!positioned && dugout >= 0 && FortificationManager.Instance != null)
         {
             if (!FortificationManager.Instance.ServerTryComeIn(dugout, team, out position, out float toDoor, out DugoutState state))
             {
@@ -403,7 +408,7 @@ public class ClassSpawnManager : NetworkBehaviour
             rotation = Quaternion.Euler(0f, baseYaw, 0f);
         }
 
-        if (!inDugout && TryFaceObjective(position, team, out float yaw))
+        if (!inDugout && !TestRange.On && TryFaceObjective(position, team, out float yaw))
         {
             rotation = Quaternion.Euler(0f, yaw, 0f);
         }
@@ -417,14 +422,13 @@ public class ClassSpawnManager : NetworkBehaviour
             setup.pendingTeam = team;
             setup.pendingClass = playerClass;
 
-            WeaponId[] options = PlayerClasses.Get(playerClass).weaponOptions;
+            WeaponId[] options = PlayerClasses.Options(playerClass, team);
             int clampedIndex = options != null && options.Length > 0
                 ? Mathf.Clamp(weaponIndex, 0, options.Length - 1)
                 : -1;
             setup.pendingWeapon = clampedIndex >= 0 ? options[clampedIndex] : WeaponId.BoltAction;
 
-            // Grenade/equipment: forced to the class kit unless the class has
-            // a customizable loadout (Assault), whose picks are pool-checked.
+            // Grenade and equipment: only what the class may have.
             LoadoutSelection sanitized = LoadoutData.Sanitize(playerClass, new LoadoutSelection
             {
                 weaponIndex = clampedIndex,
@@ -445,12 +449,17 @@ public class ClassSpawnManager : NetworkBehaviour
 
 #if DEVELOPMENT_BUILD
     // CrowdTest: a soldier nobody plays.
-    public PlayerNetworkSetup ServerStandIn(Team team, PlayerClass playerClass, Vector3 position)
+    public PlayerNetworkSetup ServerStandIn(Team team, PlayerClass playerClass, Vector3 position) => ServerPutIn(team, playerClass, position, Quaternion.identity);
+#endif
+
+    // Whom the server puts in by itself, with the usual kit of his class: a soldier nobody
+    // plays, or somebody's (TestRange).
+    public PlayerNetworkSetup ServerPutIn(Team team, PlayerClass playerClass, Vector3 position, Quaternion rotation, NetworkConnection owner = null, string name = null)
     {
-        NetworkObject instance = Instantiate(playerPrefab, position, Quaternion.identity);
+        NetworkObject instance = Instantiate(playerPrefab, position, rotation);
         PlayerNetworkSetup setup = instance.GetComponent<PlayerNetworkSetup>();
         LoadoutSelection kit = LoadoutData.Sanitize(playerClass, new LoadoutSelection());
-        WeaponId[] options = PlayerClasses.Get(playerClass).weaponOptions;
+        WeaponId[] options = PlayerClasses.Options(playerClass, team);
         setup.pendingTeam = team;
         setup.pendingClass = playerClass;
         setup.pendingWeapon = options != null && options.Length > 0 ? options[0] : WeaponId.BoltAction;
@@ -458,10 +467,11 @@ public class ClassSpawnManager : NetworkBehaviour
         setup.pendingEquipment1 = kit.equipment1;
         setup.pendingEquipment2 = kit.equipment2;
         setup.pendingDigTool = kit.digTool;
-        ServerManager.Spawn(instance);
+        setup.pendingName = name;
+        if (owner != null) teamAssignments[owner.ClientId] = team;
+        ServerManager.Spawn(instance, owner);
         return setup;
     }
-#endif
 
     [TargetRpc]
     private void TargetDugoutShut(NetworkConnection connection, int dugout, DugoutState state)

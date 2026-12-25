@@ -8,11 +8,44 @@ namespace WireAndRifles.Tests
             new LoadoutSelection { grenade = GrenadeType.Frag, equipment1 = first, equipment2 = second, digTool = tool };
 
         [Test]
-        public void TheEngineerHasToolboxAndAxeWhateverHeAsksFor()
+        public void TheEngineerHasToolboxAndSatchelUnlessHeTakesTheAxe()
         {
             LoadoutSelection kit = LoadoutData.Sanitize(PlayerClass.Engineer, Ask(EquipmentType.Wirecutters, EquipmentType.Bandages, DigTool.Shovel));
             Assert.That(kit.equipment1, Is.EqualTo(EquipmentType.Toolbox));
-            Assert.That(kit.equipment2, Is.EqualTo(EquipmentType.Axe));
+            Assert.That(kit.equipment2, Is.EqualTo(EquipmentType.GrenadeSatchel));
+            Assert.That(LoadoutData.Sanitize(PlayerClass.Engineer, Ask(EquipmentType.Toolbox, EquipmentType.Axe, DigTool.Shovel)).equipment2, Is.EqualTo(EquipmentType.Axe));
+        }
+
+        // Everything competes for the two slots (the user's rule).
+        [Test]
+        public void WhateverIsAskedForEverybodyHasTwoDifferentThingsOfHisOwn()
+        {
+            foreach (PlayerClass playerClass in System.Enum.GetValues(typeof(PlayerClass)))
+            foreach (EquipmentType first in System.Enum.GetValues(typeof(EquipmentType)))
+            foreach (EquipmentType second in System.Enum.GetValues(typeof(EquipmentType)))
+            {
+                LoadoutSelection kit = LoadoutData.Sanitize(playerClass, Ask(first, second, DigTool.Shovel));
+                EquipmentType[] pool = LoadoutData.GetEquipmentPool(playerClass);
+                Assert.That(pool, Does.Contain(kit.equipment1));
+                Assert.That(pool, Does.Contain(kit.equipment2));
+                if (LoadoutData.GrenadeOf(kit.equipment2) == null) Assert.That(kit.equipment2, Is.Not.EqualTo(kit.equipment1), playerClass + " " + first + " " + second);
+            }
+        }
+
+        [Test]
+        public void TheScoutHasNoBinoculars()
+        {
+            Assert.That(LoadoutData.GetEquipmentPool(PlayerClass.Scout), Does.Not.Contain(EquipmentType.Binoculars));
+        }
+
+        [Test]
+        public void MatesTakeFromMedicSupportAndEngineerIfTheyHaveItWithThem()
+        {
+            Assert.That(LoadoutData.Offers(PlayerClass.Medic, LoadoutData.GetDefault(PlayerClass.Medic)), Is.EqualTo(EquipmentType.Bandages));
+            Assert.That(LoadoutData.Offers(PlayerClass.Support, LoadoutData.GetDefault(PlayerClass.Support)), Is.EqualTo(EquipmentType.AmmoPouch));
+            Assert.That(LoadoutData.Offers(PlayerClass.Engineer, LoadoutData.GetDefault(PlayerClass.Engineer)), Is.EqualTo(EquipmentType.GrenadeSatchel));
+            Assert.That(LoadoutData.Offers(PlayerClass.Assault, LoadoutData.GetDefault(PlayerClass.Assault)), Is.Null);
+            Assert.That(LoadoutData.Offers(PlayerClass.Medic, Ask(EquipmentType.MedicalKit, EquipmentType.Morphine, DigTool.Shovel)), Is.Null);
         }
 
         [Test]
@@ -27,8 +60,21 @@ namespace WireAndRifles.Tests
             foreach (PlayerClass playerClass in System.Enum.GetValues(typeof(PlayerClass)))
             {
                 LoadoutSelection kit = LoadoutData.Sanitize(playerClass, Ask(EquipmentType.AmmoPouch, EquipmentType.Bandages, DigTool.Pickaxe));
-                Assert.That(kit.digTool, Is.EqualTo(playerClass == PlayerClass.Engineer ? DigTool.Pickaxe : DigTool.Shovel), playerClass.ToString());
+                Assert.That(kit.digTool, Is.EqualTo(playerClass == PlayerClass.Engineer ? DigTool.Pickaxe : playerClass == PlayerClass.Officer ? DigTool.Sword : DigTool.Shovel), playerClass.ToString());
             }
+        }
+
+        [Test]
+        public void OnlyTheOfficerGetsTheSword()
+        {
+            foreach (PlayerClass playerClass in System.Enum.GetValues(typeof(PlayerClass)))
+            {
+                LoadoutSelection kit = LoadoutData.Sanitize(playerClass, Ask(EquipmentType.AmmoPouch, EquipmentType.Bandages, DigTool.Sword));
+                Assert.That(kit.digTool, Is.EqualTo(playerClass == PlayerClass.Officer ? DigTool.Sword : DigTool.Shovel), playerClass.ToString());
+            }
+
+            // The elite Officer keeps his own.
+            Assert.That(EliteRules.Get(EliteRules.For(PlayerClass.Officer)).Tool, Is.Null);
         }
 
         [Test]

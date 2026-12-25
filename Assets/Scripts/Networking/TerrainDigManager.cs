@@ -259,7 +259,7 @@ public class TerrainDigManager : NetworkBehaviour
 
         // The tool he spawned with, not what the client says.
         float strength = DigRules.ScoopStrength(setup.AssignedDigTool, fill)
-            * Mathf.Max(0.1f, PlayerClasses.Get(setup.AssignedClass).buildDigMultiplier);
+            * Mathf.Max(0.1f, PlayerClasses.Get(setup.AssignedClass).buildDigMultiplier) * EliteRules.WorkSpeed(setup.EliteStats);
 
         DigOp op = ByHand(point, fill, strength);
 
@@ -954,7 +954,11 @@ public class TerrainDigManager : NetworkBehaviour
         }
 
         area = Grown(area, DigRules.SoftReach);
-        terrainData.SetHeights(area.x, area.y, Soften(ops, area));
+        // To see and to stand on at once, for next to nothing.
+        terrainData.SetHeightsDelayLOD(area.x, area.y, Soften(ops, area));
+        lastDugAt = Time.time;
+        firstDugAt = unsettled ? firstDugAt : Time.time;
+        unsettled = true;
         OpenAndShut(ops);
         dugSamples = anyDug ? Around(dugSamples, area) : area;
         anyDug = true;
@@ -965,6 +969,23 @@ public class TerrainDigManager : NetworkBehaviour
             {
                 Dug?.Invoke(op.point, RadiusOf(op) + 1f);
             }
+        }
+    }
+
+    // How coarsely the ground may be drawn far off is worked out for the whole map in one go,
+    // 9 ms and more, which every dig and every crater used to cost: now it is done once, when
+    // it has been quiet for a moment. A server draws nothing.
+    private const float QuietFor = 2f, AtLeastEvery = 10f;
+    private float lastDugAt, firstDugAt;
+    private bool unsettled;
+
+    private void Update()
+    {
+        if (unsettled && !FrontAmbience.Headless && (Time.time - lastDugAt > QuietFor || Time.time - firstDugAt > AtLeastEvery))
+        {
+            unsettled = false;
+            using FrameCosts.Taken cost = FrameCosts.Of("ground drawn anew");
+            terrainData.SyncHeightmap();
         }
     }
 

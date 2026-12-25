@@ -600,7 +600,11 @@ public partial class FortificationManager
                 // Bullets meet the wire itself. A man gets into it and no further.
                 var barrier = new GameObject("Barrier") { layer = UnseenLayer };
                 barrier.transform.SetParent(root.transform, false);
-                AddBox(barrier, middle, new Vector3(size.x, size.y, 0.3f), false);
+                float foot = middle.y - size.y * 0.5f, top = Mathf.Max(middle.y + size.y * 0.5f, BuildRules.WireStopsTo);
+                AddBox(barrier, new Vector3(middle.x, (foot + top) * 0.5f, middle.z), new Vector3(size.x, top - foot, 0.3f), false);
+
+                // Bodies that are thrown go over it (they are on this layer too); the wire itself stops them.
+                foreach (Collider stop in barrier.GetComponents<Collider>()) stop.excludeLayers = 1 << UnseenLayer;
                 AddBox(root, middle, size, true);
                 root.AddComponent<WireSlowZone>();
                 NeedsModel(root, middle, size);
