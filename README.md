@@ -42,9 +42,9 @@ bridge and the trenches on either side.
 
 ## Playing
 
-Download the Windows client from the
-[Releases page](https://github.com/NikolasGeorge/Wire-and-Rifles-WW1/releases),
-unzip it and run it; `HOW TO PLAY.txt` is inside.
+**[Download the game for Windows (zip)](https://github.com/NikolasGeorge/Wire-and-Rifles-WW1/releases/latest/download/Wire-and-Rifles-WW1-Client.zip)**,
+unzip the whole folder and run it; `HOW TO PLAY.txt` is inside. Older versions
+are on the [Releases page](https://github.com/NikolasGeorge/Wire-and-Rifles-WW1/releases).
 
 One player hosts, and everyone else joins by address with the same version of
 the game. A headless dedicated server works too. [Hosting a game](docs/HOSTING.md)

@@ -128,6 +128,7 @@ public static class PlaytestBuild
         if (zip)
         {
             string rootName = Path.GetFileName(outputFolder.TrimEnd('\\', '/'));
+            TakeOutPrivateNames(outputFolder);
             ZipBuild(outputFolder, outputFolder.TrimEnd('\\', '/') + ".zip", rootName);
         }
 
@@ -215,6 +216,7 @@ public static class PlaytestBuild
         try
         {
             EditorUtility.DisplayProgressBar(title, "Zipping " + folderName + "...", 0.9f);
+            TakeOutPrivateNames(outputFolder);
             ZipBuild(outputFolder, zipPath, folderName);
         }
         finally
@@ -421,6 +423,37 @@ public static class PlaytestBuild
     // Unity writes debug-symbol folders next to the build that must not be
     // shipped (and roughly double the download). Everything else goes in,
     // under one top-level folder so unzipping does not spray files.
+    // Whoever made the build stays out of it: compiled code remembers his Windows folder, and the
+    // settings his Unity organisation, which is usually made from an email address. Letter for
+    // letter, so that nothing else in the files moves.
+    private static void TakeOutPrivateNames(string folder)
+    {
+        var latin = System.Text.Encoding.GetEncoding(28591);
+        var names = new System.Collections.Generic.List<string> { System.Environment.UserName };
+        var organization = System.Text.RegularExpressions.Regex.Match(File.ReadAllText("ProjectSettings/ProjectSettings.asset"), @"organizationId: *(\S+)");
+        if (organization.Success) names.Add(organization.Groups[1].Value);
+
+        foreach (string file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            bool code = file.EndsWith(".dll") && file.Contains("Managed");
+            if (!code && Path.GetFileName(file) != "globalgamemanagers") continue;
+
+            string before = latin.GetString(File.ReadAllBytes(file)), after = before;
+            foreach (string name in names)
+            {
+                // The user's name only as a folder: by itself it may be any word.
+                string old = name == names[0] ? "\\Users\\" + name + "\\" : name;
+                string blank = name == names[0] ? "\\Users\\" + new string('x', name.Length) + "\\" : new string('x', name.Length);
+                after = after.Replace(old, blank).Replace(Wide(old), Wide(blank));
+            }
+
+            if (!ReferenceEquals(after, before) && after != before) File.WriteAllBytes(file, latin.GetBytes(after));
+        }
+    }
+
+    // As it stands in a file with two bytes a letter.
+    private static string Wide(string text) => string.Join("\0", text.ToCharArray()) + "\0";
+
     private static void ZipBuild(string sourceFolder, string zipPath, string rootName)
     {
         using (FileStream zipStream = new FileStream(zipPath, FileMode.Create))
