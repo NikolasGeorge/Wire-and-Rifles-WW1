@@ -171,6 +171,30 @@ namespace WireAndRifles.Tests
             }
         }
 
+        // One round downs whoever it hits: from the hip it is wilder than any other rifle, and as true as ever once aimed.
+        [Test]
+        public void TheTankgewehrIsToBeAimed()
+        {
+            var gun = WeaponProfiles.Get(WeaponId.TankGewehr);
+            Assert.That(gun.baseInaccuracyAngle + gun.hipInaccuracyPenalty, Is.EqualTo(6f).Within(0.001f));
+            Assert.That(gun.baseInaccuracyAngle * gun.aimingInaccuracyMultiplier, Is.LessThan(0.05f));
+        }
+
+        // The user: 200 was overkill. Down (100), not dead at once (150), an arm or a leg too; the head kills.
+        [Test]
+        public void TheTankgewehrDownsAndDoesNotKillOutright()
+        {
+            var gun = WeaponProfiles.Get(WeaponId.TankGewehr);
+
+            foreach (float metres in new[] { 5f, 100f, 200f, 400f })
+            {
+                Assert.That(WeaponProfiles.DamageAt(gun, metres), Is.InRange(100f, 149f), metres + " m");
+            }
+
+            Assert.That(WeaponProfiles.DamageAt(gun, 100f) * WeaponProfiles.LimbShare(WeaponId.TankGewehr), Is.GreaterThanOrEqualTo(100f));
+            Assert.That(gun.damageClose * WeaponProfiles.HeadTimes(WeaponId.TankGewehr, 2f), Is.GreaterThanOrEqualTo(150f));
+        }
+
         [Test]
         public void OnlyBoltActionsLoseMuchOnLimbsAndBuckshotNothing()
         {
@@ -184,7 +208,7 @@ namespace WireAndRifles.Tests
             foreach (var id in new[] { WeaponId.Shotgun, WeaponId.HuntingShotgun, WeaponId.SawnOff })
             {
                 Assert.That(WeaponProfiles.LimbShare(id), Is.EqualTo(1f), id.ToString());
-                Assert.That(WeaponProfiles.HeadTimes(id, 2f), Is.EqualTo(1.25f), id.ToString());
+                Assert.That(WeaponProfiles.HeadTimes(id, 2f), Is.EqualTo(2.5f), id.ToString());
             }
         }
 
@@ -232,6 +256,22 @@ namespace WireAndRifles.Tests
                     Is.LessThan(1f).And.GreaterThan(0f),
                     $"{id}: aiming does not slow the player");
             }
+        }
+
+        [TestCase(WeaponId.Pistol, 2.5f)]
+        [TestCase(WeaponId.Shotgun, 2.3f)]
+        [TestCase(WeaponId.SawnOff, 2.3f)]
+        [TestCase(WeaponId.Mp18, 2.3f)]
+        [TestCase(WeaponId.BoltAction, 2f)]
+        [TestCase(WeaponId.LeeEnfield, 2f)]
+        [TestCase(WeaponId.Mondragon, 2f)]
+        [TestCase(WeaponId.ScopedGewehr, 1.8f)]
+        [TestCase(WeaponId.Lmg, 1.6f)]
+        [TestCase(WeaponId.Mg08, 1.6f)]
+        [TestCase(WeaponId.TankGewehr, 1.6f)]
+        public void HeavierGunsAreWalkedWithMoreSlowlyWhileAiming(WeaponId id, float metresPerSecond)
+        {
+            Assert.That(WeaponProfiles.Get(id).aimMoveSpeedMultiplier * WeaponProfiles.Walk, Is.EqualTo(metresPerSecond).Within(0.01f));
         }
 
         [Test]

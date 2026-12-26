@@ -1,5 +1,7 @@
 using UnityEngine;
 
+// After the gun and the look, so that a shot is felt in the frame it is fired in.
+[DefaultExecutionOrder(50)]
 public class WeaponRecoil : MonoBehaviour
 {
     public PlayerController playerController;
@@ -20,11 +22,41 @@ public class WeaponRecoil : MonoBehaviour
     public float positionRecoverySpeed = 14f;
     public float rotationRecoverySpeed = 16f;
 
-    private Vector3 currentPositionOffset;
-    private Vector3 currentRotationOffset;
+    // The gun on its springs: back and up, and turned (FeelRules).
+    private Spring aside, up, back, tipped, turned, rolled;
 
-    public Vector3 PositionOffset => currentPositionOffset;
-    public Vector3 RotationOffset => currentRotationOffset;
+    public Vector3 PositionOffset => new Vector3(aside.at, up.at, back.at);
+    public Vector3 RotationOffset => new Vector3(tipped.at, turned.at, rolled.at);
+
+    // How far the gun is up at his eye (BoltActionRifle).
+    public float Aimed { get; set; }
+
+    // What being shot at makes of the kick of his view (BoltActionRifle).
+    public SuppressionRules.Penalty Pinned { get; set; }
+
+    // The first of two barrels: the view waits for the second, or for him to let go (BoltActionRifle).
+    public bool HeldBack
+    {
+        get => heldBack;
+        set
+        {
+            if (heldBack && !value) lastKickAt = Time.time;
+            heldBack = value;
+        }
+    }
+
+    private bool heldBack;
+
+    // What has not come yet never comes: one kick for both barrels.
+    public void ForgetKick()
+    {
+        owedUp = Mathf.Max(0f, owedUp - comingUp);
+        owedAside -= comingAside;
+        comingUp = comingAside = 0f;
+    }
+
+    // Of the kick of his view, what is still to come (FeelRules.KickNow).
+    private float comingUp, comingAside;
 
     private void Awake()
     {
@@ -43,14 +75,50 @@ public class WeaponRecoil : MonoBehaviour
     {
         like = gun;
         shotInterval = interval;
-        owedUp = owedAside = 0f;
+        owedUp = owedAside = comingUp = comingAside = 0f;
     }
 
     private void Update()
     {
+        MoveView();
+
+        float dt = Time.deltaTime, moves = FeelRules.KickFrequency(positionRecoverySpeed), turns = FeelRules.KickFrequency(rotationRecoverySpeed);
+        aside.Step(dt, moves, FeelRules.KickDamping);
+        up.Step(dt, moves, FeelRules.KickDamping);
+        back.Step(dt, moves, FeelRules.KickDamping);
+        tipped.Step(dt, turns, FeelRules.KickDamping);
+        turned.Step(dt, turns, FeelRules.KickDamping);
+        rolled.Step(dt, turns, FeelRules.KickDamping);
+    }
+
+    private void MoveView()
+    {
+        // Down or dead: his view is not the gun's to move.
+        if (playerController == null || !playerController.enabled)
+        {
+            owedUp = owedAside = comingUp = comingAside = 0f;
+            return;
+        }
+
+        if (HeldBack)
+        {
+            pitchWas = playerController.Pitch;
+            return;
+        }
+
+        // What he has pulled down himself since the last frame.
+        owedUp = Mathf.Max(0f, owedUp - Mathf.Max(0f, playerController.Pitch - pitchWas));
+
+        if (comingUp != 0f || comingAside != 0f)
+        {
+            float now = FeelRules.KickNow(comingUp, Time.deltaTime), across = FeelRules.KickNow(comingAside, Time.deltaTime);
+            playerController.AddCameraRecoil(now, across);
+            comingUp -= now;
+            comingAside -= across;
+        }
+
         ComeDown();
-        currentPositionOffset = Vector3.Lerp(currentPositionOffset, Vector3.zero, Time.deltaTime * positionRecoverySpeed);
-        currentRotationOffset = Vector3.Lerp(currentRotationOffset, Vector3.zero, Time.deltaTime * rotationRecoverySpeed);
+        pitchWas = playerController.Pitch;
     }
 
     public void ApplyRecoil()
@@ -60,49 +128,45 @@ public class WeaponRecoil : MonoBehaviour
 
     private void ComeDown()
     {
-        if (like == null || playerController == null || owedUp <= 0f)
+        if (like == null || owedUp <= 0f)
         {
             return;
         }
 
-        owedUp = Mathf.Max(0f, owedUp - Mathf.Max(0f, playerController.Pitch - pitchWas));
-
         // Between two shots of a rifle or a pistol already; an automatic climbs until he lets go.
-        if (owedUp > 0f && Time.time > lastKickAt + (like.Mode == WeaponFireMode.Automatic ? shotInterval + 0.02f : 0.1f))
-        {
-            float step = Mathf.Min(owedUp, like.Settle * Time.deltaTime), aside = owedAside * step / owedUp;
-            playerController.AddCameraRecoil(-step, -aside);
-            owedUp -= step;
-            owedAside -= aside;
-        }
+        float since = Time.time - lastKickAt - (like.Mode == WeaponFireMode.Automatic ? shotInterval + 0.02f : 0.1f);
 
-        pitchWas = playerController.Pitch;
+        if (since > 0f)
+        {
+            float step = FeelRules.SettleNow(owedUp, like.Settle, since, Time.deltaTime), across = owedAside * step / owedUp;
+            playerController.AddCameraRecoil(-step, -across);
+            owedUp -= step;
+            owedAside -= across;
+        }
+    }
+
+    // The view's kick, over the next few frames.
+    private void Kick(float up, float across)
+    {
+        comingUp += up;
+        comingAside += across;
     }
 
     private void KickLikeIt(float steadied)
     {
         bool first = Time.time > lastKickAt + shotInterval * 1.5f + 0.05f;
-        float up = like.Up * (first ? like.First : 1f) * steadied, aside = Random.Range(-like.Left, like.Right) * steadied;
+        float kick = like.Up * (first ? like.First * (1f + Pinned.First) : 1f) * (1f + Pinned.Up) * steadied;
+        float across = Random.Range(-like.Left, like.Right) * (1f + Pinned.Aside) * steadied;
         lastKickAt = Time.time;
-
-        if (playerController == null)
-        {
-            return;
-        }
 
         if (owedUp <= 0f)
         {
             owedAside = 0f;
         }
-        else
-        {
-            owedUp = Mathf.Max(0f, owedUp - Mathf.Max(0f, playerController.Pitch - pitchWas));
-        }
 
-        playerController.AddCameraRecoil(up, aside);
-        owedUp += up;
-        owedAside += aside;
-        pitchWas = playerController.Pitch;
+        Kick(kick, across);
+        owedUp += kick;
+        owedAside += across;
     }
 
     // recoilMultiplier: of the gun in his hands and of our own kick; steadied: what a bipod leaves of
@@ -116,26 +180,26 @@ public class WeaponRecoil : MonoBehaviour
             return;
         }
 
-        float finalPitchKick = cameraPitchKick * recoilMultiplier;
-        float finalYawRandom = cameraYawRandom * recoilMultiplier;
+        float finalPitchKick = cameraPitchKick * (1f + Pinned.Up) * recoilMultiplier;
+        float finalYawRandom = cameraYawRandom * (1f + Pinned.Aside) * recoilMultiplier;
 
         float randomYaw = Random.Range(-finalYawRandom, finalYawRandom);
 
-        if (playerController != null)
-        {
-            playerController.AddCameraRecoil(finalPitchKick, randomYaw);
-        }
-
+        Kick(finalPitchKick, randomYaw);
         MoveGun(recoilMultiplier);
     }
 
     private void MoveGun(float recoilMultiplier)
     {
-        currentPositionOffset += weaponPositionKick * recoilMultiplier;
-
-        currentRotationOffset.x += weaponRotationKick.x * recoilMultiplier;
-        currentRotationOffset.y += Random.Range(-weaponRotationKick.y, weaponRotationKick.y) * recoilMultiplier;
-        currentRotationOffset.z += Random.Range(-weaponRotationKick.z, weaponRotationKick.z) * recoilMultiplier;
+        Vector3 moved = weaponPositionKick * (recoilMultiplier * FeelRules.KickMoves(Aimed));
+        Vector3 turn = weaponRotationKick * (recoilMultiplier * FeelRules.KickTurns(Aimed));
+        float moves = FeelRules.KickFrequency(positionRecoverySpeed), turns = FeelRules.KickFrequency(rotationRecoverySpeed);
+        aside.Push(moved.x, moves, FeelRules.KickDamping);
+        up.Push(moved.y, moves, FeelRules.KickDamping);
+        back.Push(moved.z, moves, FeelRules.KickDamping);
+        tipped.Push(turn.x, turns, FeelRules.KickDamping);
+        turned.Push(Random.Range(-turn.y, turn.y), turns, FeelRules.KickDamping);
+        rolled.Push(Random.Range(-turn.z, turn.z), turns, FeelRules.KickDamping);
     }
 
     public float GetRecoilMultiplier(bool isAiming)

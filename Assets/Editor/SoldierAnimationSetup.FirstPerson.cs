@@ -649,6 +649,20 @@ public static partial class SoldierAnimationSetup
                 handRotation = Quaternion.AngleAxis(36f, Vector3.right) * handRotation;
             }
 
+            if (item.id == "Raider Club")
+            {
+                // Its head in the picture, at the right: his hand low, the club leaning in and ahead.
+                handPosition += new Vector3(0.12f, -0.08f, 0.02f);
+                handRotation = Quaternion.AngleAxis(-6f, Vector3.forward) * Quaternion.AngleAxis(15f, Vector3.right) * handRotation;
+            }
+
+            if (item.id == BundleItem)
+            {
+                // Low on the right and leaning out: its heads are as wide as his own, out of what he looks at.
+                handPosition += new Vector3(0.05f, -0.085f, 0.02f);
+                handRotation = Quaternion.AngleAxis(-34f, Vector3.forward) * Quaternion.AngleAxis(10f, Vector3.right) * handRotation;
+            }
+
             item.fpPosition = handPosition + handRotation * (item.gripPosition * lossy);
             item.fpEuler = (handRotation * Quaternion.Euler(item.gripEuler)).eulerAngles;
             item.fpScale = item.gripScale * lossy;

@@ -4,15 +4,14 @@ using UnityEngine.InputSystem;
 // The Officer's side of the fire support, added to every owned player: B opens
 // the menu (click or 1-6), a choice takes out the binoculars, and left mouse
 // calls it down on the spot in the crosshair, looking through them or not. X,
-// or putting them away, calls it off. A line on the ground, seen by him alone,
-// shows where it will fall. FortificationManager.Strikes has the server's
+// or putting them away, calls it off. A line on the ground, seen by him alone
+// till it is called (StrikeArea), shows where it will fall. FortificationManager.Strikes has the server's
 // side, StrikeRules the numbers.
 public class StrikeCaller : MonoBehaviour
 {
     public Camera playerCamera;
 
     private const float AimDistance = 800f;
-    private const int RingPoints = 160;
 
     // Like the build menu: whoever reads the mouse or the number keys asks
     // FortificationBuilder.MenuOpen, which includes this one. True for the rest
@@ -27,6 +26,10 @@ public class StrikeCaller : MonoBehaviour
     private PlayerItemSlots slots;
 
     private StrikeType? marking;
+    private int stoppedFrame = -1;
+
+    // The left mouse is for that: also for the rest of the frame it was pressed in (MortarSpotter).
+    public bool Marking => marking != null || Time.frameCount == stoppedFrame;
     private Vector3 target;
     private float distance;
     private string refusal;
@@ -165,6 +168,7 @@ public class StrikeCaller : MonoBehaviour
 
     private void StopMarking()
     {
+        if (marking != null) stoppedFrame = Time.frameCount;
         marking = null;
 
         if (ring != null)
@@ -176,18 +180,11 @@ public class StrikeCaller : MonoBehaviour
 
     // Lies on the ground round where it will fall, about as thick on the screen whatever
     // the distance and the zoom.
-    private static Material ringMaterial;
-
     private void DrawRing(bool show, StrikeType type)
     {
         if (ring == null)
         {
-            ring = new GameObject("StrikeRing") { layer = KillPhotos.NotInPhotos }.AddComponent<LineRenderer>();
-            ring.sharedMaterial = ringMaterial != null ? ringMaterial : ringMaterial = new Material(Shader.Find("Sprites/Default"));
-            ring.loop = true;
-            ring.positionCount = RingPoints;
-            ring.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            ring.receiveShadows = false;
+            ring = StrikeArea.Make("StrikeRing");
         }
 
         ring.enabled = show;
@@ -197,23 +194,10 @@ public class StrikeCaller : MonoBehaviour
             return;
         }
 
-        Terrain terrain = Terrain.activeTerrain;
         Vector3 mark = target;
         FortificationManager.LayStrike(type, setup.AssignedTeam, transform.position, ref mark, out Vector3 ahead);
 
-        for (int i = 0; i < RingPoints; i++)
-        {
-            StrikeRules.Edge(type, i / (float)RingPoints, out float x, out float z);
-            Vector3 point = FortificationManager.StrikeSpot(mark, ahead, x, z);
-
-            if (terrain != null)
-            {
-                point.y = terrain.SampleHeight(point) + terrain.transform.position.y;
-            }
-
-            ring.SetPosition(i, point + Vector3.up * 0.4f);
-        }
-
+        StrikeArea.Lay(ring, type, mark, ahead);
         ring.widthMultiplier = Mathf.Max(0.05f, distance * 2f * Mathf.Tan(playerCamera.fieldOfView * 0.5f * Mathf.Deg2Rad) * 0.004f);
         Color colour = refusal == null ? new Color(1f, 0.86f, 0.4f, 0.9f) : new Color(1f, 0.25f, 0.2f, 0.9f);
         ring.startColor = ring.endColor = colour;

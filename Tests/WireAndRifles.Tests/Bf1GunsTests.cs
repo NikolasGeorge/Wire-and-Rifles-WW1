@@ -55,8 +55,8 @@ namespace WireAndRifles.Tests
         [TestCase(WeaponId.Mp18, 2f, 1f, 1f, 0.9f)]
         [TestCase(WeaponId.Mg08, 2f, 1f, 1f, 0.9f)]
         [TestCase(WeaponId.Mondragon, 2f, 1f, 1f, 0.9f)]
-        [TestCase(WeaponId.Shotgun, 1.25f, 1f, 1f, 1f)]
-        [TestCase(WeaponId.SawnOff, 1.25f, 1f, 1f, 1f)]
+        [TestCase(WeaponId.Shotgun, 2.5f, 1f, 1f, 1f)]
+        [TestCase(WeaponId.SawnOff, 2.5f, 1f, 1f, 1f)]
         public void EachPartOfTheBodyCountsAsInTheUsersTable(WeaponId gun, float head, float chest, float belly, float limbs)
         {
             Assert.That(WeaponProfiles.HeadTimes(gun, 2f), Is.EqualTo(head));
@@ -138,6 +138,26 @@ namespace WireAndRifles.Tests
         {
             var gun = WeaponProfiles.Get(id);
             Assert.That(gun.damageClose * gun.pelletsPerShot, Is.GreaterThanOrEqualTo(150f), "100 standing and 50 downed");
+        }
+
+        // The user: "we want to avoid creating asymmetric gameplay", "the raiders need full auto".
+        [Test]
+        public void ElitesOfBothSidesShootAlike()
+        {
+            foreach (EliteKind kind in new[] { EliteKind.TrenchRaider, EliteKind.Sentry, EliteKind.Infiltrator, EliteKind.FieldSurgeon })
+            {
+                EliteKit kit = EliteRules.Get(kind);
+                WeaponProfile allied = WeaponProfiles.Get(kit.Weapon.Value), central = WeaponProfiles.Get(kit.CentralWeapon.Value);
+                Assert.That(allied.battlefield, Is.SameAs(central.battlefield), kit.Name);
+                Assert.That(allied.fireInterval, Is.EqualTo(central.fireInterval), kit.Name);
+                Assert.That(allied.clipSize, Is.EqualTo(central.clipSize), kit.Name);
+                Assert.That(allied.fireMode, Is.EqualTo(WeaponFireMode.Automatic), kit.Name);
+            }
+
+            Assert.That(WeaponProfiles.HasTwoBarrels(WeaponId.SawnOff) && WeaponProfiles.HasTwoBarrels(WeaponId.HuntingShotgun));
+            Assert.That(WeaponProfiles.HasTwoBarrels(WeaponId.Shotgun), Is.False);
+            // The second barrel comes a little sooner than another click would; the server lets it.
+            Assert.That(WeaponProfiles.Get(WeaponId.SawnOff).fireInterval - FeelRules.BothBarrelsAfter, Is.InRange(0f, 0.06f));
         }
 
         [Test]

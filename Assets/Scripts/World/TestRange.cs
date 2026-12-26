@@ -9,7 +9,7 @@ using UnityEngine;
 // An ordinary game that only this PC can join and that never leaves the warm-up, on level ground
 // far behind the lines: the elites of both sides stand in two rows, one press of Interact and he
 // is that one; past them soldiers of the other side to shoot at. All of them are players like
-// any other whom nobody plays (ClassSpawnManager.ServerPutIn), so damage, armour and hits are
+// any other whom nobody plays (ClassSpawnManager.ServerPutIn), so damage, health and hits are
 // the real ones. Ammunition and grenades fill up by themselves.
 //
 // Any map with a terrain will do: the place is searched for (FindPlace).

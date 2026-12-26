@@ -6,7 +6,9 @@ public enum GrenadeType : byte
     Smoke = 1,
     Stick = 2,
     Flare = 3,
-    Incendiary = 4
+    Incendiary = 4,
+    Bundle = 5, // the Engineer's other choice (BundleRules)
+    Gas = 6 // the Medic's other choice (GasRules.Grenade)
 }
 
 public enum EquipmentType : byte
@@ -34,11 +36,12 @@ public enum EquipmentType : byte
     IncendiaryGrenade = 16,
     Morphine = 17,
     Periscope = 18,
-    GrenadeSatchel = 19
+    GrenadeSatchel = 19,
+    Mortar = 20 // the Support's (MortarRules)
 }
 
 // A player's chosen loadout for one class: weapon slot + grenade + two
-// equipment slots. The grenade is the Assault's choice alone (customizable loadout);
+// equipment slots. The grenade is a choice for the Assault, the Engineer and the Medic (GetGrenadePool);
 // everybody picks his two pieces of equipment from his class's pool, and there is no
 // third slot: everything competes for the two (the user's rule).
 public struct LoadoutSelection
@@ -63,13 +66,20 @@ public static class LoadoutData
         GrenadeType.Frag, GrenadeType.Smoke, GrenadeType.Stick, GrenadeType.Incendiary
     };
 
+    private static readonly GrenadeType[] EngineerGrenadePool = { GrenadeType.Incendiary, GrenadeType.Bundle };
+    private static readonly GrenadeType[] MedicGrenadePool = { GrenadeType.Smoke, GrenadeType.Gas };
+
+    // What a class picks its slot 2 from; the others have the one they have.
+    public static GrenadeType[] GetGrenadePool(PlayerClass playerClass) => playerClass == PlayerClass.Assault ? AssaultGrenadePool
+        : playerClass == PlayerClass.Engineer ? EngineerGrenadePool : playerClass == PlayerClass.Medic ? MedicGrenadePool : new[] { GetDefault(playerClass).grenade };
+
     // What each class picks its two from; a pool of two is no choice at all.
     private static readonly EquipmentType[][] EquipmentPools =
     {
         new[] { EquipmentType.AmmoPouch, EquipmentType.Bandages, EquipmentType.Axe, EquipmentType.FlareGun, EquipmentType.FragGrenade,
             EquipmentType.SmokeGrenade, EquipmentType.StickGrenade, EquipmentType.IncendiaryGrenade },
         new[] { EquipmentType.MedicalKit, EquipmentType.Bandages, EquipmentType.Morphine },
-        new[] { EquipmentType.AmmoCrate, EquipmentType.AmmoPouch, EquipmentType.Bandages },
+        new[] { EquipmentType.AmmoCrate, EquipmentType.AmmoPouch, EquipmentType.Bandages, EquipmentType.Mortar },
         new[] { EquipmentType.FlareGun, EquipmentType.Periscope },
         new[] { EquipmentType.Toolbox, EquipmentType.GrenadeSatchel, EquipmentType.Axe },
         new[] { EquipmentType.CommandWhistle, EquipmentType.Binoculars }
@@ -118,7 +128,7 @@ public static class LoadoutData
     // How many grenades a slot holds when full. perLife: slot 2's own.
     public static int MaxGrenades(int slot, LoadoutSelection kit, int perLife)
     {
-        int most = slot == 2 ? perLife : 0;
+        int most = slot != 2 ? 0 : kit.grenade == GrenadeType.Bundle ? BundleRules.Carried(perLife) : perLife;
         if (GrenadeOf(kit.equipment1) != null && CarriedIn(4, kit) == slot) most++;
         if (GrenadeOf(kit.equipment2) != null && CarriedIn(5, kit) == slot) most++;
         return most;
@@ -158,6 +168,8 @@ public static class LoadoutData
             case GrenadeType.Stick: return "Concussion Grenade";
             case GrenadeType.Flare: return "Flare Grenade";
             case GrenadeType.Incendiary: return "Incendiary Grenade";
+            case GrenadeType.Bundle: return "Bundle Grenade";
+            case GrenadeType.Gas: return "Gas Grenade";
             default: return "Frag Grenade";
         }
     }
@@ -181,6 +193,7 @@ public static class LoadoutData
             case EquipmentType.Axe: return "Felling Axe";
             case EquipmentType.Toolbox: return "Toolbox";
             case EquipmentType.GrenadeSatchel: return "Grenade Satchel";
+            case EquipmentType.Mortar: return "Trench Mortar";
             case EquipmentType.FragGrenade:
             case EquipmentType.SmokeGrenade:
             case EquipmentType.StickGrenade:
@@ -240,8 +253,8 @@ public static class LoadoutData
         saved[playerClass] = selection;
     }
 
-    // Server-side check that a requested loadout is legal for the class: the grenade is
-    // the Assault's choice alone, the equipment two different ones out of the class's pool
+    // Server-side check that a requested loadout is legal for the class: the grenade out
+    // of the class's pool, the equipment two different ones out of the class's pool
     // (two grenades may be alike). What is not falls back to his usual one.
     public static LoadoutSelection Sanitize(PlayerClass playerClass, LoadoutSelection requested)
     {
@@ -250,7 +263,7 @@ public static class LoadoutData
         LoadoutSelection usual = GetDefault(playerClass), result = requested;
         result.digTool = System.Array.IndexOf(tools, requested.digTool) >= 0 ? requested.digTool : tools[0];
 
-        if (!PlayerClasses.Get(playerClass).customizableLoadout || System.Array.IndexOf(AssaultGrenadePool, requested.grenade) < 0)
+        if (System.Array.IndexOf(GetGrenadePool(playerClass), requested.grenade) < 0)
         {
             result.grenade = usual.grenade;
         }

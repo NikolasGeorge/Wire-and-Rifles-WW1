@@ -65,19 +65,18 @@ public class BayonetCharge : MonoBehaviour
 
     private void TryBegin()
     {
-        if (!Alive || Rooted || slots.ActiveSlot != 1 || !setup.HasBayonet || GasMask.HandsBusy
-            || PauseMenu.IsOpen || FortificationBuilder.MenuOpen || SpawnSwoop.IsPlaying)
+        if (!Alive || Rooted || GasMask.HandsBusy || PauseMenu.IsOpen || FortificationBuilder.MenuOpen || SpawnSwoop.IsPlaying)
         {
             return;
         }
 
-        if (ReadyIn > 0f)
+        // One key, as in Battlefield 1: at a run with a bayonet the charge, else a blow with his tool.
+        bool runs = slots.ActiveSlot == 1 && setup.HasBayonet && controller.IsSprinting && controller.IsGrounded;
+
+        if (!runs || ReadyIn > 0f)
         {
-            slots.ShowKitMessage("OUT OF BREATH  " + Mathf.CeilToInt(ReadyIn) + "s");
-        }
-        else if (!controller.IsSprinting || !controller.IsGrounded)
-        {
-            slots.ShowKitMessage("SPRINT, THEN " + GameSettings.ShortName(GameAction.Charge) + " TO CHARGE");
+            if (runs) slots.ShowKitMessage("CHARGE AGAIN IN  " + Mathf.CeilToInt(ReadyIn) + "s");
+            slots.QuickMelee();
         }
         else
         {

@@ -415,7 +415,7 @@ public class PauseMenu : MonoBehaviour
         foreach (GameAction action in Enum.GetValues(typeof(GameAction)))
         {
             GUILayout.BeginHorizontal();
-            GUILayout.Label(Prettify(action.ToString()), RowLabelStyle(), GUILayout.Width(150f));
+            GUILayout.Label(action == GameAction.Charge ? "Melee / Charge" : Prettify(action.ToString()), RowLabelStyle(), GUILayout.Width(150f));
 
             bool listening = rebindTarget == action;
             string keyLabel = listening ? "PRESS A KEY..." : GameSettings.DisplayName(action);

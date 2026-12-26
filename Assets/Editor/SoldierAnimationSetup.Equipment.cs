@@ -59,6 +59,8 @@ public static partial class SoldierAnimationSetup
         forts.toolbox = Equipment("Toolbox");
         forts.ammoShut = Equipment("AmmoBox_Shut");
         forts.medShut = Equipment("MedBox_Shut");
+        forts.mortar = AssetDatabase.LoadAssetAtPath<GameObject>(EquipmentFolder + "/Mortar.prefab");
+        forts.mortarBomb = Equipment("Mortar_Bomb");
         EditorUtility.SetDirty(forts);
         AssetDatabase.SaveAssets();
     }

@@ -80,14 +80,19 @@ public static class KillFilmRules
             return KillCause.Shot;
         }
 
+        if (method == "Gas" || method == "Gas shell" || method == "Gas grenade")
+        {
+            return KillCause.Gas;
+        }
+
         if (method.EndsWith(" grenade", StringComparison.Ordinal) || method == "Incendiary")
         {
             return KillCause.Grenade;
         }
 
-        if (method == "Gas" || method == "Gas shell")
+        if (method == MortarRules.KillLabel)
         {
-            return KillCause.Gas;
+            return KillCause.Shell;
         }
 
         for (int i = 0; i < StrikeRules.Count; i++)

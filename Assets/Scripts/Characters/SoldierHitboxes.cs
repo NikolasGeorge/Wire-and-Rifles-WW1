@@ -10,7 +10,7 @@ using Vec = System.Numerics.Vector3;
 // limbs only take what would have gone past. On every other player's soldier and
 // the garrison's; they count for as long as his body's hitbox is on.
 //
-// What an elite wears counts as well, as an arm does (the user: their hurtboxes have to work): a
+// What an elite wears counts as well, on his head as his head and anywhere else as an arm does (the user: their hurtboxes have to work): a
 // third of what one sees of the Flame Trooper is his cloak and his tank, and bullets went through
 // both. Plates, helmets, hoods and capes are felt out on their plain models, only when nothing else
 // of him was struck. Not what only hangs on him: bags, grenades, spikes, bits of net.
@@ -45,6 +45,8 @@ public class SoldierHitboxes : MonoBehaviour
         public Renderer look;
         public Shape shape;
         public Transform[] bones; // cloth; null = it is stiff
+        public bool onHead;       // stiff: all of it
+        public bool[] headBones;  // cloth: whatever hangs on one of these
         public Vector3[] posed;
         public Vector3 middle;
         public float round = -1f;
@@ -61,7 +63,7 @@ public class SoldierHitboxes : MonoBehaviour
     private readonly List<Worn> worn = new List<Worn>();
     private readonly List<Part> parts = new List<Part>();
     private Collider body;
-    private Transform hips;
+    private Transform hips, head;
 
     // Nothing of him is further from his hips than this.
     private const float Reach = 1.6f;
@@ -81,6 +83,7 @@ public class SoldierHitboxes : MonoBehaviour
         SoldierHitboxes boxes = soldier.AddComponent<SoldierHitboxes>();
         boxes.body = body;
         boxes.hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+        boxes.head = animator.GetBoneTransform(HumanBodyBones.Head);
 
         // Measured from the skin on each bone, in the bone's own metres; both sides'
         // soldiers are built alike.
@@ -140,15 +143,21 @@ public class SoldierHitboxes : MonoBehaviour
                     shapes[mesh] = shape = new Shape { points = mesh.vertices, triangles = mesh.triangles, weights = cloth != null ? mesh.boneWeights : null, binds = cloth != null ? mesh.bindposes : null };
                 }
 
-                worn.Add(new Worn { piece = piece, look = look, shape = shape, bones = cloth != null ? cloth.bones : null });
+                worn.Add(new Worn
+                {
+                    piece = piece, look = look, shape = shape, bones = cloth != null ? cloth.bones : null,
+                    onHead = cloth == null && head != null && piece.IsChildOf(head),
+                    headBones = cloth != null ? System.Array.ConvertAll(cloth.bones, b => b != null && head != null && b.IsChildOf(head)) : null
+                });
             }
         }
     }
 
-    // A ray and all he wears; nearest = how far it is.
-    private bool StrikeWorn(Ray ray, ref float nearest, ref Vector3 normal)
+    // A ray and all he wears; nearest = how far it is, onHead = what it struck is on his head.
+    private bool StrikeWorn(Ray ray, ref float nearest, ref Vector3 normal, out bool onHead)
     {
         bool any = false;
+        onHead = false;
 
         foreach (Worn one in worn)
         {
@@ -174,6 +183,7 @@ public class SoldierHitboxes : MonoBehaviour
                     nearest = at;
                     normal = Vector3.Cross(b - a, c - a).normalized;
                     if (Vector3.Dot(normal, ray.direction) > 0f) normal = -normal;
+                    onHead = one.bones == null ? one.onHead : one.headBones[shape.weights[shape.triangles[i]].boneIndex0];
                     any = true;
                 }
             }
@@ -231,7 +241,7 @@ public class SoldierHitboxes : MonoBehaviour
         {
             float far = near * 2f;
             Vector3 normal = Vector3.zero;
-            if (StrikeWorn(new Ray(point - way * near, way), ref far, ref normal)) return true;
+            if (StrikeWorn(new Ray(point - way * near, way), ref far, ref normal, out _)) return true;
         }
 
         return false;
@@ -385,9 +395,9 @@ public class SoldierHitboxes : MonoBehaviour
             }
         }
 
-        if (!any && worn.Count > 0 && StrikeWorn(ray, ref distance, ref normal))
+        if (!any && worn.Count > 0 && StrikeWorn(ray, ref distance, ref normal, out bool onHead))
         {
-            where = BodyPart.Limb;
+            where = onHead ? BodyPart.Head : BodyPart.Limb;
             any = true;
         }
 

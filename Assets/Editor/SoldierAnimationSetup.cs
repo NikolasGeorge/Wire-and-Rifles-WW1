@@ -1226,7 +1226,7 @@ public static partial class SoldierAnimationSetup
         wanted.Add(("Shovel", visuals.shovel, HeldStance.Tool, 0.75f));
         wanted.Add(("Axe", Equipment("Axe"), HeldStance.Tool, 0.7f));
         wanted.Add(("Pickaxe", Prefab("Weapons/Wep_Melee_Pickaxe_01.prefab"), HeldStance.Tool, 0.8f));
-        wanted.Add(("Raider Club", Prefab("Weapons/Wep_Melee_Baton_02.prefab"), HeldStance.Tool, 0.66f));
+        wanted.Add(("Raider Club", Equipment("RaiderClub"), HeldStance.Tool, 0.66f));
         wanted.Add((WeaponVisuals.AlliedSword, SwordThing(true, false), HeldStance.Tool, 0f));
         wanted.Add((WeaponVisuals.CentralSword, SwordThing(false, false), HeldStance.Tool, 0f));
         wanted.Add(("FlareGun", Equipment("FlarePistol"), HeldStance.Pistol, 0.2f));
@@ -1240,6 +1240,7 @@ public static partial class SoldierAnimationSetup
         wanted.Add(("MedicalKit", Equipment("MedBox_Shut"), HeldStance.Kit, 0.4f));
         wanted.Add(("Toolbox", Equipment("Toolbox"), HeldStance.Kit, 0.42f));
         wanted.Add((WeaponVisuals.Satchel, Equipment("GrenadeSatchel"), HeldStance.Kit, 0.3f));
+        wanted.Add(("Mortar", CarriedMortar(false), HeldStance.Kit, 0.46f));
         wanted.Add(("Bandages", Equipment("Bandage"), HeldStance.Grenade, 0.1f));
         // The medic's own dressing, with the red cross; each side's binoculars.
         wanted.Add((MedicDressing, Equipment("Dressing"), HeldStance.Grenade, 0.17f));
@@ -1365,6 +1366,14 @@ public static partial class SoldierAnimationSetup
                 scale = want.length / size.x;
                 how = FitPouch(min, max, scale, hand, out position, out rotation);
             }
+            else if (want.id == "Mortar")
+            {
+                // By the bar at the edge of its plate, the tube away from his leg.
+                scale = want.length / size.x;
+                rotation = Quaternion.LookRotation(hand.thumbSide, -hand.fingers) * Quaternion.Inverse(Quaternion.LookRotation(Vector3.right, Vector3.up));
+                position = hand.grip + hand.fingers * 0.012f - rotation * (MortarBar * scale);
+                how = "by the bar of its plate";
+            }
             else if (want.stance == HeldStance.Kit)
             {
                 // Hanging from the hand by a handle along its top, long side
@@ -1382,7 +1391,7 @@ public static partial class SoldierAnimationSetup
             else
             {
                 ItemShape shape = MeasureItem(points);
-                bool round = want.stance == HeldStance.Grenade && (shape.length < shape.width * 2.5f || want.id == "Grenade.Flare");
+                bool round = want.stance == HeldStance.Grenade && want.id != BundleItem && (shape.length < shape.width * 2.5f || want.id == "Grenade.Flare");
                 float length = want.length > 0f ? want.length : round ? (shape.length < shape.width * 1.4f ? 0.095f : 0.13f) : 0.36f;
                 scale = length / shape.length;
 
@@ -1397,7 +1406,7 @@ public static partial class SoldierAnimationSetup
                     int high = points.Count(p => p[along] > max[along] - band);
                     int low = points.Count(p => p[along] < min[along] + band);
                     shape.axis = Vector3.zero;
-                    shape.axis[along] = high >= low ? 1f : -1f;
+                    shape.axis[along] = high >= low || want.id == GasItem ? 1f : -1f; // (ours stands on its foot, which has as many corners as its fuze)
 
                     // In the palm, the fingers round it.
                     rotation = Quaternion.LookRotation(hand.thumbSide, -hand.fingers) * Quaternion.Inverse(Quaternion.LookRotation(shape.axis, shape.side));
@@ -1411,7 +1420,7 @@ public static partial class SoldierAnimationSetup
                     // Shaft through the fist, head past the thumb, the axe's
                     // edge (or the shovel's blade) leading.
                     rotation = Quaternion.LookRotation(hand.thumbSide, hand.fingers) * Quaternion.Inverse(Quaternion.LookRotation(shape.axis, shape.side));
-                    float gripAt = want.stance == HeldStance.Grenade ? 0.15f : 0.3f;
+                    float gripAt = want.stance == HeldStance.Grenade ? 0.15f : want.id == "Raider Club" ? 0.19f : 0.3f; // the club: on its leather
                     position = hand.grip - rotation * (shape.ShaftPoint(shape.length * gripAt) * scale);
                     how = "by the shaft";
                 }

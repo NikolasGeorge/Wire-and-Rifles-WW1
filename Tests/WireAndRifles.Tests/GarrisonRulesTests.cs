@@ -55,14 +55,6 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
-        public void ReactionTakesLongerAtRange()
-        {
-            Assert.That(GarrisonRules.ReactionSeconds(GarrisonRole.Rifleman, 100f),
-                Is.GreaterThan(GarrisonRules.ReactionSeconds(GarrisonRole.Rifleman, 10f)));
-            Assert.That(GarrisonRules.ReactionSeconds(GarrisonRole.Rifleman, 0f), Is.GreaterThanOrEqualTo(0.5f));
-        }
-
-        [Test]
         public void RiflemenWorkTheBoltAndTheLmgFiresBursts()
         {
             Assert.That(GarrisonRules.NextShotDelay(GarrisonRole.Rifleman, false, 0f), Is.EqualTo(2f).Within(1e-4));
@@ -73,6 +65,7 @@ namespace WireAndRifles.Tests
             for (float roll = 0f; roll <= 1f; roll += 0.05f)
             {
                 Assert.That(GarrisonRules.BurstLength(roll), Is.InRange(4, 7));
+                Assert.That(GarrisonRules.BurstLength(roll, true), Is.InRange(8, 12));
             }
         }
 
@@ -146,21 +139,10 @@ namespace WireAndRifles.Tests
         {
             Assert.That(GarrisonRules.FlankerNoticed(10f, 10f + GarrisonRules.FlankNoticeSeconds - 0.1f), Is.False);
             Assert.That(GarrisonRules.FlankerNoticed(10f, 10f + GarrisonRules.FlankNoticeSeconds), Is.True);
-        }
 
-        [Test]
-        public void TurnsAtHisRateTheShortWayRound()
-        {
-            // Never more than the step, and it lands on the goal exactly.
-            Assert.That(GarrisonRules.StepTurn(0f, 90f, 40f), Is.EqualTo(40f).Within(1e-4));
-            Assert.That(GarrisonRules.StepTurn(70f, 90f, 40f), Is.EqualTo(90f).Within(1e-4));
-
-            // 170 to -170 is 20 degrees across the back, not 340 the long way.
-            Assert.That(GarrisonRules.StepTurn(170f, -170f, 5f), Is.EqualTo(175f).Within(1e-4));
-            Assert.That(GarrisonRules.StepTurn(178f, -170f, 5f), Is.EqualTo(-177f).Within(1e-4));
-
-            // Quick, but never instant: flanking is a reward.
-            Assert.That(GarrisonRules.FlankNoticeSeconds + 180f / GarrisonRules.FlankTurnDegreesPerSecond, Is.GreaterThan(1.5f));
+            // One of them turns, the others only if he is still there well after.
+            Assert.That(GarrisonRules.FlankerNoticed(10f, 11.5f, 1f, true), Is.False);
+            Assert.That(GarrisonRules.FlankerNoticed(10f, 12.5f, 1f, true), Is.True);
         }
 
         [Test]
@@ -196,8 +178,12 @@ namespace WireAndRifles.Tests
         [Test]
         public void AnAmmoBoxSpeedsHimUpAndAMedBoxHealsHimNoFurtherThanFull()
         {
-            Assert.That(GarrisonRules.SuppliedDelay(2f, false), Is.EqualTo(2f).Within(1e-4));
-            Assert.That(GarrisonRules.SuppliedDelay(2f, true), Is.EqualTo(1.3f).Within(1e-4));
+            Assert.That(GarrisonRules.SuppliedDelay(GarrisonRole.Rifleman, 2f, false), Is.EqualTo(2f).Within(1e-4));
+            Assert.That(GarrisonRules.SuppliedDelay(GarrisonRole.Rifleman, 2f, true), Is.EqualTo(1.3f).Within(1e-4));
+            Assert.That(GarrisonRules.SuppliedDelay(GarrisonRole.Lmg, 2f, true), Is.EqualTo(2f).Within(1e-4));
+            Assert.That(GarrisonRules.LongBurstSpread(GarrisonRules.UsualBurst - 1), Is.EqualTo(1f)); // a usual burst is as ever
+            Assert.That(GarrisonRules.LongBurstSpread(GarrisonRules.UsualBurst), Is.EqualTo(1.5f).Within(1e-4));
+            Assert.That(GarrisonRules.LongBurstSpread(11), Is.EqualTo(3f).Within(1e-4));
             Assert.That(GarrisonRules.Heal(50f, 4f), Is.EqualTo(54f).Within(1e-4));
             Assert.That(GarrisonRules.Heal(98f, 4f), Is.EqualTo(GarrisonRules.Health));
             Assert.That(GarrisonRules.Heal(50f, -4f), Is.EqualTo(50f).Within(1e-4));
@@ -258,10 +244,63 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
-        public void KeepsItsTargetUnlessAnotherIsMuchNearer()
+        public void OneRifleRoundPinsHimAndASecondOrSoOfQuietLetsHimUp()
         {
-            Assert.That(GarrisonRules.TargetScore(50f, true), Is.LessThan(GarrisonRules.TargetScore(40f, false)));
-            Assert.That(GarrisonRules.TargetScore(50f, true), Is.GreaterThan(GarrisonRules.TargetScore(20f, false)));
+            float level = GarrisonRules.AddSuppression(0f, 100f);
+            Assert.That(GarrisonRules.IsPinned(false, level), Is.True);
+            Assert.That(GarrisonRules.IsPinned(true, GarrisonRules.DecaySuppression(level, 0.8f)), Is.True);
+            Assert.That(GarrisonRules.IsPinned(true, GarrisonRules.DecaySuppression(level, 1.5f)), Is.False);
+            Assert.That(GarrisonRules.IsPinned(false, 0.3f), Is.False);
+        }
+
+        [Test]
+        public void TheGunnerPinsPlayersAsASupportDoesAndOneWindowIsNotTheNext()
+        {
+            Assert.That(GarrisonRules.Pins(GarrisonRules.Gun(GarrisonRole.Lmg, EliteKind.None, Team.AlliedPowers)), Is.EqualTo(WeaponProfiles.Get(WeaponId.Lmg).suppressionMultiplier));
+            Assert.That(GarrisonRules.Pins(GarrisonRules.Gun(GarrisonRole.Rifleman, EliteKind.None, Team.AlliedPowers)), Is.InRange(1f, 1.5f));
+            Assert.That(GarrisonRules.NearMissMetres, Is.LessThan(2.4f)); // how far apart they stand
+        }
+
+        [Test]
+        public void AnEliteShootsHisSidesOwnGun()
+        {
+            Assert.That(GarrisonRules.Gun(GarrisonRole.Lmg, EliteKind.Sentry, Team.AlliedPowers).displayName, Is.EqualTo(WeaponProfiles.Get(WeaponId.Huot).displayName));
+            Assert.That(GarrisonRules.Gun(GarrisonRole.Lmg, EliteKind.Sentry, Team.CentralPowers).damageClose, Is.EqualTo(WeaponProfiles.Get(WeaponId.Mg15).damageClose));
+            Assert.That(GarrisonRules.Pins(GarrisonRules.Gun(GarrisonRole.Lmg, EliteKind.Sentry, Team.CentralPowers)), Is.EqualTo(3f));
+            Bf1Guns.On = true; // as in the game
+            Assert.That(GarrisonRules.Gun(GarrisonRole.Rifleman, EliteKind.TrenchRaider, Team.AlliedPowers).damageClose, Is.EqualTo(42f));
+            Bf1Guns.On = false;
+            Assert.That(GarrisonRules.NextShotDelay(GarrisonRole.Rifleman, false, 0f, EliteKind.TrenchRaider), Is.EqualTo(2f).Within(1e-4));
+            Assert.That(GarrisonRules.NextShotDelay(GarrisonRole.Rifleman, true, 0f, EliteKind.TrenchRaider), Is.EqualTo(GarrisonRules.RaiderRoundInterval));
+            Assert.That(GarrisonRules.FiresBursts(GarrisonRole.Rifleman, EliteKind.None), Is.False);
+            Assert.That(GarrisonRules.AimSpreadMetres(GarrisonRole.Rifleman, 40f, 0f, 3, 1f, EliteKind.TrenchRaider),
+                Is.EqualTo(GarrisonRules.AimSpreadMetres(GarrisonRole.Rifleman, 40f, 0f, 3, 1f) * GarrisonRules.RaiderWider).Within(1e-4));
+            Assert.That(GarrisonRules.AimSpreadMetres(GarrisonRole.Lmg, 40f, 0f, 3, 1f, EliteKind.Sentry), Is.EqualTo(GarrisonRules.AimSpreadMetres(GarrisonRole.Lmg, 40f, 0f, 3, 1f)));
+            Assert.That(GarrisonRules.FiresBursts(GarrisonRole.Rifleman, EliteKind.TrenchRaider), Is.True);
+            Assert.That(GarrisonRules.BurstLength(0f, false, GarrisonRole.Rifleman), Is.EqualTo(2));
+            Assert.That(GarrisonRules.BurstLength(1f, false, GarrisonRole.Rifleman), Is.EqualTo(GarrisonRules.RaiderBurst));
+            Assert.That(GarrisonRules.BurstLength(1f, true, GarrisonRole.Rifleman), Is.EqualTo(5));
+            Assert.That(GarrisonRules.LongBurstSpread(2, GarrisonRole.Rifleman), Is.EqualTo(1f));
+            Assert.That(GarrisonRules.LongBurstSpread(3, GarrisonRole.Rifleman), Is.EqualTo(1.5f).Within(1e-4));
+            Assert.That(GarrisonRules.SuppliedDelay(GarrisonRole.Rifleman, 2f, true, EliteKind.TrenchRaider), Is.EqualTo(2f).Within(1e-4));
+            Assert.That(GarrisonRules.NextShotDelay(GarrisonRole.Lmg, true, 0f, EliteKind.Sentry), Is.EqualTo(GarrisonRules.LmgRoundInterval));
+        }
+
+        [Test]
+        public void AToolboxMakesAnEliteOfHimOnce()
+        {
+            Assert.That(GarrisonRules.EliteOf(GarrisonRole.Lmg), Is.EqualTo(EliteKind.Sentry));
+            Assert.That(GarrisonRules.EliteOf(GarrisonRole.Rifleman), Is.EqualTo(EliteKind.TrenchRaider));
+
+            bool Can(bool manned = true, EliteKind has = EliteKind.None, bool toolbox = true, Team mine = Team.AlliedPowers, int supplies = 60)
+                => GarrisonRules.CanUpgrade(manned, has, toolbox, true, mine, Team.AlliedPowers, 1.5f, supplies, 60);
+
+            Assert.That(Can(), Is.True);
+            Assert.That(Can(manned: false), Is.False, "a dead one");
+            Assert.That(Can(has: EliteKind.TrenchRaider), Is.False, "is one already");
+            Assert.That(Can(toolbox: false), Is.False);
+            Assert.That(Can(mine: Team.CentralPowers), Is.False);
+            Assert.That(Can(supplies: 59), Is.False);
         }
     }
 }

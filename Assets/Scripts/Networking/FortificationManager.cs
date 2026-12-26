@@ -6,30 +6,6 @@ using FishNet.Object.Synchronizing;
 using FishNet.Transporting;
 using UnityEngine;
 
-public enum FortificationType : byte
-{
-    Sandbags = 0,
-    LowWire = 1,
-    HighWire = 2,
-    TrenchWall = 3,
-    AmmoCrate = 4,
-    MedCrate = 5,
-    Toolbox = 6,
-
-    // Trench furniture: walkable and climbable pieces rather than cover.
-    DuckBoards = 7,
-    CorrugatedRoof = 8,
-    Ladder = 9,
-    MakeshiftFloor = 10,
-    FireStep = 11,
-
-    // The map's own trench walls, rotten: a player's goes in their place.
-    OldTrenchWall = 12,
-
-    // A room in the ground his side can come in through (DugoutRules).
-    Dugout = 13
-}
-
 // Server-authoritative blueprint/build system (Engineer class notes):
 // - The placer drops a BLUEPRINT: visible, no collision, no function.
 // - Anyone on the team builds it by holding F nearby (shovel work);
@@ -402,7 +378,8 @@ public partial class FortificationManager : NetworkBehaviour
     {
         return type == FortificationType.AmmoCrate
             || type == FortificationType.MedCrate
-            || type == FortificationType.Toolbox;
+            || type == FortificationType.Toolbox
+            || type == FortificationType.Mortar;
     }
 
     // span: of a piece that is made to measure (Stretches), its length and rise; of
@@ -486,6 +463,7 @@ public partial class FortificationManager : NetworkBehaviour
             case FortificationType.MakeshiftFloor: return "Makeshift Floor";
             case FortificationType.FireStep: return "Fire Step";
             case FortificationType.Dugout: return "Dugout";
+            case FortificationType.Mortar: return "Trench Mortar";
             default: return "Sandbags";
         }
     }
@@ -543,6 +521,7 @@ public partial class FortificationManager : NetworkBehaviour
             case FortificationType.Ladder: return 1200f;
             case FortificationType.MakeshiftFloor: return 1800f;
             case FortificationType.Dugout: return DugoutRules.Health;
+            case FortificationType.Mortar: return MortarRules.Health;
             default: return 10000f;
         }
     }
@@ -646,6 +625,8 @@ public partial class FortificationManager : NetworkBehaviour
         {
             return;
         }
+
+        ServerTakeMortar(who.ClientId);
 
         foreach (StructureRecord record in serverStructures)
         {
@@ -1068,6 +1049,9 @@ public partial class FortificationManager : NetworkBehaviour
         AdvanceBuilders(Time.deltaTime);
         ServerWatchDugouts();
         ServerTickElites();
+        ServerTickWind();
+        ServerTickMarks();
+        ServerTickHelpers();
 
         // Supply pools grow as the game goes on.
         supplyTimer += Time.deltaTime;
@@ -1364,32 +1348,6 @@ public partial class FortificationManager : NetworkBehaviour
 
     // ---- Structure damage ----
 
-    // How much of a hit actually lands, by structure type and damage source.
-    // Only sandbags and trench walls have tuned numbers so far; everything else
-    // stays neutral (100%, matching pre-damage-type behavior) until specified.
-    public static float GetDamageMultiplier(FortificationType type, DamageType damageType)
-    {
-        if (type == FortificationType.Sandbags)
-        {
-            switch (damageType)
-            {
-                case DamageType.Bullet: return 0.5f;
-                case DamageType.Explosive: return 1.25f;
-                case DamageType.Axe: return 2f;
-                case DamageType.Shovel: return 0.75f;
-                case DamageType.Fire: return 1f;
-            }
-        }
-
-        // A bullet only makes a hole in the boards, with the earth behind them.
-        if ((IsTrenchWall(type) || type == FortificationType.Dugout) && damageType == DamageType.Bullet)
-        {
-            return 0.25f;
-        }
-
-        return 1f;
-    }
-
     // Bullets no longer report structure damage directly: the shot is
     // validated in BoltActionRifle.ServerReportFire, which computes the damage
     // from the weapon profile and calls ServerDamageStructureDirect.
@@ -1460,7 +1418,7 @@ public partial class FortificationManager : NetworkBehaviour
 
         // Upper bound is only a guard against a runaway number; it must stay
         // well clear of a legitimate axe swing (2400 on sandbags).
-        float multiplier = GetDamageMultiplier(record.type, damageType);
+        float multiplier = DamageRules.Multiplier(damageType, DamageRules.MadeOf(record.type)); // how much of it lands: one table for all
         float structureDamage = Mathf.Clamp(damage * multiplier, 0f, 10000f);
         record.health -= structureDamage;
         record.dirty = true;
@@ -1476,6 +1434,11 @@ public partial class FortificationManager : NetworkBehaviour
 
         if (record.health <= 0f)
         {
+            if (record.type == FortificationType.Mortar)
+            {
+                ServerMortarLost(record);
+            }
+
             ServerRemoveStructure(record, attacker);
         }
     }
@@ -1596,7 +1559,7 @@ public partial class FortificationManager : NetworkBehaviour
                             continue;
                         }
 
-                        health.ServerTakeHazardDamage(damage, "Barbed wire");
+                        health.ServerTakeHazardDamage(damage, "Barbed wire", DamageType.Wire);
                         continue;
                     }
 
@@ -1609,7 +1572,7 @@ public partial class FortificationManager : NetworkBehaviour
                         damage += wireDamagePerSecond * 0.3f * entryMultiplier;
                     }
 
-                    health.ServerTakeHazardDamage(damage, "Barbed wire");
+                    health.ServerTakeHazardDamage(damage, "Barbed wire", DamageType.Wire);
                 }
             }
         }
@@ -1630,6 +1593,37 @@ public partial class FortificationManager : NetworkBehaviour
         {
             if (record.Complete && record.type == FortificationType.Toolbox && record.team == worked.team
                 && DistanceTo(worked, Settled(record)) <= crateEffectRadius)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // A post at the bunker windows with a friendly toolbox in reach (elites, GarrisonManager), measured as the ammo and med
+    // boxes are. The server's word, and what this player sees: the server is a little less strict, so that nobody
+    // is refused what he was promised.
+    public bool ServerToolboxAt(Vector3 feet, Team team)
+    {
+        foreach (StructureRecord record in serverStructures)
+        {
+            if (record.Complete && record.type == FortificationType.Toolbox && record.team == team
+                && Vector3.Distance(feet, Settled(record)) <= crateEffectRadius + 0.3f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public bool ToolboxSeenAt(Vector3 feet, Team team)
+    {
+        foreach (FortificationStructure structure in FortificationStructure.All)
+        {
+            if (structure != null && structure.complete && structure.type == FortificationType.Toolbox && structure.team == team
+                && Vector3.Distance(feet, structure.transform.position) <= crateEffectRadius)
             {
                 return true;
             }
@@ -1775,7 +1769,8 @@ public partial class FortificationManager : NetworkBehaviour
         // Gas that lies there hurts him too: he has to see it.
         foreach (GasField field in GasField.Lying())
         {
-            TargetGasLying(connection, field.Type, field.Mark, field.Ahead, field.Seed, Time.time - field.Start);
+            if (field.FromGrenade) TargetGasGrenadeLying(connection, field.Mark, field.Side, field.ThrowerId, Time.time - field.Start);
+            else TargetGasLying(connection, field.Type, field.Mark, field.Ahead, field.Seed, Time.time - field.Start);
         }
     }
 
@@ -1955,9 +1950,13 @@ public partial class FortificationManager : NetworkBehaviour
     }
 
     [ObserversRpc]
-    public void ObserversWorldExplosionFx(Vector3 position, bool smoke, float blastRadius)
+    public void ObserversWorldExplosionFx(Vector3 position, bool smoke, float blastRadius, bool large)
     {
-        ExplosionFx.Spawn(position, smoke);
+        // A bundle grenade goes up like a mortar shell.
+        if (!large || !ShellBarrage.ShowCharge(position))
+        {
+            ExplosionFx.Spawn(position, smoke);
+        }
 
         if (blastRadius > 0f)
         {
@@ -2099,7 +2098,11 @@ public partial class FortificationManager : NetworkBehaviour
         }
 
         // The thrower sees a faint ground ring showing their crate's AOE.
-        if (isLocalPlacer && IsDeployableCrate(type))
+        if (type == FortificationType.Mortar)
+        {
+            root.AddComponent<MortarGun>();
+        }
+        else if (isLocalPlacer && IsDeployableCrate(type))
         {
             Color ringColor;
 

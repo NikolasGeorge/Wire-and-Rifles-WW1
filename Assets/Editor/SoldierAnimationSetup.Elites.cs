@@ -107,6 +107,7 @@ public static partial class SoldierAnimationSetup
 
         kit.sides[0].gasMask = MaskOf(Team.AlliedPowers);
         kit.sides[1].gasMask = MaskOf(Team.CentralPowers);
+        TuckMask(kit, log);
         EditorUtility.SetDirty(kit);
 
         // The cloak that took on the colours behind him is off again (the user's wish): each side's own

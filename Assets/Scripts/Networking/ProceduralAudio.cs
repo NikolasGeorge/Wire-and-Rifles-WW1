@@ -110,6 +110,42 @@ public static class ProceduralAudio
         return (clack * 0.45f + Noise(i) * 0.55f) * envelope;
     }, lowPass: 0.3f);
 
+    // A round going past faster than its own sound: the snap, then a breath of hiss.
+    public static AudioClip BulletCrack(int take) => Build("bulletCrack" + take, 0.2f, (t, i) =>
+    {
+        float seconds = i / (float)SampleRate, snap = seconds < 0.0004f ? 1f : seconds < 0.001f ? -0.9f : 0f;
+        int at = i * 3 + take * 7919;
+        float hiss = (Noise(at) - Noise(at - 3)) * 0.35f;
+        return snap + hiss * (0.9f * Mathf.Exp(-240f * seconds) + 0.15f * Mathf.Exp(-26f * seconds));
+    }, lowPass: 0.75f);
+
+    // A small mortar going off: a hollow cough, deep, with a breath of gas after it.
+    public static AudioClip MortarThump => Build("mortarThump", 0.55f, (t, i) =>
+    {
+        float seconds = i / (float)SampleRate;
+        float note = Mathf.Sin(2f * Mathf.PI * (62f * seconds + 78f * (1f - Mathf.Exp(-22f * seconds)) / 22f));
+        float hollow = Mathf.Sin(2f * Mathf.PI * 310f * seconds) * Mathf.Exp(-38f * seconds);
+        return note * Mathf.Exp(-9f * seconds) * 0.9f + hollow * 0.3f + Noise(i) * (0.7f * Mathf.Exp(-60f * seconds) + 0.12f * Mathf.Exp(-9f * seconds));
+    }, lowPass: 0.35f);
+
+    // A heavy shell going into the ground without going off: a deep blow, earth giving way, clods coming down after it.
+    public static AudioClip ShellThud => Build("shellThud", 0.7f, (t, i) =>
+    {
+        float seconds = i / (float)SampleRate;
+        float note = Mathf.Sin(2f * Mathf.PI * (38f * seconds + 60f * (1f - Mathf.Exp(-30f * seconds)) / 30f));
+        float crunch = Noise(i) * (0.9f * Mathf.Exp(-45f * seconds) + 0.25f * Mathf.Exp(-12f * seconds));
+        float clods = Noise(i / 5) * 0.12f * Mathf.Clamp01((seconds - 0.12f) * 8f) * Mathf.Exp(-6f * seconds);
+        return note * Mathf.Exp(-11f * seconds) + crunch + clods;
+    }, lowPass: 0.3f);
+
+    // A slower one: no snap, a short falling whistle.
+    public static AudioClip BulletWhistle => Build("bulletWhistle", 0.24f, (t, i) =>
+    {
+        float seconds = i / (float)SampleRate, swell = Mathf.Sin(t * Mathf.PI);
+        float note = Mathf.Sin(2f * Mathf.PI * (2900f * seconds - 3300f * seconds * seconds));
+        return (note * 0.2f + (Noise(i) - Noise(i - 1)) * 0.2f) * swell * swell;
+    });
+
     // Seamless loop for the ear-ring under heavy fire: a high tone over a
     // low rumble. Built from whole cycles so the loop point is inaudible.
     public static AudioClip SuppressionRing => BuildLoop("suppressionRing", 1f, t =>

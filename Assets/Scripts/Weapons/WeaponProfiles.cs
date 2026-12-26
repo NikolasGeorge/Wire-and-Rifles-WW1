@@ -114,8 +114,6 @@ public struct WeaponProfile
     public float cameraYawRandom;
 
     // Handling. Left unset (0) the Player prefab's value is kept.
-    public float aimMoveSpeed;            // gun up to the eye
-    public float aimFovSpeed;             // zoom in and out
     public float weaponPoseMoveSpeed;     // hip <-> sprint pose
     public float recoilPositionRecovery;
     public float recoilRotationRecovery;
@@ -179,11 +177,19 @@ public static class WeaponProfiles
     public static bool IsLmg(WeaponId id) => KindOf(id) == WeaponId.Lmg;
     public static bool IsPistol(WeaponId id) => KindOf(id) == WeaponId.Pistol;
     public static bool IsShotgun(WeaponId id) => KindOf(id) == WeaponId.Shotgun || id == WeaponId.SawnOff;
+    // Held down, the second barrel goes off with the first (BoltActionRifle).
+    public static bool HasTwoBarrels(WeaponId id) => id == WeaponId.HuntingShotgun || id == WeaponId.SawnOff;
+
     public static bool IsElite(WeaponId id) => id >= WeaponId.TankGewehr && id <= WeaponId.SteyrAuto;
     // A silencer on it (the elite Officers', the user's wish): no flash, and hardly to be heard
     // across the front (SilencedVolume, WeaponSounds).
     public static bool IsSilenced(WeaponId id) => id == WeaponId.Mars || id == WeaponId.SteyrAuto;
     public const float SilencedVolume = 0.32f;
+
+    // Metres a second at a walk (Player prefab). Walking while he aims is written as metres a second of it
+    // (the user, 25 December 2026): pistols 2.5, shotguns and submachine guns 2.3, rifles 2, scoped 1.8,
+    // machine guns and the Tankgewehr 1.6.
+    public const float Walk = 3.5f;
 
     // What each part of him counts for (the user's table, 25 December 2026): bolt actions lose a
     // quarter on limbs, the rest hardly anything; buckshot is the same wherever
@@ -192,7 +198,7 @@ public static class WeaponProfiles
     public const float BoltActionBelly = 1f; // was 0.85 for an hour: one hit to the trunk is to down him (his wish)
     public const float OtherLimbs = 0.9f;
     public const float BuckshotLimbs = 1f;
-    public const float BuckshotHead = 1.25f;
+    public const float BuckshotHead = 2.5f; // each pellet: at 1.25 the chest was always the better mark (the user's wish)
 
     public static float LimbShare(WeaponId id)
     {
@@ -318,7 +324,7 @@ public static class WeaponProfiles
                     airborneInaccuracyPenalty = 3f,
                     aimingInaccuracyMultiplier = 0.5f,
                     aimAccuracyBuildTime = 0.2f,
-                    aimMoveSpeedMultiplier = 0.75f,
+                    aimMoveSpeedMultiplier = 2.3f / Walk,
                     hipFieldOfView = 80f,
                     aimFieldOfView = 60f,
                     pelletsPerShot = 1,
@@ -338,9 +344,9 @@ public static class WeaponProfiles
                 {
                     displayName = "Tankgewehr M1918",
                     fireMode = WeaponFireMode.BoltAction,
-                    damageClose = 200f,
-                    damageMid = 200f,
-                    damageLong = 160f,
+                    damageClose = 135f,
+                    damageMid = 125f,
+                    damageLong = 110f,
                     closeRangeEnd = 100f,
                     midRangeEnd = 200f,
                     range = BulletRange,
@@ -351,16 +357,17 @@ public static class WeaponProfiles
                     reloadTime = 2.6f,
                     baseInaccuracyAngle = 3f,
                     movingInaccuracyPenalty = 5f,
+                    // One round downs whoever it hits, but for the biggest elites: it is to be aimed (the user's
+                    // wish). 6 degrees standing, 11 at a walk; it was 3 and 8.
+                    hipInaccuracyPenalty = 3f,
                     airborneInaccuracyPenalty = 8f,
                     // Through its telescope (the user's wish): the sniper's zoom, and nearly
                     // as true.
                     aimingInaccuracyMultiplier = 0.015f,
                     aimAccuracyBuildTime = 0.5f,
-                    aimMoveSpeedMultiplier = 0.35f,
+                    aimMoveSpeedMultiplier = 1.6f / Walk,
                     hipFieldOfView = 80f,
                     aimFieldOfView = 3f,
-                    aimMoveSpeed = 1f,
-                    aimFovSpeed = 8f,
                     weaponPoseMoveSpeed = 5f,
                     pelletsPerShot = 1,
                     useRapidFirePenalty = false,
@@ -398,7 +405,7 @@ public static class WeaponProfiles
                     airborneInaccuracyPenalty = 3f,
                     aimingInaccuracyMultiplier = 0.7f,
                     aimAccuracyBuildTime = 0.2f,
-                    aimMoveSpeedMultiplier = 0.7f,
+                    aimMoveSpeedMultiplier = 2f / Walk,
                     hipFieldOfView = 80f,
                     aimFieldOfView = 70f,
                     pelletsPerShot = 8,
@@ -436,7 +443,7 @@ public static class WeaponProfiles
                     airborneInaccuracyPenalty = 4f,
                     aimingInaccuracyMultiplier = 0.8f,
                     aimAccuracyBuildTime = 0.15f,
-                    aimMoveSpeedMultiplier = 0.9f,
+                    aimMoveSpeedMultiplier = 2.3f / Walk,
                     hipFieldOfView = 80f,
                     aimFieldOfView = 70f,
                     pelletsPerShot = 15,
@@ -470,7 +477,7 @@ public static class WeaponProfiles
                     airborneInaccuracyPenalty = 5f,
                     aimingInaccuracyMultiplier = 0.2f,
                     aimAccuracyBuildTime = 0.35f,
-                    aimMoveSpeedMultiplier = 0.5f,
+                    aimMoveSpeedMultiplier = 1.8f / Walk,
                     hipFieldOfView = 80f,
                     // Tuned in game: the scope view (ScopeView) shows
                     // below 4.2.
@@ -483,8 +490,6 @@ public static class WeaponProfiles
                     cameraPitchKick = 3.6f,
                     cameraYawRandom = 0.35f,
                     // Heavy and slow to settle.
-                    aimMoveSpeed = 1f,
-                    aimFovSpeed = 8f,
                     weaponPoseMoveSpeed = 5f,
                     recoilPositionRecovery = 7f,
                     recoilRotationRecovery = 8f
@@ -515,11 +520,13 @@ public static class WeaponProfiles
                     airborneInaccuracyPenalty = 3.5f,
                     aimingInaccuracyMultiplier = 0.4f,
                     aimAccuracyBuildTime = 0.2f,
-                    aimMoveSpeedMultiplier = 0.6f,
+                    aimMoveSpeedMultiplier = 2f / Walk,
                     hipFieldOfView = 80f,
                     aimFieldOfView = 50f,
                     pelletsPerShot = 1,
                     useRapidFirePenalty = true,
+                    // Two of them in the open pin a man, one does not (SuppressionRules).
+                    suppressionMultiplier = 1.25f,
                     hipRecoilMultiplier = 1f,
                     aimRecoilMultiplier = 0.8f,
                     cameraPitchKick = 2f,
@@ -554,7 +561,7 @@ public static class WeaponProfiles
                     airborneInaccuracyPenalty = 5f,
                     aimingInaccuracyMultiplier = 0.75f,
                     aimAccuracyBuildTime = 0.15f,
-                    aimMoveSpeedMultiplier = 0.8f,
+                    aimMoveSpeedMultiplier = 2.3f / Walk,
                     hipFieldOfView = 80f,
                     aimFieldOfView = 70f,
                     pelletsPerShot = 15,
@@ -594,13 +601,16 @@ public static class WeaponProfiles
                     airborneInaccuracyPenalty = 8f,
                     aimingInaccuracyMultiplier = 0.5f,
                     aimAccuracyBuildTime = 0.35f,
-                    aimMoveSpeedMultiplier = 0.55f,
+                    aimMoveSpeedMultiplier = 1.6f / Walk,
                     hipFieldOfView = 80f,
                     aimFieldOfView = 55f,
                     pelletsPerShot = 1,
                     requiresDeploySetup = true,
                     deploySetupTime = 1.5f,
                     useRapidFirePenalty = false,
+                    // About a second of steady fire past a man pins him (the user). With Battlefield 1's damage,
+                    // 20 to 28 a round, it had come to a fourteenth of that.
+                    suppressionMultiplier = 3f,
                     hipRecoilMultiplier = 1.6f,
                     aimRecoilMultiplier = 1f,
                     cameraPitchKick = 2.4f,
@@ -630,7 +640,7 @@ public static class WeaponProfiles
                     airborneInaccuracyPenalty = 2.5f,
                     aimingInaccuracyMultiplier = 0.5f,
                     aimAccuracyBuildTime = 0.15f,
-                    aimMoveSpeedMultiplier = 0.85f,
+                    aimMoveSpeedMultiplier = 2.5f / Walk,
                     hipFieldOfView = 80f,
                     aimFieldOfView = 65f,
                     pelletsPerShot = 1,
@@ -666,11 +676,13 @@ public static class WeaponProfiles
                     airborneInaccuracyPenalty = 3f,
                     aimingInaccuracyMultiplier = 0.35f,
                     aimAccuracyBuildTime = 0.2f,
-                    aimMoveSpeedMultiplier = 0.65f,
+                    aimMoveSpeedMultiplier = 2f / Walk,
                     hipFieldOfView = 80f,
                     aimFieldOfView = 30f,
                     pelletsPerShot = 1,
                     useRapidFirePenalty = true,
+                    // Two of them in the open pin a man, one does not (SuppressionRules).
+                    suppressionMultiplier = 1.5f,
                     hipRecoilMultiplier = 1f,
                     aimRecoilMultiplier = 0.75f,
                     cameraPitchKick = 3.3f,

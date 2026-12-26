@@ -45,10 +45,10 @@ namespace WireAndRifles.Tests
         [Test]
         public void KitIsNotSpentForNothing()
         {
-            Assert.That(FieldKitRules.CanBandage(true, 2, 60f, 100f), Is.True);
-            Assert.That(FieldKitRules.CanBandage(true, 2, 100f, 100f), Is.False);
-            Assert.That(FieldKitRules.CanBandage(true, 0, 60f, 100f), Is.False);
-            Assert.That(FieldKitRules.CanBandage(false, 2, 60f, 100f), Is.False);
+            Assert.That(FieldKitRules.CanBandage(true, 2, true), Is.True);
+            Assert.That(FieldKitRules.CanBandage(true, 2, false), Is.False);
+            Assert.That(FieldKitRules.CanBandage(true, 0, true), Is.False);
+            Assert.That(FieldKitRules.CanBandage(false, 2, true), Is.False);
 
             Assert.That(FieldKitRules.CanUseAmmoPouch(true, 1, 10, 60), Is.True);
             Assert.That(FieldKitRules.CanUseAmmoPouch(true, 1, 60, 60), Is.False);

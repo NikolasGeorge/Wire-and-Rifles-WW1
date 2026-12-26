@@ -13,7 +13,7 @@ using HeldStance = WeaponVisuals.HeldStance;
 public static partial class SoldierAnimationSetup
 {
     // portrait.png: from six sides whoever the environment variable PORTRAIT names, for
-    // example "Allied Support Elite,Central Medic".
+    // example "Allied Support Elite,Central Medic". PORTRAITMASK=1: with their gas masks on.
     public static void PortraitFromCommandLine()
     {
         var log = new System.Text.StringBuilder("[Portrait]\n");
@@ -51,7 +51,7 @@ public static partial class SoldierAnimationSetup
             PlayerClass who = System.Enum.GetValues(typeof(PlayerClass)).Cast<PlayerClass>().First(c => named[n].Contains(c.ToString()));
             Team team = allied ? Team.AlliedPowers : Team.CentralPowers;
             EliteKit theirs = EliteRules.Get(EliteRules.For(who));
-            bool masked = elite && theirs.GasProof;
+            bool masked = EliteRules.MaskSeen(elite ? EliteRules.For(who) : EliteKind.None, System.Environment.GetEnvironmentVariable("PORTRAITMASK") == "1");
             WeaponId gun = (elite ? EliteRules.Gun(theirs, team) : null) ?? PlayerClasses.Options(who, team)[0];
             Soldier man = Soldier.Spawn(allied ? AlliedSoldier : CentralSoldier, controller, avatar, log);
             Transform helmet = man.root.GetComponentsInChildren<Transform>().First(t => t.name.StartsWith("Chr_Attach") && t.name.Contains("Helmet"));

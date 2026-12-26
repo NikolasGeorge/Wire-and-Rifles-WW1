@@ -29,6 +29,7 @@
   <ItemGroup>
     <Compile Include="../../Assets/Scripts/Networking/PlayerClasses.cs" Link="Game/PlayerClasses.cs" />
     <Compile Include="../../Assets/Scripts/Networking/DamageTypes.cs" Link="Game/DamageTypes.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/FortificationType.cs" Link="Game/FortificationType.cs" />
     <Compile Include="../../Assets/Scripts/Networking/BotSteering.cs" Link="Game/BotSteering.cs" />
     <Compile Include="../../Assets/Scripts/Networking/FrameStats.cs" Link="Game/FrameStats.cs" />
     <Compile Include="../../Assets/Scripts/Networking/PositionHistory.cs" Link="Game/PositionHistory.cs" />
@@ -45,6 +46,9 @@
     <Compile Include="../../Assets/Scripts/Networking/DigRules.cs" Link="Game/DigRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/DugoutRules.cs" Link="Game/DugoutRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/LoadoutData.cs" Link="Game/LoadoutData.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/BundleRules.cs" Link="Game/BundleRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/MortarRules.cs" Link="Game/MortarRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/WindRules.cs" Link="Game/WindRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/JoinAddress.cs" Link="Game/JoinAddress.cs" />
     <Compile Include="../../Assets/Scripts/Networking/JoinRules.cs" Link="Game/JoinRules.cs" />
     <Compile Include="../../Assets/Scripts/Networking/PlayerNameRules.cs" Link="Game/PlayerNameRules.cs" />
@@ -61,6 +65,7 @@
     <Compile Include="../../Assets/Scripts/World/AmbienceRules.cs" Link="Game/AmbienceRules.cs" />
     <Compile Include="../../Assets/Scripts/World/BoundsRules.cs" Link="Game/BoundsRules.cs" />
     <Compile Include="../../Assets/Scripts/Garrison/GarrisonRules.cs" Link="Game/GarrisonRules.cs" />
+    <Compile Include="../../Assets/Scripts/Garrison/GarrisonSenses.cs" Link="Game/GarrisonSenses.cs" />
     <Compile Include="../../Assets/Scripts/World/ShellingRules.cs" Link="Game/ShellingRules.cs" />
     <Compile Include="../../Assets/Scripts/Teams/FrontLineRules.cs" Link="Game/FrontLineRules.cs" />
     <Compile Include="../../Assets/Scripts/Garrison/SmokeRules.cs" Link="Game/SmokeRules.cs" />
@@ -94,6 +99,12 @@
     <Compile Include="../../Assets/Scripts/Weapons/HeldActionRules.cs" Link="Game/HeldActionRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/GunSoundRules.cs" Link="Game/GunSoundRules.cs" />
     <Compile Include="../../Assets/Scripts/Weapons/TracerRules.cs" Link="Game/TracerRules.cs" />
+    <Compile Include="../../Assets/Scripts/Weapons/FeelRules.cs" Link="Game/FeelRules.cs" />
+    <Compile Include="../../Assets/Scripts/Characters/MoveRules.cs" Link="Game/MoveRules.cs" />
+    <Compile Include="../../Assets/Scripts/Weapons/PassRules.cs" Link="Game/PassRules.cs" />
+    <Compile Include="../../Assets/Scripts/Networking/SuppressionRules.cs" Link="Game/SuppressionRules.cs" />
+    <Compile Include="../../Assets/Scripts/UI/KillTextRules.cs" Link="Game/KillTextRules.cs" />
+    <Compile Include="../../Assets/Scripts/Objectives/FlagRules.cs" Link="Game/FlagRules.cs" />
     <Compile Include="../../Assets/Scripts/World/WaterCut.cs" Link="Game/WaterCut.cs" />
     <Compile Include="../../Assets/Scripts/Networking/SightRules.cs" Link="Game/SightRules.cs" />
     <Compile Include="../../Assets/Scripts/UI/Eased.cs" Link="Game/Eased.cs" />

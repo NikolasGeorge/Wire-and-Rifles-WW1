@@ -114,6 +114,10 @@ public sealed class StrikeStats
     // Seconds before the same officer can call this one again, if he is the only one.
     public float Cooldown;
 
+    // Seconds that it lies in the ground before it goes off (the user, 26 December 2026: "what if shells hit the ground
+    // first and then exploded"): the howitzers' alone, 0 = as it lands. A thud, and a moment to get down or away.
+    public float Fuse;
+
     // A shell this close to a man, in metres, kills him outright: no downed
     // state, whatever his health. 0 = it bursts in the air.
     public float DirectHit;
@@ -149,7 +153,7 @@ public static class StrikeRules
             Name = "Howitzer Barrage", KillLabel = "Howitzer", Pattern = "16 shells, 90 m wide",
             Shells = 16, Radius = 45f, OneOnTheMark = false,
             MinDelay = 5f, DelayPerMetre = 1f / 12.5f, Lasts = 8f, Cooldown = 240f,
-            DirectHit = 4f, BlastRadius = 12f, MaxDamage = 220f, StructureDamage = 3000f, CraterScale = 1.8f,
+            Fuse = 0.5f, DirectHit = 4f, BlastRadius = 12f, MaxDamage = 220f, StructureDamage = 3000f, CraterScale = 1.8f,
             FallSpeed = 85f, FallAngle = 55f,
             WarnsEnemy = true, Looks = new[] { "Howitzer", "Heavy", "Black smoke" }
         },
@@ -196,7 +200,7 @@ public static class StrikeRules
             Name = "Creeping Barrage", KillLabel = "Creeping barrage", Pattern = "20 shells, 50 x 100 m",
             Shells = 20, Lie = StrikeLie.UpToTheMark, HalfWidth = 25f, Behind = 100f, Creeps = true,
             MinDelay = 5f, DelayPerMetre = 1f / 12.5f, Lasts = 22f, Cooldown = 240f,
-            DirectHit = 4f, BlastRadius = 12f, MaxDamage = 220f, StructureDamage = 3000f, CraterScale = 1.8f,
+            Fuse = 0.5f, DirectHit = 4f, BlastRadius = 12f, MaxDamage = 220f, StructureDamage = 3000f, CraterScale = 1.8f,
             FallSpeed = 85f, FallAngle = 55f,
             WarnsEnemy = true, Looks = new[] { "Howitzer", "Heavy", "Black smoke" }
         }
@@ -266,6 +270,9 @@ public static class StrikeRules
         else if (at < 2f * width + depth) { x = stats.HalfWidth - (at - width - depth); z = -stats.Behind; }
         else { x = -stats.HalfWidth; z = at - 2f * width - depth - stats.Behind; }
     }
+
+    // A shell with a fuse that comes down on a man himself, this close to the middle of him, kills him there and then.
+    public const float FallsOnHim = 1f;
 
     // A shell can be seen for this long before it lands.
     public const float FlightSeconds = 3f;

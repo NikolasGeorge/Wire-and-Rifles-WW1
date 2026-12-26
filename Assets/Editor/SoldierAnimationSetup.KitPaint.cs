@@ -12,7 +12,8 @@ public static partial class SoldierAnimationSetup
 {
     private static readonly Color KitRaw = new Color(0.44f, 0.345f, 0.235f), KitOlive = new Color(0.235f, 0.25f, 0.16f), KitCream = new Color(0.565f, 0.53f, 0.43f), KitOld = new Color(0.33f, 0.25f, 0.175f),
         KitHide = new Color(0.085f, 0.08f, 0.077f), KitField = new Color(0.29f, 0.305f, 0.27f), KitPaper = new Color(0.52f, 0.43f, 0.29f), KitStencil = new Color(0.6f, 0.57f, 0.45f),
-        KitBottle = new Color(0.19f, 0.105f, 0.05f), KitCopper = new Color(0.52f, 0.29f, 0.17f), KitTin = new Color(0.42f, 0.43f, 0.43f), KitLens = new Color(0.07f, 0.1f, 0.13f);
+        KitBottle = new Color(0.19f, 0.105f, 0.05f), KitCopper = new Color(0.52f, 0.29f, 0.17f), KitTin = new Color(0.42f, 0.43f, 0.43f), KitLens = new Color(0.07f, 0.1f, 0.13f), KitShell = new Color(0.205f, 0.215f, 0.15f),
+        KitGun = new Color(0.335f, 0.33f, 0.24f), KitBomb = new Color(0.33f, 0.075f, 0.055f), KitMirror = new Color(0.74f, 0.79f, 0.82f);
 
     private const string KitPaintFolder = "Assets/Data/Weapons/Equipment", KitPicture = KitPaintFolder + "/Equipment.png";
 
@@ -40,8 +41,10 @@ public static partial class SoldierAnimationSetup
             (KitStencil, "chipped", new Color(0.56f, 0.53f, 0.42f), Color.clear, 0f, 0.18f, 0.3f), (Cream, "paper", new Color(0.61f, 0.575f, 0.475f), new Color(0.68f, 0.65f, 0.55f), 0f, 0.1f, 0.2f),
             (Glass, "glass", new Color(0.5f, 0.58f, 0.56f), new Color(0.72f, 0.78f, 0.76f), 0.1f, 0.86f, 0.2f), (KitBottle, "glass", new Color(0.185f, 0.098f, 0.045f), new Color(0.42f, 0.25f, 0.12f), 0.05f, 0.85f, 0.2f),
             (Dark, "flat", new Color(0.035f, 0.033f, 0.032f), new Color(0.1f, 0.1f, 0.1f), 0f, 0.1f, 0.3f), (KitCopper, "metal", new Color(0.5f, 0.28f, 0.165f), new Color(0.7f, 0.44f, 0.28f), 0.5f, 0.6f, 0.2f),
-            (KitTin, "metal", new Color(0.4f, 0.41f, 0.41f), new Color(0.62f, 0.63f, 0.63f), 0.45f, 0.45f, 0.3f), (KitLens, "glass", new Color(0.05f, 0.075f, 0.105f), new Color(0.3f, 0.36f, 0.42f), 0.2f, 0.94f, 0.12f)
-        };
+            (KitTin, "metal", new Color(0.4f, 0.41f, 0.41f), new Color(0.62f, 0.63f, 0.63f), 0.45f, 0.45f, 0.3f), (KitLens, "glass", new Color(0.05f, 0.075f, 0.105f), new Color(0.3f, 0.36f, 0.42f), 0.2f, 0.94f, 0.12f),
+            (KitShell, "enamel", new Color(0.195f, 0.205f, 0.145f), new Color(0.4f, 0.4f, 0.375f), 0.15f, 0.42f, 0.3f), (KitGun, "enamel", new Color(0.305f, 0.3f, 0.215f), new Color(0.5f, 0.495f, 0.45f), 0.2f, 0.45f, 0.3f),
+            (KitBomb, "enamel", new Color(0.31f, 0.062f, 0.045f), new Color(0.43f, 0.3f, 0.26f), 0.15f, 0.42f, 0.3f), (KitMirror, "glass", new Color(0.8f, 0.84f, 0.86f), new Color(0.9f, 0.93f, 0.95f), 0.95f, 0.96f, 0.2f)
+        }; // full: 32 of them have room
 
         private static bool HasKitEdge(Color colour) => KitFields.Any(k => k.of == colour && (k.edge != Color.clear || k.how == "wood"));
 

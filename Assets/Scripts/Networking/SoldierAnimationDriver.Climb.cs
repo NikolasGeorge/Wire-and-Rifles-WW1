@@ -51,6 +51,14 @@ public partial class SoldierAnimationDriver
             Vector3 ahead = Vector3.ProjectOnPlane(movementRoot.forward, Vector3.up).normalized;
             atEdge = PlayerController.TryFindEdge(feet, ahead, out Vector3 stand);
             edge = atEdge ? stand - ahead * 0.16f : edge;
+
+            // Over a row of sandbags: a hand on them.
+            if (!atEdge && PlayerController.TryFindSandbags(feet, ahead, 1.1f, out float near, out _, out float top))
+            {
+                atEdge = true;
+                edge = feet + ahead * (near + 0.06f);
+                edge.y = top;
+            }
         }
 
         if (atEdge && (feet.y > edge.y - 0.35f || rise < 0.3f || action == HeldAction.Reload))

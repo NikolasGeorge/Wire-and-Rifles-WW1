@@ -44,9 +44,6 @@ public struct PlayerClassDefinition
     public string grenade;
     public string equipmentSlot1;
     public string equipmentSlot2;
-
-    // Assault only: may swap its grenade (LoadoutData has everybody's equipment).
-    public bool customizableLoadout;
 }
 
 public static class PlayerClasses
@@ -69,7 +66,6 @@ public static class PlayerClasses
             grenade = "Frag Grenade",
             equipmentSlot1 = "Ammo Pouch",
             equipmentSlot2 = "Bandages",
-            customizableLoadout = true
         },
         new PlayerClassDefinition
         {
@@ -87,7 +83,6 @@ public static class PlayerClasses
             grenade = "Smoke Grenade",
             equipmentSlot1 = "Medical Kit",
             equipmentSlot2 = "Bandages",
-            customizableLoadout = false
         },
         new PlayerClassDefinition
         {
@@ -105,7 +100,6 @@ public static class PlayerClasses
             grenade = "Concussion Grenade",
             equipmentSlot1 = "Ammo Crate",
             equipmentSlot2 = "Ammo Pouch",
-            customizableLoadout = false
         },
         new PlayerClassDefinition
         {
@@ -123,7 +117,6 @@ public static class PlayerClasses
             grenade = "Flare Grenade",
             equipmentSlot1 = "Flare Gun",
             equipmentSlot2 = "Trench Periscope",
-            customizableLoadout = false
         },
         new PlayerClassDefinition
         {
@@ -141,7 +134,6 @@ public static class PlayerClasses
             grenade = "Incendiary Grenade",
             equipmentSlot1 = "Toolbox",
             equipmentSlot2 = "Grenade Satchel",
-            customizableLoadout = false
         },
         new PlayerClassDefinition
         {
@@ -159,7 +151,6 @@ public static class PlayerClasses
             grenade = "Smoke Grenade",
             equipmentSlot1 = "Command Whistle",
             equipmentSlot2 = "Binoculars",
-            customizableLoadout = false
         }
     };
 

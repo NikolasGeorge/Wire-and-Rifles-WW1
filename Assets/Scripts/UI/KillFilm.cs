@@ -653,7 +653,7 @@ public class KillFilm : MonoBehaviour
 
         if (flight.IsShell)
         {
-            ShellBarrage.PlaceShell(thing, flight.Strike, flight.End, flight.Way, -time);
+            ShellBarrage.PlaceShell(thing, flight.Strike, flight.End, flight.Way, -time - StrikeRules.Get(flight.Strike).Fuse); // lies there till it goes off
             return;
         }
 
@@ -666,11 +666,13 @@ public class KillFilm : MonoBehaviour
 
     private void Burst(FlightTrack flight)
     {
-        if (!flight.IsShell)
+        ShellBarrage.Kind kind = flight.IsShell ? flight.Kind : flight.Grenade == GrenadeType.Bundle ? ShellBarrage.Charge : null;
+
+        if (!flight.IsShell && kind == null)
         {
             GrenadeVisuals visuals = GrenadeVisuals.Load();
 
-            if (visuals != null && visuals.explosionFx != null && flight.Grenade != GrenadeType.Smoke && flight.Grenade != GrenadeType.Flare)
+            if (visuals != null && visuals.explosionFx != null && flight.Grenade != GrenadeType.Smoke && flight.Grenade != GrenadeType.Flare && flight.Grenade != GrenadeType.Gas)
             {
                 Stage(Instantiate(visuals.explosionFx, flight.End, Quaternion.identity, transform));
             }
@@ -678,18 +680,18 @@ public class KillFilm : MonoBehaviour
             return;
         }
 
-        if (flight.Kind == null)
+        if (kind == null)
         {
             return;
         }
 
         // Copies of the barrage's own particles, one set for every kind.
-        if (!shellBursts.TryGetValue(flight.Kind, out List<ShellBarrage.Layer> layers))
+        if (!shellBursts.TryGetValue(kind, out List<ShellBarrage.Layer> layers))
         {
             layers = new List<ShellBarrage.Layer>();
-            shellBursts.Add(flight.Kind, layers);
+            shellBursts.Add(kind, layers);
 
-            foreach (ShellBarrage.Layer layer in flight.Kind.layers)
+            foreach (ShellBarrage.Layer layer in kind.layers)
             {
                 if (layer.system != null)
                 {

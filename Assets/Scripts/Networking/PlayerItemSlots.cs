@@ -70,6 +70,8 @@ public class PlayerItemSlots : MonoBehaviour
         return true;
     }
 
+    public void BackToGun() => SwitchTo(1);
+
     // The grenade in hand (slot 2, or 4 and 5 for an Assault with more of them), or null.
     private GrenadeType? GrenadeInHand => setup != null ? setup.GrenadeIn(activeSlot)
         : activeSlot == SoldierPoseRules.GrenadeSlot ? GrenadeType.Frag : (GrenadeType?)null;
@@ -124,6 +126,12 @@ public class PlayerItemSlots : MonoBehaviour
             }
 
             return;
+        }
+
+        // The blow is over: what he had in hand before it.
+        if (meleeBackTo != 0 && Time.time >= meleeBackAt)
+        {
+            SwitchTo(meleeBackTo);
         }
 
         if (Keyboard.current == null || Mouse.current == null)
@@ -215,6 +223,8 @@ public class PlayerItemSlots : MonoBehaviour
 
     private void SwitchTo(int slot)
     {
+        meleeBackTo = 0;
+
         if (slot == activeSlot)
         {
             return;
@@ -478,13 +488,15 @@ public class PlayerItemSlots : MonoBehaviour
         Vector3 velocity = view.forward * Mathf.Lerp(minThrowSpeed, maxThrowSpeed, charge01)
             + Vector3.up * Mathf.Lerp(minThrowLift, maxThrowLift, charge01);
 
+        // The same the server will make of it.
+        GrenadeType thrown = setup.GrenadeIn(cookSlot) ?? setup.AssignedGrenade;
+        velocity = Vector3.ClampMagnitude(velocity * BundleRules.Fastest(thrown, 1f), BundleRules.Fastest(thrown, PlayerNetworkSetup.FastestThrow));
         setup.RequestThrowGrenade(origin, velocity);
 
         // In the air at once on his own screen (the host has the server's right away).
         if (!setup.IsServerInitialized && setup.GrenadesIn(cookSlot) > 0)
         {
-            GrenadeVisual.SpawnOwn(origin, Vector3.ClampMagnitude(velocity, PlayerNetworkSetup.FastestThrow),
-                setup.GrenadeIn(cookSlot) ?? setup.AssignedGrenade, GrenadeArc.FuseSeconds - CookedSeconds);
+            GrenadeVisual.SpawnOwn(origin, velocity, thrown, GrenadeArc.FuseSeconds - CookedSeconds);
         }
     }
 
@@ -513,6 +525,12 @@ public class PlayerItemSlots : MonoBehaviour
                 ShowKitMessage(refusal);
             }
 
+            return;
+        }
+
+        if (equipment == EquipmentType.Mortar)
+        {
+            if (MortarCrew.Local != null) MortarCrew.Local.SetDown();
             return;
         }
 
@@ -672,7 +690,7 @@ public class PlayerItemSlots : MonoBehaviour
             PlayerNetworkHealth patient = mate != null ? mate.GetComponent<PlayerNetworkHealth>() : health;
 
             if (setup.BandagesLeft <= 0) return "NO BANDAGES LEFT";
-            if (patient == null || patient.CurrentHealth < patient.maxHealth) return null;
+            if (patient == null || !patient.IsWhole) return null;
             return mate != null ? mate.PlayerName.ToUpperInvariant() + " IS NOT HURT" : "HEALTH FULL";
         }
 
@@ -752,7 +770,7 @@ public class PlayerItemSlots : MonoBehaviour
         string text = kitHeld ? (kitMorphine ? "INJECTING " : "BANDAGING ") + (kitOnMate ? name : "")
             : morphine ? "HOLD RIGHT MOUSE: MORPHINE FOR " + name
             : bandages ? "HOLD RIGHT MOUSE: BANDAGE " + name
-            : EquipmentInHand == EquipmentType.GrenadeSatchel ? "RIGHT MOUSE: 2 GRENADES FOR " + name : "RIGHT MOUSE: GIVE AMMO TO " + name;
+            : EquipmentInHand == EquipmentType.GrenadeSatchel ? "RIGHT MOUSE: " + (mate != null ? mate.GrenadesToTake : "2 GRENADES") + " FOR " + name : "RIGHT MOUSE: GIVE AMMO TO " + name;
 
         Matrix4x4 previousMatrix = GUI.matrix;
         GuiScale.Begin();
@@ -781,9 +799,39 @@ public class PlayerItemSlots : MonoBehaviour
     private DamageType swingTool;
     private int swingSlot;
     private float swingLandsAt = -1f;
-    private bool swingHeard;
+    private bool swingHeard, swingQuick;
 
-    private void PerformMeleeSwing(DamageType damageType)
+    // ---- The melee key: a blow with his tool from whatever is in his hands ----
+
+    private const float QuickMeleeHolds = 0.2f; // after it lands, till the gun comes up again
+    private int meleeBackTo;
+    private float meleeBackAt;
+
+    // Lands as late as any other swing: the others see the same wind-up. It never digs.
+    public void QuickMelee()
+    {
+        if (setup == null || playerCamera == null || cooking || Time.time < nextSwingAt || (health != null && health.State != PlayerLifeState.Alive)
+            || PauseMenu.IsOpen || FortificationBuilder.MenuOpen || SpawnSwoop.IsPlaying || GasMask.HandsBusy
+            || (TryGetComponent(out PlayerController legs) && (legs.IsOnLadder || legs.IsClambering || legs.IsVaulting)))
+        {
+            return;
+        }
+
+        bool axe = HasOut(EquipmentType.Axe);
+        int before = activeSlot;
+
+        if (!axe && before != 3)
+        {
+            SwitchTo(3);
+            switchRemaining = 0f;
+            meleeBackTo = before;
+            meleeBackAt = Time.time + HeldActionRules.SwingHitSeconds + QuickMeleeHolds;
+        }
+
+        PerformMeleeSwing(axe ? DamageType.Axe : DamageType.Shovel, true);
+    }
+
+    private void PerformMeleeSwing(DamageType damageType, bool quick = false)
     {
         if (setup == null || playerCamera == null || Time.time < nextSwingAt)
         {
@@ -796,10 +844,11 @@ public class PlayerItemSlots : MonoBehaviour
         swingSlot = activeSlot;
         swingLandsAt = Time.time + HeldActionRules.SwingHitSeconds;
         swingHeard = false;
+        swingQuick = quick;
 
         if (View != null)
         {
-            View.PlaySwing();
+            View.PlaySwing(meleeBackTo != 0);
         }
 
         // The others see the wind-up from here on.
@@ -896,7 +945,7 @@ public class PlayerItemSlots : MonoBehaviour
                     targetObject = hitNetworkObject;
                     ProceduralAudio.PlayAt(ProceduralAudio.MeleeFlesh, hitPoint, 0.8f);
                 }
-                else if (damageType == DamageType.Shovel && builder != null
+                else if (damageType == DamageType.Shovel && builder != null && !swingQuick
                     && hit.collider.GetComponent<TerrainCollider>() != null)
                 {
                     builder.TryDigScoop(false);
@@ -923,7 +972,7 @@ public class PlayerItemSlots : MonoBehaviour
 
         foreach (FortificationStructure structure in FortificationStructure.All)
         {
-            if (structure.complete && FortificationManager.IsWire(structure.type) && structure.team != setup.AssignedTeam
+            if (structure.complete && (FortificationManager.IsWire(structure.type) || structure.type == FortificationType.Mortar) && structure.team != setup.AssignedTeam
                 && (structure.transform.position - view.origin).sqrMagnitude < 25f
                 && structure.IsOn(view, out float distance) && distance < at)
             {
@@ -1157,6 +1206,9 @@ public class PlayerItemSlots : MonoBehaviour
             case EquipmentType.GrenadeSatchel:
                 float next = setup.TakeWait(EquipmentType.GrenadeSatchel);
                 return next > 0f ? name + "  " + Mathf.CeilToInt(next) + "s" : name;
+            case EquipmentType.Mortar when FortificationManager.Instance != null:
+                int bombs = FortificationManager.Instance.MortarBombs;
+                return bombs > 0 ? name + "  x" + bombs : name + "  " + Mathf.CeilToInt(FortificationManager.Instance.MortarRefillLeft) + "s";
             case EquipmentType.FlareGun:
                 return setup.FlareReady ? name : name + "  " + Mathf.CeilToInt(setup.FlareRechargeLeft) + "s";
             default: return name;

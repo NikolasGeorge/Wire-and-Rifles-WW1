@@ -637,6 +637,83 @@ public static partial class SoldierAnimationSetup
         Finished();
     }
 
+    // Only pictures: the elites' guns as a bunker's men hold them, the Sentry's at the shoulder (WeaponVisuals.AtTheShoulder),
+    // with a sill 1.35 m high before them (window-hold.png: at ease, aimed; from the front left, from the right).
+    public static void WindowHoldFromCommandLine()
+    {
+        var log = new StringBuilder("[Window hold]\n");
+        EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+        foreach (Light sun in Object.FindObjectsByType<Light>()) sun.transform.rotation = Quaternion.Euler(38f, 205f, 0f);
+        WeaponVisuals visuals = AssetDatabase.LoadAssetAtPath<WeaponVisuals>(VisualsPath);
+        Avatar avatar = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefab).GetComponent<PlayerNetworkSetup>().soldierAvatar;
+        var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(ControllerPath);
+        var shots = new List<(System.Action pose, System.Func<(Vector3 position, Vector3 target)> view)>();
+
+        foreach ((WeaponId gun, Team team) in new[] { (WeaponId.Huot, Team.AlliedPowers), (WeaponId.Mg15, Team.CentralPowers), (WeaponId.Howell, Team.AlliedPowers), (WeaponId.Sturmgewehr, Team.CentralPowers) })
+        foreach (bool aim in new[] { false, true })
+        foreach (bool front in new[] { true, false })
+        {
+            WeaponVisuals.WorldWeapon world = visuals.AtTheShoulder(visuals.GetWorld(gun, team));
+            Soldier man = ShoulderMan(visuals, world, world.shoulder, controller, avatar);
+            foreach (SkinnedMeshRenderer skin in man.root.GetComponentsInChildren<SkinnedMeshRenderer>()) skin.forceMatrixRecalculationPerRender = true;
+            Vector3 stands = new Vector3(shots.Count * 30f, 0f, shots.Count * 45f);
+            GameObject sill = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            sill.transform.position = stands + new Vector3(0f, 1.32f, 0.62f);
+            sill.transform.localScale = new Vector3(0.9f, 0.06f, 0.12f);
+            shots.Add((() =>
+            {
+                man.root.transform.position = Vector3.zero;
+                man.Pose(Vector2.zero, aim, 0f, 0f, null, 0f, WeaponVisuals.HeldStance.Rifle, 1);
+                if (front && man.driver.LeftHandTarget(out Vector3 on))
+                {
+                    Transform hand = man.animator.GetBoneTransform(HumanBodyBones.LeftHand);
+                    log.AppendFormat("  {0} {1}: left hand {2:0.0} cm off, wrist bent {3:0}, gun at {4:0.00} m\n", gun, aim ? "aimed" : "ease", Vector3.Distance(hand.position, on) * 100f, WristBend(man.animator.GetBoneTransform(HumanBodyBones.LeftLowerArm), hand), man.driver.HeldInstance(1).transform.TransformPoint(world.grips.leftGrip).y);
+                }
+                man.root.transform.position = stands;
+            }, () => front ? (stands + new Vector3(-1.25f, 1.6f, 1.7f), stands + new Vector3(0f, 1.3f, 0.25f)) : (stands + new Vector3(1.9f, 1.5f, 0.45f), stands + new Vector3(0f, 1.3f, 0.25f))));
+        }
+
+        Directory.CreateDirectory("Builds/soldier-shots");
+        Sheet("Builds/soldier-shots", "window-hold", 4, shots.ToArray());
+        log.Clear();
+        Sheet("Builds/soldier-shots", "window-hold", 4, shots.ToArray());
+        Debug.Log(log.ToString());
+        Finished();
+    }
+
+    // Only pictures: a bunker's men loading, ordinary ones and elites, each with his own gun, at three moments of it
+    // (window-reload.png).
+    public static void WindowReloadFromCommandLine()
+    {
+        EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+        foreach (Light sun in Object.FindObjectsByType<Light>()) sun.transform.rotation = Quaternion.Euler(38f, 205f, 0f);
+        WeaponVisuals visuals = AssetDatabase.LoadAssetAtPath<WeaponVisuals>(VisualsPath);
+        Avatar avatar = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefab).GetComponent<PlayerNetworkSetup>().soldierAvatar;
+        var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(ControllerPath);
+        var shots = new List<(System.Action pose, System.Func<(Vector3 position, Vector3 target)> view)>();
+
+        foreach ((WeaponId gun, Team team) in new[] { (WeaponId.BoltAction, Team.AlliedPowers), (WeaponId.BoltAction, Team.CentralPowers), (WeaponId.Lmg, Team.AlliedPowers), (WeaponId.Mg08, Team.CentralPowers),
+            (WeaponId.Howell, Team.AlliedPowers), (WeaponId.Sturmgewehr, Team.CentralPowers), (WeaponId.Huot, Team.AlliedPowers), (WeaponId.Mg15, Team.CentralPowers) })
+        foreach (float moment in new[] { 0.2f, 0.45f, 0.76f })
+        {
+            WeaponVisuals.WorldWeapon world = visuals.AtTheShoulder(visuals.GetWorld(gun, team));
+            Soldier man = ShoulderMan(visuals, world, world.shoulder, controller, avatar);
+            foreach (SkinnedMeshRenderer skin in man.root.GetComponentsInChildren<SkinnedMeshRenderer>()) skin.forceMatrixRecalculationPerRender = true;
+            Vector3 stands = new Vector3(shots.Count * 30f, 0f, shots.Count * 45f);
+            shots.Add((() =>
+            {
+                man.root.transform.position = Vector3.zero;
+                man.Pose(Vector2.zero, false, 0f, 8f, null, 0f, WeaponVisuals.HeldStance.Rifle, 1, HeldAction.Reload, moment, 1, gun == WeaponId.BoltAction);
+                man.root.transform.position = stands;
+            }, () => (stands + new Vector3(-1.1f, 1.6f, 1.6f), stands + new Vector3(0f, 1.25f, 0.2f))));
+        }
+
+        Directory.CreateDirectory("Builds/soldier-shots");
+        Sheet("Builds/soldier-shots", "window-reload", 6, shots.ToArray());
+        Sheet("Builds/soldier-shots", "window-reload", 6, shots.ToArray());
+        Finished();
+    }
+
     // Only pictures: the eight in first person and being loaded (<gun>-hip.png, -aim.png,
     // reload-fp.png, reload-world.png).
     public static void EliteGunsHeldFromCommandLine()

@@ -159,6 +159,8 @@ public class WeaponVisuals : ScriptableObject
         [Tooltip("What else moves by itself: with every shot, while it is loaded, or as it is set up.")]
         public MovingPart[] moving = new MovingPart[0];
 
+        public HandGrips Copy() => (HandGrips)MemberwiseClone();
+
         public bool HasMagazine => !string.IsNullOrEmpty(magPart);
         public bool HasPump => !string.IsNullOrEmpty(pumpPart);
         public bool HasLegs => moving != null && System.Array.Exists(moving, part => part.move == PartMove.Leg);
@@ -274,6 +276,14 @@ public class WeaponVisuals : ScriptableObject
         public Vector3 stowPosition;
         public Vector3 stowEuler;
         public float stowScale = 1f;
+
+        // With grips of its own.
+        public WorldWeapon Copy()
+        {
+            var copy = (WorldWeapon)MemberwiseClone();
+            copy.grips = grips?.Copy();
+            return copy;
+        }
     }
 
     [System.Serializable]
@@ -370,6 +380,7 @@ public class WeaponVisuals : ScriptableObject
             case EquipmentType.Bandages: return "Bandages";
             case EquipmentType.GrenadeSatchel: return Satchel;
             case EquipmentType.AmmoCrate: return "AmmoCrate";
+            case EquipmentType.Mortar: return "Mortar";
             case EquipmentType.AmmoPouch: return team == Team.CentralPowers ? CentralPouch : AlliedPouch;
             case EquipmentType.FragGrenade:
             case EquipmentType.SmokeGrenade:
@@ -387,6 +398,35 @@ public class WeaponVisuals : ScriptableObject
     {
         WorldWeapon found = FindWorld(weapon, team);
         return found ?? (weapon != WeaponId.BoltAction ? FindWorld(WeaponId.BoltAction, team) : null);
+    }
+
+    // One that is carried low by the handle on top of it (the Sentry's), held like any other machine gun: for a man at a
+    // bunker window. The left hand is where it was before it had the handle, under the fore-end: as on the gun it is
+    // held like, so much further on (SoldierAnimationSetup.EliteGuns.cs: from, reach).
+    public WorldWeapon AtTheShoulder(WorldWeapon gun)
+    {
+        if (gun == null || gun.grips == null || !gun.grips.fromAbove)
+        {
+            return gun;
+        }
+
+        bool huot = gun.weapon == WeaponId.Huot;
+        WorldWeapon like = FindWorld(huot ? WeaponId.Mp18 : WeaponId.Mg42, gun.team);
+        Vector3 reach = huot ? new Vector3(0f, 0.0165f, 0.1f) : new Vector3(0f, 0.012f, 0f);
+        WorldWeapon held = gun.Copy(); // this one is everybody's
+        held.grips.fromAbove = false;
+        held.shoulder.x = Mathf.Max(held.shoulder.x, 0.08f); // clear of his shoulder plates, at ease
+
+        if (like != null && like.grips != null)
+        {
+            held.grips.leftGrip = like.grips.leftGrip + reach;
+            held.grips.leftOffset = like.grips.leftOffset;
+            held.grips.leftEuler = like.grips.leftEuler;
+            held.leftHandPosition = like.leftHandPosition + reach;
+            held.leftHandEuler = like.leftHandEuler;
+        }
+
+        return held;
     }
 
     private WorldWeapon FindWorld(WeaponId weapon, Team team)

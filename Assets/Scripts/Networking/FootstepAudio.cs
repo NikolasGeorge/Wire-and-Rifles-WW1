@@ -14,6 +14,7 @@ public class FootstepAudio : MonoBehaviour
     private AudioSource source;
     private PlayerNetworkHealth health;
     private PlayerController playerController;
+    private FirstPersonView view;
     private Vector3 lastPosition;
     private float distanceSinceStep;
     private bool wasMoving;
@@ -94,6 +95,13 @@ public class FootstepAudio : MonoBehaviour
     {
         source.pitch = Random.Range(0.88f, 1.12f);
         source.PlayOneShot(stepClip, volume * GameSettings.Volume(SoundCategory.Effects));
+
+        // His own: he feels it too.
+        if (playerController != null && playerController.enabled && playerController.IsOwner)
+        {
+            playerController.Footfall();
+            if (view != null || TryGetComponent(out view)) view.Footfall();
+        }
     }
 
     // A short crunchy noise burst with a fast decay — reads as a boot on dirt.

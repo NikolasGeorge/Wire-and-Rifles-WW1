@@ -9,6 +9,7 @@ for (const m of text.matchAll(/\[WeaponId\.(\w+)\] = new Bf1Gun\s*\{([\s\S]*?)\n
   for (const f of m[2].matchAll(/(\w+) = (-?[\d.]+)f?(?=[,\s])/g)) g[f[1]] = parseFloat(f[2]);
   g.Falls = m[2].match(/Falls = new\[\] \{([^}]*)\}/)[1].split(',').map(parseFloat); g.auto = /Automatic/.test(m[2]); bf1[m[1]] = g;
 }
+if (/PairsAlike = true/.test(text)) { bf1.Mars = bf1.SteyrAuto; bf1.Huot = bf1.Mg15; bf1.Automatico = bf1.Hellriegel; } // both sides alike
 bf1.Sturmgewehr = bf1.Howell; Object.assign(bf1.TankGewehr, { Rpm: 60 / guns.TankGewehr.fireInterval, Up: 2, Left: 1, Right: 1, HipStill: 8, AimStill: 0.045, HipMax: 8, AimMax: 0.045, ours: guns.TankGewehr.reloadTime });
 const damageAt = (g, m) => { const f = g.Falls; if (m <= f[0]) return f[1]; for (let i = 2; i < f.length; i += 2) if (m <= f[i]) return f[i - 1] + (f[i + 1] - f[i - 1]) * (m - f[i - 2]) / (f[i] - f[i - 2]); return f[f.length - 1]; };
 const reload = (g, ours) => g.Empty || (g.Round ? g.Before + (g.ClipRounds ? g.Rounds / g.ClipRounds * g.Clip : g.Rounds * g.Round) + g.After : g.ours || ours);

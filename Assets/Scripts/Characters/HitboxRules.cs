@@ -1,8 +1,8 @@
 using System;
 using Vec = System.Numerics.Vector3;
 
-// Where a man is struck. None = ask the collider's own zone (his head).
-public enum BodyPart : byte { None, Chest, Belly, Limb }
+// Where a man is struck. None = ask the collider's own zone (his head). Head = what an elite wears on it.
+public enum BodyPart : byte { None, Chest, Belly, Limb, Head }
 
 // The arithmetic of a bullet and a limb (SoldierHitboxes). No Unity dependency, so
 // the test project compiles this file directly.

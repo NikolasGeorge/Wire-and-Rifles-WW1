@@ -82,14 +82,14 @@ public class SoldierTracks : MonoBehaviour
         return flight;
     }
 
-    // One of the Officer's has just landed there. way: level, from the guns.
-    public static void NoteShell(StrikeType strike, ShellBarrage.Kind kind, Vector3 at, Vector3 way)
+    // One of the Officer's has just landed there. way: level, from the guns. fuse: seconds till it goes off.
+    public static void NoteShell(StrikeType strike, ShellBarrage.Kind kind, Vector3 at, Vector3 way, float fuse)
     {
         if (instance != null)
         {
             var flight = new FlightTrack { IsShell = true, Strike = strike, Kind = kind, Way = way };
             flight.Add(at);
-            flight.EndedAt = Time.time;
+            flight.EndedAt = Time.time + fuse;
             instance.flights.Add(flight);
         }
     }
@@ -253,7 +253,7 @@ public sealed class FlightTrack
     {
         if (IsShell)
         {
-            StrikeFlight flight = StrikeRules.Flight(Strike, -time);
+            StrikeFlight flight = StrikeRules.Flight(Strike, -time - StrikeRules.Get(Strike).Fuse);
             return End - Way * flight.Back + Vector3.up * flight.Up;
         }
 

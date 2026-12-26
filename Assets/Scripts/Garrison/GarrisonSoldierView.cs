@@ -26,6 +26,9 @@ public class GarrisonSoldierView : MonoBehaviour
     // from his window's facing, turning to turnGoal at the server's rate.
     private float turn;
     private float turnGoal;
+    private float turnSpeed;
+    private float turnFrom;
+    private float yawSpeed, pitchSpeed;
     private bool aiming;
     private Transform target;
     private Vector3 lastShotAt;
@@ -41,6 +44,7 @@ public class GarrisonSoldierView : MonoBehaviour
     private float fallYaw;
 
     private const float TurnSpeed = 210f;     // degrees per second
+    private const float AimSmooth = 0.1f;     // seconds behind whoever he follows
     private const float FallSeconds = 0.45f;
     private const float FallDegrees = 82f;
 
@@ -334,7 +338,7 @@ public class GarrisonSoldierView : MonoBehaviour
     }
 
     // The team's rifle (Lee-Enfield / Gewehr 98) or the LMG, as players
-    // carry them.
+    // carry them, or an elite's; the Sentry's at the shoulder, for his hip is below the window.
     private void Arm()
     {
         WeaponVisuals visuals = WeaponVisuals.Load();
@@ -345,8 +349,8 @@ public class GarrisonSoldierView : MonoBehaviour
         }
 
         // The Central gunners have the MG 08/15; it shoots like the Lewis gun.
-        WeaponId weapon = Post.role != GarrisonRole.Lmg ? WeaponId.BoltAction : Post.team == Team.CentralPowers ? WeaponId.Mg08 : WeaponId.Lmg;
-        WeaponVisuals.WorldWeapon world = visuals.GetWorld(weapon, Post.team);
+        WeaponId weapon = EliteGun is WeaponId own ? own : Post.role != GarrisonRole.Lmg ? WeaponId.BoltAction : Post.team == Team.CentralPowers ? WeaponId.Mg08 : WeaponId.Lmg;
+        WeaponVisuals.WorldWeapon world = visuals.AtTheShoulder(visuals.GetWorld(weapon, Post.team));
         GameObject model = driver.SetPrimary(world);
 
         if (model != null && world != null)
@@ -492,6 +496,13 @@ public class GarrisonSoldierView : MonoBehaviour
             pitch = 0f;
             turn = 0f;
             turnGoal = 0f;
+            turnSpeed = 0f;
+            yawSpeed = 0f;
+            pitchSpeed = 0f;
+            watchUntil = 0f;
+            glanceUntil = 0f;
+            reloadUntil = 0f;
+            pinned = false;
             raised = 0f;
             stood = null;
             rig.SetPositionAndRotation(rigBasePosition, facing);
@@ -505,6 +516,12 @@ public class GarrisonSoldierView : MonoBehaviour
     // Asked every frame, looked up twice a second.
     private bool WantsMask()
     {
+        // The Sentry has no room for one.
+        if (EliteRules.MaskOf(Elite) != MaskUse.Own)
+        {
+            return false;
+        }
+
         if (Time.time >= maskLookAt)
         {
             maskLookAt = Time.time + 0.5f + Index % 7 * 0.01f;
@@ -541,6 +558,92 @@ public class GarrisonSoldierView : MonoBehaviour
         }
     }
 
+    // With a toolbox (GarrisonManager): the elite's plates and helmet over what he has on, and his gun. They do not
+    // come off again, the next man at the post is made anew.
+    public EliteKind Elite { get; private set; }
+
+    // The gun he is heard with.
+    private WeaponId Heard => EliteGun ?? (Post.role == GarrisonRole.Lmg ? WeaponId.Lmg : WeaponId.BoltAction);
+    private WeaponId? EliteGun => Elite != EliteKind.None ? EliteRules.Gun(EliteRules.Get(Elite), Post.team) : null;
+
+    public void BecomeElite(EliteKind kind)
+    {
+        Elite = kind;
+
+        if (rig != null && animator != null && driver != null)
+        {
+            SetContrast(false, null); // or the new pieces would lack it; it comes back at once
+            SoldierKit.DressElite(rig.gameObject, animator, helmet != null ? helmet.helmet : null, Post.team, kind, driver);
+            driver.StopReload(); // the gun he was loading is gone
+            reloadUntil = 0f;
+            Arm();
+        }
+    }
+
+    // His man is gone behind something (GarrisonManager.ServerLose): the gun stays on the spot till he has another.
+    private Vector3 watched;
+    private float watchUntil;
+
+    public void Watch(Vector3 at)
+    {
+        target = null;
+        watched = at;
+        watchUntil = Time.time + GarrisonSenses.HoldSeconds;
+    }
+
+    // Something caught his eye or his ear, or the man beside him fell: his head goes round to it.
+    private float glanceYaw;
+    private float glanceUntil;
+    private const float GlanceSeconds = 1.3f;
+
+    public void Glance(float degrees)
+    {
+        glanceYaw = degrees;
+        glanceUntil = Time.time + GlanceSeconds;
+    }
+
+    // Back from the window with an empty gun; how, and how long, goes by the gun he has.
+    private float reloadUntil;
+
+    public void Reload()
+    {
+        if (state != GarrisonManager.PostState.Manned || driver == null || !gameObject.activeInHierarchy)
+        {
+            return;
+        }
+
+        float seconds = GarrisonRules.ReloadSeconds(Post.role, Elite, Post.team);
+        bool rifle = Post.role == GarrisonRole.Rifleman && Elite == EliteKind.None;
+        float until = Time.time + seconds;
+        reloadUntil = until;
+        lookAtShotUntil = 0f;
+        driver.PlayReload(seconds, 1, rifle);
+        StartCoroutine(manager.ReloadSounds(Post.Eye, seconds, rifle, driver.HeldMagazine,
+            () => state == GarrisonManager.PostState.Manned && reloadUntil == until));
+    }
+
+    // Shot at (GarrisonManager.ServerSetPinned): back from the window with his gun and his head down, and
+    // up at it only for the next shot.
+    private bool pinned;
+    private float upUntil;
+
+    public void SetPinned(bool now)
+    {
+        pinned = now;
+        upUntil = 0f;
+
+        if (now)
+        {
+            lookAtShotUntil = Mathf.Min(lookAtShotUntil, Time.time + GarrisonRules.GoesDownSeconds);
+        }
+    }
+
+    // His shot follows; should it not (his man is gone), he is down again soon.
+    public void ComeUp()
+    {
+        upUntil = Time.time + GarrisonRules.ComesUpSeconds * 2f;
+    }
+
     public void Burn(float seconds, Team whose)
     {
         if (rig != null && state == GarrisonManager.PostState.Manned)
@@ -552,11 +655,18 @@ public class GarrisonSoldierView : MonoBehaviour
     public void SetTarget(Transform newTarget)
     {
         target = newTarget;
+        watchUntil = 0f;
     }
 
     public void SetTurnGoal(float degrees)
     {
         turnGoal = GarrisonRules.NormalizeAngle(degrees);
+
+        // From a standstill his head goes first, as on the server.
+        if (turnSpeed == 0f && Mathf.Abs(Mathf.DeltaAngle(turn, turnGoal)) > GarrisonRules.GunDownDegrees)
+        {
+            turnFrom = Time.time + GarrisonRules.HeadFirstSeconds;
+        }
     }
 
     public void PopHelmet(Vector3 direction)
@@ -618,6 +728,7 @@ public class GarrisonSoldierView : MonoBehaviour
 
         foreach (Renderer part in rig.GetComponentsInChildren<Renderer>(true))
         {
+            bool wear = SoldierKit.IsEliteWear(part.transform, rig);
             Material[] materials = part.materials;   // per-renderer copies, as for players
 
             foreach (Material material in materials)
@@ -630,7 +741,7 @@ public class GarrisonSoldierView : MonoBehaviour
                 }
 
                 Color original = material.GetColor(property);
-                material.SetColor(property, settings.BoostedEnemyColour(original));
+                material.SetColor(property, wear ? PlayerNetworkSetup.BoostedEliteColour(original) : settings.BoostedEnemyColour(original));
                 contrastSaved.Add((material, property, original));
             }
 
@@ -646,19 +757,20 @@ public class GarrisonSoldierView : MonoBehaviour
         }
 
         lastShotAt = end;
-        lookAtShotUntil = Time.time + 2.5f;
+        lookAtShotUntil = Time.time + (pinned ? GarrisonRules.GoesDownSeconds : 2.5f);
+        upUntil = 0f;
 
         // Snap most of the way round: the round went where it went.
         TurnTowards(end, 0.25f, true);
 
         if (driver != null)
         {
-            driver.PlayFire(Post.role == GarrisonRole.Rifleman, 1.2f);
+            driver.PlayFire(Post.role == GarrisonRole.Rifleman && Elite == EliteKind.None, 1.2f);
         }
 
         if (driver != null && driver.TryGetBreech(out Vector3 breech, out Quaternion frame))
         {
-            manager.EjectBrass(Post.role, breech, frame);
+            manager.EjectBrass(Heard, breech, frame);
         }
 
         Vector3 muzzle = Muzzle(end);
@@ -669,7 +781,7 @@ public class GarrisonSoldierView : MonoBehaviour
             muzzle = MuzzleFlash.TipOf(gun, (end - muzzle).normalized, muzzle);
         }
 
-        manager.PlayShotEffects(Post.role, gun != null ? gun.transform : rig != null ? rig : transform, muzzle, end, hitWorld, normal);
+        manager.PlayShotEffects(Post.role, Elite, Heard, Post.team, gun != null ? gun.transform : rig != null ? rig : transform, muzzle, end, hitWorld, normal);
     }
 
     // Roughly where the barrel ends: ahead of the right hand along the shot.
@@ -699,32 +811,45 @@ public class GarrisonSoldierView : MonoBehaviour
             return;
         }
 
-        if (state != GarrisonManager.PostState.Manned)
+        if (state != GarrisonManager.PostState.Manned || Time.deltaTime <= 0f)
         {
             return;
         }
 
-        float turnBefore = turn;
-        turn = GarrisonRules.StepTurn(turn, turnGoal, GarrisonRules.FlankTurnDegreesPerSecond * Time.deltaTime);
-
         // The body comes round with the turn (aiming moves on top of it).
-        yaw = GarrisonRules.NormalizeAngle(yaw + Mathf.DeltaAngle(turnBefore, turn));
+        if (Time.time >= turnFrom && (turn != turnGoal || turnSpeed != 0f))
+        {
+            float turnBefore = turn;
+            turn = GarrisonRules.Turn(turn, turnGoal, ref turnSpeed,
+                turnGoal == 0f ? GarrisonRules.BackTurnDegreesPerSecond : GarrisonRules.FlankTurnDegreesPerSecond, Time.deltaTime);
+            yaw = GarrisonRules.NormalizeAngle(yaw + Mathf.DeltaAngle(turnBefore, turn));
+        }
 
-        bool tracking = target != null && target.gameObject.activeInHierarchy;
-        aiming = tracking || Time.time < lookAtShotUntil;
+        // Half way round, or loading, his gun is down.
+        bool turning = Mathf.Abs(Mathf.DeltaAngle(turn, turnGoal)) > GarrisonRules.GunDownDegrees;
+        bool loading = Time.time < reloadUntil;
+        bool down = turning || loading || pinned && Time.time >= upUntil;
+        bool tracking = !down && target != null && target.gameObject.activeInHierarchy;
+        bool watching = !down && !tracking && Time.time < watchUntil;
+        bool atShot = !turning && !loading && Time.time < lookAtShotUntil;
+        aiming = tracking || watching || atShot;
 
         if (tracking)
         {
             TurnTowards(target.position + Vector3.up * GarrisonRules.ChestHeight, Time.deltaTime, false);
         }
-        else if (Time.time < lookAtShotUntil)
+        else if (watching)
+        {
+            TurnTowards(watched, Time.deltaTime, false);
+        }
+        else if (atShot)
         {
             TurnTowards(lastShotAt, Time.deltaTime, false);
         }
         else
         {
-            yaw = Mathf.MoveTowardsAngle(yaw, turn, TurnSpeed * 0.4f * Time.deltaTime);
-            pitch = Mathf.MoveTowards(pitch, 0f, TurnSpeed * 0.4f * Time.deltaTime);
+            yaw = GarrisonRules.NormalizeAngle(Mathf.SmoothDampAngle(yaw, turn, ref yawSpeed, 0.3f, TurnSpeed * 0.5f, Time.deltaTime));
+            pitch = Mathf.SmoothDamp(pitch, pinned ? PinnedPitch : loading ? LoadingPitch : 0f, ref pitchSpeed, 0.2f, TurnSpeed * 0.5f, Time.deltaTime);
         }
 
         rig.rotation = facing * Quaternion.Euler(0f, yaw, 0f);
@@ -741,12 +866,28 @@ public class GarrisonSoldierView : MonoBehaviour
 
         // Nothing to shoot at: he looks along his window. His eyes (the
         // server's) miss nothing either way.
-        if (driver != null)
+        if (driver == null)
         {
-            driver.LookAbout(!aiming, SoldierAnimationDriver.BotLookDegrees);
+            return;
+        }
+
+        // Where he is about to turn, or what he heard; not with his gun to load.
+        if (turning && !loading)
+        {
+            driver.LookTo(Mathf.DeltaAngle(yaw, turnGoal));
+        }
+        else if (Time.time < glanceUntil && !loading)
+        {
+            driver.LookTo(Mathf.DeltaAngle(yaw, glanceYaw));
+        }
+        else
+        {
+            driver.LookAbout(!aiming && !pinned && !loading, SoldierAnimationDriver.BotLookDegrees);
         }
     }
 
+    private const float PinnedPitch = 18f;    // looks down
+    private const float LoadingPitch = 8f;
     private const float RaiseSeconds = 0.25f;
     private const float StepSpeed = 1.8f;
     private float raised;
@@ -777,11 +918,14 @@ public class GarrisonSoldierView : MonoBehaviour
         {
             yaw = wantYaw;
             pitch = wantPitch;
+            yawSpeed = 0f;
+            pitchSpeed = 0f;
             return;
         }
 
-        yaw = Mathf.MoveTowardsAngle(yaw, wantYaw, TurnSpeed * dt);
-        pitch = Mathf.MoveTowards(pitch, wantPitch, TurnSpeed * dt);
+        // Onto him quickly, and softly at the end: not at one speed and dead still.
+        yaw = GarrisonRules.NormalizeAngle(Mathf.SmoothDampAngle(yaw, wantYaw, ref yawSpeed, AimSmooth, TurnSpeed * 1.4f, dt));
+        pitch = Mathf.SmoothDamp(pitch, wantPitch, ref pitchSpeed, AimSmooth, TurnSpeed * 1.4f, dt);
     }
 
     // Falls back from the window, pivoting on the feet (a fall clip does the

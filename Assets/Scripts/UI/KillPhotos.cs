@@ -292,7 +292,7 @@ public class KillPhotos : MonoBehaviour
     private void ShowOwnBody(PlayerNetworkSetup wanted)
     {
         // Dead he sees it himself: nothing to switch on or hide.
-        if (DeathView.Of(wanted))
+        if (DeathView.Of(wanted) || MortarCrew.Shows(wanted))
         {
             wanted = null;
         }
@@ -301,7 +301,7 @@ public class KillPhotos : MonoBehaviour
         {
             if (ownBody != null)
             {
-                if (!DeathView.Of(ownBody))
+                if (!DeathView.Of(ownBody) && !MortarCrew.Shows(ownBody))
                 {
                     ownBody.ShowOwnBody(false);
                 }
@@ -408,9 +408,11 @@ public class KillPhotos : MonoBehaviour
         float fog = RenderSettings.fogDensity;
         RenderSettings.fogDensity = KillPhotoRules.FogDensity(fog, view.direction.magnitude);
         DeathView.WithHead(true);
+        MortarCrew.WithHead(true);
         SoldierAnimationDriver.PoseFor(lens);
         lens.Render();
         DeathView.WithHead(false);
+        MortarCrew.WithHead(false);
         RenderSettings.fogDensity = fog;
 
         foreach (Renderer part in hidden)

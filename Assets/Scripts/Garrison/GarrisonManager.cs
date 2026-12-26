@@ -7,8 +7,9 @@ using UnityEngine;
 
 // Garrison posts: stationary soldiers at the bunker windows who defend
 // their own side. They never move, so there is no pathfinding: each one
-// turns within his window, picks the nearest enemy he can see, waits a
-// moment, then fires with "ok" accuracy (GarrisonRules). Killed soldiers
+// turns within his window, notices the enemies he can see, takes one,
+// then fires with "ok" accuracy (GarrisonRules; what he sees, hears and
+// remembers is in GarrisonManager.Senses.cs). Killed soldiers
 // stay down until a teammate mans the post again (hold the interact key,
 // paid from team supplies). Every round starts fully manned; in Attack and
 // Secure only the defenders' posts.
@@ -19,7 +20,7 @@ using UnityEngine;
 // report its post index (GarrisonBody). Built with the map by
 // Tools > Wire and Warfare > Build Western Front Map ("Garrison (generated)",
 // posts are its children).
-public class GarrisonManager : NetworkBehaviour
+public partial class GarrisonManager : NetworkBehaviour
 {
     public enum PostState : byte
     {
@@ -44,11 +45,16 @@ public class GarrisonManager : NetworkBehaviour
     public int rifleManCost = 40;
     public int lmgManCost = 60;
 
+    [Header("Elites (team supplies, a toolbox in reach)")]
+    public int rifleEliteCost = 60;
+    public int lmgEliteCost = 120;
+
     [Header("Look (set by the map builder)")]
     [Tooltip("Player prefab: the soldier animator, avatar, rifle sound and effects come from it.")]
     public GameObject playerPrefab;
 
     private readonly SyncList<byte> syncStates = new SyncList<byte>();
+    private readonly SyncList<byte> syncElites = new SyncList<byte>(); // EliteKind; stays on a dead one till the post is manned again
 
     private GarrisonPost[] posts;
     private GarrisonSoldierView[] views;
@@ -74,6 +80,11 @@ public class GarrisonManager : NetworkBehaviour
     public PostState StateOf(int post)
     {
         return post >= 0 && post < syncStates.Count ? (PostState)syncStates[post] : PostState.Empty;
+    }
+
+    public EliteKind EliteAt(int post)
+    {
+        return post >= 0 && post < syncElites.Count ? (EliteKind)syncElites[post] : EliteKind.None;
     }
 
     public GarrisonPost PostAt(int post)
@@ -117,6 +128,7 @@ public class GarrisonManager : NetworkBehaviour
                 {
                     fireSound = rifle.weaponData.fireSound;
                     fireSoundVolume = rifle.weaponData.fireSoundVolume;
+                    reloadSoundVolume = rifle.weaponData.reloadSoundVolume;
                 }
             }
         }
@@ -171,17 +183,37 @@ public class GarrisonManager : NetworkBehaviour
         public bool active;
         public float health;
         public PlayerNetworkHealth target;
-        public Vector3 targetLastPosition;
         public float targetSpeed;
-        public float nextScanAt;
+        public float nextScanAt, lastScanAt;
         public float nextShotAt;
         public int shotsAtTarget;
         public int burstLeft;
+        public int burstRound;   // which one of it he fired last, 0 = the first
+
+        // Seen but not noticed yet (ServerNotice): how far he is with it, 0 to 1, how long all of it takes, when he has him.
+        public PlayerNetworkHealth glimpse;
+        public float noticed, noticeTakes = 1f, noticeAt;
+        public bool expects;     // where his gun lies already
+        public Vector3 seenAt;   // his man, as he last saw him
+
+        // His man is gone behind something: his gun stays there. blind: the gunner has a burst for it.
+        public Vector3 holdAt;
+        public float holdUntil;
+        public bool blind;
+
+        // What is in his gun (ServerLoads).
+        public int rounds, magazine;
+        public float reloadTakes, reloadAt, reloadUntil;
+
+        // Heard something behind him, looked at something, a grenade by him.
+        public float glanceFrom, glanceYaw, glanceUntil, nextGlanceAt, duckUntil;
 
         // Turning to a flanker (GarrisonRules.FlankNoticeSeconds): degrees
         // from his window's facing, now and where he is turning to.
         public float turn;
         public float turnGoal;
+        public float turnSpeed;
+        public float turnFrom;   // his head goes first
         public float sentTurnGoal;
         public PlayerNetworkHealth flanker;
         public float flankerSince;
@@ -190,6 +222,11 @@ public class GarrisonManager : NetworkBehaviour
         // Return fire (GarrisonRules.AddSuppression): 0..1.
         public float suppression;
         public float nextFlinchAt;
+
+        // Back from his window (GarrisonRules.IsPinned), and up at it for the next shot. The clients are told.
+        public bool pinned;
+        public bool up;
+        public float nextDuckAt;
 
         // A friendly ammo box was in reach until then.
         public float suppliedUntil;
@@ -207,17 +244,8 @@ public class GarrisonManager : NetworkBehaviour
     private ServerPost[] server;
     private bool pendingManning;
     private float nextActiveCheck;
-    private readonly List<(PlayerNetworkHealth health, PlayerNetworkSetup setup)> candidates =
-        new List<(PlayerNetworkHealth, PlayerNetworkSetup)>();
-    private float nextCandidateRefresh;
-    private readonly List<(int index, float score)> ranked = new List<(int, float)>();
     private static readonly RaycastHit[] shotHits = new RaycastHit[24];
-    private readonly Dictionary<int, (int post, float time)> manStarts = new Dictionary<int, (int, float)>();
-
-    private const float ScanInterval = 0.35f;
-    private const int MaxSightChecksPerScan = 4;
-    private const int MaxFlankChecksPerScan = 2;
-    private static readonly float[] AimHeights = { GarrisonRules.ChestHeight, 1.55f, 0.9f };
+    private readonly Dictionary<int, (int post, bool elite, float time)> manStarts = new Dictionary<int, (int, bool, float)>();
 
     public override void OnStartServer()
     {
@@ -225,15 +253,20 @@ public class GarrisonManager : NetworkBehaviour
 
         server = new ServerPost[posts.Length];
         syncStates.Clear();
+        syncElites.Clear();
 
         for (int i = 0; i < posts.Length; i++)
         {
             server[i] = new ServerPost();
             syncStates.Add((byte)PostState.Empty);
+            syncElites.Add((byte)EliteKind.None);
         }
 
+        ServerFindBunkers();
+        candidates.Clear();
+        byBody.Clear();
         pendingManning = true;
-        Debug.Log("[Garrison] " + posts.Length + " posts.");
+        Debug.Log("[Garrison] " + posts.Length + " posts in " + bunkers.Count + " bunkers.");
     }
 
     // Flares (FortificationManager.ServerFlareRoutine): enemy soldiers under
@@ -312,6 +345,7 @@ public class GarrisonManager : NetworkBehaviour
 
     private void ServerTick()
     {
+        using FrameCosts.Taken cost = FrameCosts.Of("garrison");
         float now = Time.time;
 
         if (pendingManning)
@@ -351,21 +385,7 @@ public class GarrisonManager : NetworkBehaviour
         TeamTicketManager tickets = TeamTicketManager.Instance;
         bool fighting = tickets == null || GarrisonRules.PhaseFires(tickets.CurrentPhase);
 
-        if (now >= nextCandidateRefresh)
-        {
-            nextCandidateRefresh = now + 1f;
-            candidates.Clear();
-
-            foreach (PlayerNetworkHealth health in FindObjectsByType<PlayerNetworkHealth>())
-            {
-                PlayerNetworkSetup setup = health.GetComponent<PlayerNetworkSetup>();
-
-                if (setup != null)
-                {
-                    candidates.Add((health, setup));
-                }
-            }
-        }
+        ServerWatchPlayers(now, fighting);
 
         for (int i = 0; i < posts.Length; i++)
         {
@@ -387,6 +407,10 @@ public class GarrisonManager : NetworkBehaviour
             if (!fighting)
             {
                 ServerSetTarget(i, null);
+                ServerSetPinned(i, false);
+                server[i].glimpse = null;
+                server[i].holdUntil = 0f;
+                server[i].glanceFrom = 0f;
                 continue;
             }
 
@@ -399,14 +423,23 @@ public class GarrisonManager : NetworkBehaviour
         ServerPost s = server[i];
         s.health = GarrisonRules.Health;
         s.target = null;
+        s.glimpse = null;
+        s.holdUntil = 0f;
+        s.blind = false;
+        s.glanceFrom = 0f;
+        s.glanceUntil = 0f;
+        s.duckUntil = 0f;
         s.shotsAtTarget = 0;
         s.burstLeft = 0;
         s.nextShotAt = 0f;
         s.nextScanAt = Time.time + Random.Range(0f, ScanInterval);
         s.turn = 0f;
         s.turnGoal = 0f;
+        s.turnSpeed = 0f;
+        s.turnFrom = 0f;
         s.flanker = null;
         s.suppression = 0f;
+        ServerSetPinned(i, false);
         s.burnUntil = 0f;
         s.burnReport = null;
 
@@ -418,13 +451,31 @@ public class GarrisonManager : NetworkBehaviour
             ObserversTurn((byte)i, 0);
         }
 
+        if (state != PostState.Dead && syncElites[i] != (byte)EliteKind.None)
+        {
+            syncElites[i] = (byte)EliteKind.None;
+        }
+
+        ServerFill(i);
+
         if (syncStates[i] != (byte)state)
         {
             syncStates[i] = (byte)state;
         }
     }
 
-    private void ServerSetTarget(int i, PlayerNetworkHealth target)
+    private void ServerSetPinned(int i, bool pinned)
+    {
+        if (server[i].pinned != pinned)
+        {
+            server[i].pinned = pinned;
+            server[i].up = false;
+            ObserversPinned((byte)i, pinned);
+        }
+    }
+
+    // tell: false if the clients hear of it otherwise (ObserversWatch).
+    private void ServerSetTarget(int i, PlayerNetworkHealth target, bool tell = true)
     {
         ServerPost s = server[i];
 
@@ -434,18 +485,19 @@ public class GarrisonManager : NetworkBehaviour
         }
 
         s.target = target;
-        s.shotsAtTarget = 0;
+        s.shotsAtTarget = target != null && s.expects ? 1 : 0;
         s.burstLeft = 0;
+        s.up = false;
+        s.blind = false;
+        s.holdUntil = 0f;
 
         if (target != null)
         {
-            s.targetLastPosition = target.transform.position;
-            s.targetSpeed = 0f;
-            float distance = Vector3.Distance(posts[i].Eye, target.transform.position);
-            s.nextShotAt = Mathf.Max(s.nextShotAt, Time.time + GarrisonRules.ReactionSeconds(posts[i].role, distance));
+            s.targetSpeed = SpeedOf(target);
+            s.nextShotAt = Mathf.Max(s.nextShotAt, Time.time + GarrisonSenses.AimSeconds(posts[i].role, s.expects));
         }
 
-        ObserversAim((byte)i, target != null ? target.NetworkObject : null);
+        if (tell) ObserversAim((byte)i, target != null ? target.NetworkObject : null);
     }
 
     private void ServerThink(int i, float now)
@@ -455,25 +507,83 @@ public class GarrisonManager : NetworkBehaviour
 
         if (now >= s.nextScanAt)
         {
-            float elapsed = ScanInterval + (now - s.nextScanAt);
+            float elapsed = Mathf.Clamp(now - s.lastScanAt, 0f, 1f);
+            s.lastScanAt = now;
             s.nextScanAt = now + ScanInterval;
 
             if (s.target != null)
             {
-                Vector3 position = s.target.transform.position;
-                s.targetSpeed = Vector3.Distance(position, s.targetLastPosition) / Mathf.Max(0.05f, elapsed);
-                s.targetLastPosition = position;
+                s.targetSpeed = SpeedOf(s.target);
             }
 
-            PlayerNetworkHealth found = ServerFindTarget(post, s, out PlayerNetworkHealth flanker, out float flankerYaw, out float foundYaw);
-            ServerTurnFor(i, s, now, found, foundYaw, flanker, flankerYaw);
-            ServerSetTarget(i, found);
+            Candidate found = ServerFindTarget(i, s, out Vector3 seenAt, out PlayerNetworkHealth flanker, out float flankerYaw, out float foundYaw);
+            ServerNotice(i, s, now, elapsed, found, seenAt, foundYaw);
+            ServerTurnFor(i, s, now, found?.health, foundYaw, flanker, flankerYaw);
         }
 
-        s.turn = GarrisonRules.StepTurn(s.turn, s.turnGoal, GarrisonRules.FlankTurnDegreesPerSecond * Time.deltaTime);
-        s.suppression = GarrisonRules.DecaySuppression(s.suppression, Time.deltaTime);
+        if (s.glimpse != null && now >= s.noticeAt)
+        {
+            PlayerNetworkHealth noticed = s.glimpse;
+            s.glimpse = null;
 
-        if (s.target == null || now < s.nextShotAt)
+            if (noticed != null)
+            {
+                ServerSetTarget(i, noticed);
+                s.seenAt = noticed.transform.position + Vector3.up * GarrisonRules.ChestHeight;
+            }
+        }
+
+        // Something behind him: round, a look, and back (ServerTurnFor).
+        if (s.glanceFrom > 0f && now >= s.glanceFrom)
+        {
+            s.glanceFrom = 0f;
+
+            if (s.target == null && s.glimpse == null && s.turnGoal == 0f)
+            {
+                s.glanceUntil = now + Mathf.Abs(s.glanceYaw) / GarrisonRules.FlankTurnDegreesPerSecond + 0.5f + GarrisonSenses.GlanceSeconds;
+                ServerSetTurnGoal(i, s, s.glanceYaw);
+            }
+        }
+
+        if (now >= s.turnFrom && (s.turn != s.turnGoal || s.turnSpeed != 0f))
+        {
+            s.turn = GarrisonRules.Turn(s.turn, s.turnGoal, ref s.turnSpeed,
+                s.turnGoal == 0f ? GarrisonRules.BackTurnDegreesPerSecond : GarrisonRules.FlankTurnDegreesPerSecond, Time.deltaTime);
+        }
+
+        s.suppression = GarrisonRules.DecaySuppression(s.suppression, Time.deltaTime);
+        ServerSetPinned(i, now < s.duckUntil || GarrisonRules.IsPinned(s.pinned, s.suppression));
+
+        if (ServerLoads(i, s, now) || now < s.duckUntil)
+        {
+            return;
+        }
+
+        if (s.pinned && !s.up && s.target != null && now >= s.nextShotAt - GarrisonRules.ComesUpSeconds)
+        {
+            s.up = true;
+            ObserversComesUp((byte)i);
+        }
+
+        if (now < s.nextShotAt)
+        {
+            return;
+        }
+
+        if (s.target == null)
+        {
+            // The gunner, where his man went.
+            if (s.blind && now < s.holdUntil && !s.pinned)
+            {
+                ServerFire(i, post, s, s.holdAt);
+                s.blind = s.burstLeft > 0;
+            }
+
+            return;
+        }
+
+        // Not over his shoulder, half way round.
+        if (Mathf.Abs(Mathf.DeltaAngle(s.turn, s.turnGoal)) > GarrisonRules.GunDownDegrees * 0.5f)
         {
             return;
         }
@@ -481,11 +591,12 @@ public class GarrisonManager : NetworkBehaviour
         if (!ServerTargetUsable(post, s.target) || !Visible(post, s.target, out Vector3 aimPoint))
         {
             // Gone behind cover: look again at once.
+            ServerLose(i, s, now);
             s.nextScanAt = now;
-            s.nextShotAt = now + 0.3f;
             return;
         }
 
+        s.seenAt = aimPoint;
         ServerFire(i, post, s, aimPoint);
     }
 
@@ -500,202 +611,14 @@ public class GarrisonManager : NetworkBehaviour
         return setup != null && setup.AssignedTeam != Team.Neutral && setup.AssignedTeam != post.team;
     }
 
-    // Turning: a flanker he can see outside his arc has to stay in sight
-    // for a while before he turns to him (not at once: flanking is a
-    // reward); once turned he follows his man, and with nothing in sight for
-    // a while he goes back to his window. Clients turn him at the same rate.
-    private void ServerTurnFor(int i, ServerPost s, float now, PlayerNetworkHealth found, float foundYaw,
-        PlayerNetworkHealth flanker, float flankerYaw)
-    {
-        if (found != null)
-        {
-            s.lastThreatAt = now;
-
-            if (s.turnGoal != 0f)
-            {
-                ServerSetTurnGoal(i, s, foundYaw);
-            }
-        }
-        else if (flanker != null)
-        {
-            s.lastThreatAt = now;
-
-            if (s.flanker != flanker)
-            {
-                s.flanker = flanker;
-                s.flankerSince = now;
-            }
-            else if (GarrisonRules.FlankerNoticed(s.flankerSince, now))
-            {
-                ServerSetTurnGoal(i, s, flankerYaw);
-            }
-        }
-        else if (now - s.lastThreatAt >= GarrisonRules.TurnBackSeconds)
-        {
-            s.flanker = null;
-            ServerSetTurnGoal(i, s, 0f);
-        }
-    }
-
-    private void ServerSetTurnGoal(int i, ServerPost s, float goal)
-    {
-        s.turnGoal = GarrisonRules.NormalizeAngle(goal);
-
-        // Small changes while he follows a man are not worth sending.
-        if (Mathf.Abs(Mathf.DeltaAngle(s.sentTurnGoal, s.turnGoal)) >= 3f || (s.turnGoal == 0f && s.sentTurnGoal != 0f))
-        {
-            s.sentTurnGoal = s.turnGoal;
-            ObserversTurn((byte)i, (short)Mathf.RoundToInt(s.turnGoal));
-        }
-    }
-
-    // The nearest enemy in range, inside the arc round the way he faces now,
-    // that the soldier can see; the current target is kept unless another
-    // is much nearer. With none, the nearest he can see outside it (through
-    // another opening) is the flanker. Yaws are from the window's facing.
-    private PlayerNetworkHealth ServerFindTarget(GarrisonPost post, ServerPost s, out PlayerNetworkHealth flanker,
-        out float flankerYaw, out float foundYaw)
-    {
-        PlayerNetworkHealth current = s.target;
-        flanker = null;
-        flankerYaw = 0f;
-        foundYaw = 0f;
-        ranked.Clear();
-        outside.Clear();
-        Vector3 eye = post.Eye;
-        Vector3 home = post.transform.forward;
-        home.y = 0f;
-        Vector3 forward = Quaternion.Euler(0f, s.turn, 0f) * home;
-        float range = GarrisonRules.Range(post.role);
-
-        for (int c = 0; c < candidates.Count; c++)
-        {
-            (PlayerNetworkHealth health, PlayerNetworkSetup setup) = candidates[c];
-
-            if (health == null || setup == null || !health.IsSpawned || health.State != PlayerLifeState.Alive
-                || !health.ServerCanTakeDamage || setup.AssignedTeam == Team.Neutral || setup.AssignedTeam == post.team)
-            {
-                continue;
-            }
-
-            Vector3 chest = health.transform.position + Vector3.up * GarrisonRules.ChestHeight;
-            Vector3 delta = chest - eye;
-            float distance = delta.magnitude;
-
-            if (distance > range || distance < 0.5f)
-            {
-                continue;
-            }
-
-            Vector3 flat = new Vector3(delta.x, 0f, delta.z);
-            float yaw = Vector3.SignedAngle(forward, flat, Vector3.up);
-            float pitchUp = Mathf.Atan2(delta.y, flat.magnitude) * Mathf.Rad2Deg;
-
-            if (!GarrisonRules.InPitch(pitchUp))
-            {
-                continue;
-            }
-
-            if (!GarrisonRules.InArc(yaw, post.arcLeft, post.arcRight))
-            {
-                outside.Add((c, distance));
-                continue;
-            }
-
-            ranked.Add((c, GarrisonRules.TargetScore(distance, health == current)));
-        }
-
-        ranked.Sort((a, b) => a.score.CompareTo(b.score));
-
-        // Line of sight is the costly part: only the few nearest are looked
-        // for (a crowd behind cover would otherwise cost every post dozens
-        // of raycasts a scan).
-        int looked = 0;
-
-        foreach (var entry in ranked)
-        {
-            if (++looked > MaxSightChecksPerScan)
-            {
-                break;
-            }
-
-            PlayerNetworkHealth health = candidates[entry.index].health;
-
-            if (Visible(post, health, out _))
-            {
-                foundYaw = HomeYaw(post, home, health);
-                return health;
-            }
-        }
-
-        // The one he is already turning for is looked for first.
-        outside.Sort((a, b) =>
-        {
-            bool aKnown = candidates[a.index].health == s.flanker;
-            bool bKnown = candidates[b.index].health == s.flanker;
-            return aKnown != bKnown ? (aKnown ? -1 : 1) : a.score.CompareTo(b.score);
-        });
-
-        looked = 0;
-
-        foreach (var entry in outside)
-        {
-            if (++looked > MaxFlankChecksPerScan)
-            {
-                break;
-            }
-
-            PlayerNetworkHealth health = candidates[entry.index].health;
-
-            if (Visible(post, health, out _))
-            {
-                flanker = health;
-                flankerYaw = HomeYaw(post, home, health);
-                break;
-            }
-        }
-
-        return null;
-    }
-
-    private readonly List<(int index, float score)> outside = new List<(int, float)>();
-
-    private static float HomeYaw(GarrisonPost post, Vector3 home, PlayerNetworkHealth health)
-    {
-        Vector3 flat = health.transform.position - post.transform.position;
-        flat.y = 0f;
-        return flat.sqrMagnitude < 0.01f ? 0f : Vector3.SignedAngle(home, flat, Vector3.up);
-    }
-
-    // A clear line from the soldier's eye (through his window) to the
-    // chest, head or a crouched man's shoulders.
-    private static bool Visible(GarrisonPost post, PlayerNetworkHealth health, out Vector3 point)
-    {
-        Vector3 eye = post.Eye;
-        Vector3 feet = health.transform.position;
-
-        foreach (float height in AimHeights)
-        {
-            point = feet + Vector3.up * height;
-
-            if (ServerValidation.HasLineOfSight(eye, point))
-            {
-                return true;
-            }
-        }
-
-        point = feet + Vector3.up * GarrisonRules.ChestHeight;
-        return false;
-    }
-
     private void ServerFire(int i, GarrisonPost post, ServerPost s, Vector3 aimPoint)
     {
         Vector3 eye = post.Eye;
-        Vector3 feet = s.target.transform.position;
-
         float distance = Vector3.Distance(eye, aimPoint);
         float spread = GarrisonRules.SuppressedSpread(
-            GarrisonRules.AimSpreadMetres(post.role, distance, s.targetSpeed, s.shotsAtTarget, accuracyScale), s.suppression);
+            GarrisonRules.AimSpreadMetres(post.role, distance, s.targetSpeed, s.shotsAtTarget, accuracyScale, EliteAt(i)), s.suppression);
+        s.burstRound = s.burstLeft > 0 ? s.burstRound + 1 : 0;
+        spread *= GarrisonRules.LongBurstSpread(s.burstRound, post.role);
         Vector2 offset = Random.insideUnitCircle * spread;
 
         // Through smoke or gas, out of it or into it.
@@ -757,14 +680,18 @@ public class GarrisonManager : NetworkBehaviour
 
         GarrisonRole role = post.role;
         float shotDistance = Vector3.Distance(eye, end);
-        PlayerSuppression.ServerApplyShotSuppression(d => GarrisonRules.Damage(role, d) * damageScale,
-            eye, end, post.team, SuppressionId(i), victim != null ? victim.NetworkObject : null);
+        EliteKind elite = EliteAt(i);
+        WeaponProfile with = GarrisonRules.Gun(role, elite, post.team);
+        float pins = GarrisonRules.Pins(with);
+        PlayerSuppression.ServerApplyShotSuppression(d => WeaponProfiles.DamageAt(with, d) * damageScale * pins,
+            eye, end, post.team, SuppressionId(i), victim != null ? victim.NetworkObject : null,
+            onBunkers: d => WeaponProfiles.DamageAt(with, d) * damageScale);
 
         if (victim != null)
         {
             // Wherever it strikes him: the garrison scores no headshots.
-            float damage = GarrisonRules.Damage(role, shotDistance) * damageScale;
-            float travel = shotDistance / Mathf.Max(50f, GarrisonRules.MuzzleVelocity(role));
+            float damage = WeaponProfiles.DamageAt(with, shotDistance) * damageScale;
+            float travel = shotDistance / Mathf.Max(50f, with.muzzleVelocity);
             StartCoroutine(ServerHitAfterTravel(victim, damage, eye, direction, travel,
                 role == GarrisonRole.Lmg ? "Garrison LMG" : "Garrison rifle"));
         }
@@ -772,25 +699,35 @@ public class GarrisonManager : NetworkBehaviour
         ObserversFire((byte)i, end, hitWorld, normal);
 
         s.shotsAtTarget++;
+        s.rounds--;
 
-        if (role == GarrisonRole.Lmg)
+        if (GarrisonRules.FiresBursts(role, elite))
         {
             if (s.burstLeft <= 0)
             {
-                s.burstLeft = GarrisonRules.BurstLength(Random.value);
+                s.burstLeft = GarrisonRules.BurstLength(Random.value, Time.time < s.suppliedUntil, role);
             }
 
             s.burstLeft--;
         }
 
-        float delay = GarrisonRules.NextShotDelay(role, s.burstLeft > 0, Random.value);
-        s.nextShotAt = Time.time + (s.burstLeft > 0 ? delay : GarrisonRules.SuppliedDelay(
-            GarrisonRules.SuppressedDelay(delay, s.suppression), Time.time < s.suppliedUntil));
+        if (s.rounds <= 0)
+        {
+            s.burstLeft = 0;
+            s.reloadAt = Time.time + GarrisonRules.ReloadAfter(role, elite);
+        }
+
+        s.up = s.up && s.burstLeft > 0;
+
+        float delay = GarrisonRules.NextShotDelay(role, s.burstLeft > 0, Random.value, elite);
+        s.nextShotAt = Time.time + (s.burstLeft > 0 ? delay : GarrisonRules.SuppliedDelay(role,
+            GarrisonRules.SuppressedDelay(delay, s.suppression), Time.time < s.suppliedUntil, elite));
     }
 
     // Each post is its own "shooter" for suppression's per-attacker
-    // throttle, never a real client id.
-    private static int SuppressionId(int post) => -1000 - post;
+    // throttle, never a real client id, nor a flamethrower's (PlayerSuppression.FireOf, -1000
+    // and below: they were taken for fire, against which no cover helps).
+    private static int SuppressionId(int post) => -200 - post;
 
     private IEnumerator ServerHitAfterTravel(PlayerNetworkHealth victim, float damage, Vector3 origin, Vector3 direction,
         float travel, string label)
@@ -827,6 +764,24 @@ public class GarrisonManager : NetworkBehaviour
         if (views != null && post < views.Length && views[post] != null)
         {
             views[post].PlayHit();
+        }
+    }
+
+    [ObserversRpc]
+    private void ObserversPinned(byte post, bool pinned)
+    {
+        if (views != null && post < views.Length && views[post] != null)
+        {
+            views[post].SetPinned(pinned);
+        }
+    }
+
+    [ObserversRpc]
+    private void ObserversComesUp(byte post)
+    {
+        if (views != null && post < views.Length && views[post] != null)
+        {
+            views[post].ComeUp();
         }
     }
 
@@ -883,8 +838,11 @@ public class GarrisonManager : NetworkBehaviour
     // whether it was the last of him.
     public Vector3 PostPosition(int post) => posts != null && post >= 0 && post < posts.Length ? posts[post].transform.position : Vector3.zero;
 
-    // push: how his body is thrown if this kills him (SoldierRagdoll.PushFor).
-    public bool ServerDamagePost(int post, float damage, Team attackerTeam, out bool killed, Vector3 push = default, bool head = false)
+    // Of the last hit, what counted (PlayerNetworkHealth.ServerLanded).
+    public float ServerLanded { get; private set; }
+
+    // by, from (who did it, or where it burst): never left out, as with players. push: how his body is thrown if this kills him (SoldierRagdoll.PushFor).
+    public bool ServerDamagePost(int post, float damage, Team attackerTeam, out bool killed, DamageType by, Vector3 from, Vector3 push = default, bool head = false)
     {
         killed = false;
 
@@ -895,6 +853,10 @@ public class GarrisonManager : NetworkBehaviour
         }
 
         ServerPost s = server[post];
+
+        Vector3 looks = Quaternion.Euler(0f, s.turn, 0f) * posts[post].transform.forward, to = from - posts[post].transform.position;
+        damage *= DamageRules.OnMan(by, EliteAt(post), DamageRules.IsBehind(looks.x, looks.z, to.x, to.z));
+        ServerLanded = damage;
         s.health -= damage;
 
         if (s.health > 0f)
@@ -913,6 +875,7 @@ public class GarrisonManager : NetworkBehaviour
         ObserversKilled((byte)post, push, head, BodySync.NextBody());
         ServerSetTarget(post, null);
         ServerSetState(post, PostState.Dead);
+        ServerMateFell(post);
         Debug.Log("[Garrison] Post " + post + " (" + posts[post].team + " " + posts[post].role + ") killed.");
         return true;
     }
@@ -949,8 +912,8 @@ public class GarrisonManager : NetworkBehaviour
 
     // Return fire: a round (any shooter's, from PlayerSuppression's shot
     // scan) that passes close to an enemy soldier's head suppresses him.
-    // weightAt gives what the round could do at a distance.
-    public void ServerShotPassed(System.Func<float, float> weightAt, Vector3 start, Vector3 end, Team shooterTeam)
+    // weightAt gives what the round could do at a distance. shooter: the player who is seen and heard shooting, -1 = none.
+    public void ServerShotPassed(System.Func<float, float> weightAt, Vector3 start, Vector3 end, Team shooterTeam, int shooter = -1)
     {
         if (!IsServerInitialized || posts == null || server == null || weightAt == null)
         {
@@ -959,6 +922,17 @@ public class GarrisonManager : NetworkBehaviour
 
         Vector3 line = end - start;
         float lengthSquared = line.sqrMagnitude;
+        float now = Time.time;
+
+        if (shooter >= 0)
+        {
+            foreach (Candidate c in candidates)
+            {
+                if (c.client == shooter) c.shotAt = now;
+            }
+
+            ServerHear(start, shooterTeam, GarrisonSenses.ShotBehindMetres, now);
+        }
 
         for (int i = 0; i < posts.Length; i++)
         {
@@ -968,6 +942,16 @@ public class GarrisonManager : NetworkBehaviour
             }
 
             Vector3 head = posts[i].Eye;
+
+            // Idle: his head goes to where it came from.
+            if (shooter >= 0 && now >= server[i].nextGlanceAt && server[i].target == null && server[i].glimpse == null
+                && (head - start).sqrMagnitude < GarrisonSenses.ShotMetres * GarrisonSenses.ShotMetres)
+            {
+                Vector3 home = posts[i].transform.forward;
+                home.y = 0f;
+                ServerGlance(i, server[i], now, HomeYaw(posts[i], home, start), 2.5f);
+            }
+
             float t = lengthSquared > 0.0001f ? Mathf.Clamp01(Vector3.Dot(head - start, line) / lengthSquared) : 0f;
 
             if (Vector3.Distance(head, start + line * t) > GarrisonRules.NearMissMetres)
@@ -976,6 +960,12 @@ public class GarrisonManager : NetworkBehaviour
             }
 
             server[i].suppression = GarrisonRules.AddSuppression(server[i].suppression, weightAt(Vector3.Distance(start, head)));
+
+            if (server[i].suppression >= GarrisonRules.PinnedAt && Time.time >= server[i].nextDuckAt)
+            {
+                server[i].nextDuckAt = Time.time + GarrisonRules.DuckInterval;
+                ObserversFlinch((byte)i);
+            }
         }
     }
 
@@ -1044,9 +1034,9 @@ public class GarrisonManager : NetworkBehaviour
         float damage = BurnRules.DamagePerSecond(s.burnDps, now - s.flamesSince, now - s.flamesAt) * BurnTick;
         System.Action<float, bool> report = s.burnReport;
 
-        if (ServerDamagePost(i, damage, s.burnTeam, out bool killed))
+        if (ServerDamagePost(i, damage, s.burnTeam, out bool killed, DamageType.Fire, posts[i].transform.position))
         {
-            report?.Invoke(damage, killed);
+            report?.Invoke(ServerLanded, killed);
         }
     }
 
@@ -1081,16 +1071,17 @@ public class GarrisonManager : NetworkBehaviour
 
             float damage = damageAt(feet, posts[i].crouch ? BodyStance.Crouched : BodyStance.Standing);
 
-            if (damage > 0f && ServerDamagePost(i, damage, throwerTeam, out bool killed, pushAt(feet)))
+            if (damage > 0f && ServerDamagePost(i, damage, throwerTeam, out bool killed, DamageType.Explosive, position, pushAt(feet)))
             {
-                report?.Invoke(damage, killed);
+                report?.Invoke(ServerLanded, killed);
             }
         }
     }
 
     // ---- Manning a post again ----
 
-    private bool ServerCanMan(int post, NetworkConnection sender, out PlayerNetworkSetup setup, out int cost)
+    // elite: not a dead post, but a man to be made an elite of.
+    private bool ServerCanMan(int post, bool elite, NetworkConnection sender, out PlayerNetworkSetup setup, out int cost)
     {
         setup = null;
         cost = 0;
@@ -1116,10 +1107,17 @@ public class GarrisonManager : NetworkBehaviour
         }
 
         GarrisonPost p = posts[post];
-        cost = GarrisonRules.ManCost(p.role, rifleManCost, lmgManCost);
+        cost = elite ? GarrisonRules.ManCost(p.role, rifleEliteCost, lmgEliteCost) : GarrisonRules.ManCost(p.role, rifleManCost, lmgManCost);
         int supplies = FortificationManager.Instance != null ? FortificationManager.Instance.GetSupplies(setup.AssignedTeam) : 0;
         Vector3 feet = setup.transform.position;
         float distance = Vector3.Distance(new Vector3(feet.x, 0f, feet.z), new Vector3(p.transform.position.x, 0f, p.transform.position.z));
+
+        if (elite)
+        {
+            return FortificationManager.Instance != null && GarrisonRules.CanUpgrade((PostState)syncStates[post] == PostState.Manned, EliteAt(post),
+                FortificationManager.Instance.ServerToolboxAt(p.transform.position, p.team), health.State == PlayerLifeState.Alive,
+                setup.AssignedTeam, p.team, distance - 0.6f, supplies, cost);
+        }
 
         // A little slack over the client's own check for movement in flight.
         return GarrisonRules.CanMan(true, (PostState)syncStates[post] == PostState.Manned,
@@ -1128,18 +1126,19 @@ public class GarrisonManager : NetworkBehaviour
     }
 
     [ServerRpc(RequireOwnership = false)]
-    private void ServerBeginMan(byte post, NetworkConnection sender = null)
+    private void ServerBeginMan(byte post, bool elite, NetworkConnection sender = null)
     {
-        if (sender != null && ServerCanMan(post, sender, out _, out _))
+        if (sender != null && ServerCanMan(post, elite, sender, out _, out _))
         {
-            manStarts[sender.ClientId] = (post, Time.time);
+            manStarts[sender.ClientId] = (post, elite, Time.time);
         }
     }
 
     [ServerRpc(RequireOwnership = false)]
-    private void ServerFinishMan(byte post, NetworkConnection sender = null)
+    private void ServerFinishMan(byte post, bool elite, NetworkConnection sender = null)
     {
-        if (sender == null || !manStarts.TryGetValue(sender.ClientId, out (int post, float time) start) || start.post != post)
+        if (sender == null || !manStarts.TryGetValue(sender.ClientId, out (int post, bool elite, float time) start)
+            || start.post != post || start.elite != elite)
         {
             return;
         }
@@ -1148,13 +1147,23 @@ public class GarrisonManager : NetworkBehaviour
 
         // The hold is timed here, not trusted from the client.
         if (Time.time - start.time < GarrisonRules.ManHoldSeconds - 0.4f
-            || !ServerCanMan(post, sender, out PlayerNetworkSetup setup, out int cost))
+            || !ServerCanMan(post, elite, sender, out PlayerNetworkSetup setup, out int cost))
         {
             return;
         }
 
         if (cost > 0 && (FortificationManager.Instance == null || !FortificationManager.Instance.ServerTrySpendSupplies(setup.AssignedTeam, cost)))
         {
+            return;
+        }
+
+        if (elite)
+        {
+            EliteKind kind = GarrisonRules.EliteOf(posts[post].role);
+            syncElites[post] = (byte)kind;
+            server[post].health = GarrisonRules.Health;
+            ServerFill(post); // his new gun, full
+            Debug.Log("[Garrison] " + setup.PlayerName + " made post " + post + " a " + EliteRules.Get(kind).Name + " (" + cost + " supplies).");
             return;
         }
 
@@ -1256,24 +1265,25 @@ public class GarrisonManager : NetworkBehaviour
         }
     }
 
-    public void EjectBrass(GarrisonRole role, Vector3 breech, Quaternion frame)
+    public void EjectBrass(WeaponId gun, Vector3 breech, Quaternion frame)
     {
-        SpentBrass.Eject(role == GarrisonRole.Lmg ? WeaponId.Lmg : WeaponId.BoltAction, breech, frame, fireSoundVolume);
+        SpentBrass.Eject(gun, breech, frame, fireSoundVolume);
     }
 
     // Sound, flash and the strike, from GarrisonSoldierView.
     // gun: what he holds, for the flash to hang on.
-    public void PlayShotEffects(GarrisonRole role, Transform gun, Vector3 muzzle, Vector3 end, bool hitWorld, Vector3 normal)
+    public void PlayShotEffects(GarrisonRole role, EliteKind elite, WeaponId seen, Team side, Transform gun, Vector3 muzzle, Vector3 end, bool hitWorld, Vector3 normal)
     {
         // Heard as the gun he is seen with (his rifle does the semi-auto's
         // damage but is a bolt-action to look at).
-        WeaponSounds.PlayShotAt(role == GarrisonRole.Lmg ? WeaponId.Lmg : WeaponId.BoltAction, fireSound, muzzle,
+        WeaponSounds.PlayShotAt(seen, fireSound, muzzle,
             fireSoundVolume * (role == GarrisonRole.Lmg ? 0.85f : 1f) * GameSettings.Volume(SoundCategory.Weapons));
 
         MuzzleFlash.Show(muzzleFlashPrefab, gun, muzzle, end - muzzle);
 
-        float travel = Vector3.Distance(muzzle, end) / Mathf.Max(50f, GarrisonRules.MuzzleVelocity(role));
+        float travel = Vector3.Distance(muzzle, end) / Mathf.Max(50f, GarrisonRules.Gun(role, elite, side).muzzleVelocity);
         Tracer.Show(muzzle, end, travel);
+        BulletCrack.Pass(muzzle, end, travel, side);
         StartCoroutine(ImpactAfter(muzzle, end, hitWorld, normal, travel));
     }
 
@@ -1295,6 +1305,7 @@ public class GarrisonManager : NetworkBehaviour
 
     private int promptPost = -1;
     private int holdingPost = -1;
+    private bool promptElite, holdingElite;
     private float holdStarted;
     private bool waitForRelease;
     private string promptText;
@@ -1308,6 +1319,7 @@ public class GarrisonManager : NetworkBehaviour
             {
                 if (views[i] != null)
                 {
+                    ShowElite(i);
                     views[i].SetState((PostState)syncStates[i], false);
                 }
             }
@@ -1316,6 +1328,32 @@ public class GarrisonManager : NetworkBehaviour
         }
 
         UpdatePrompt();
+    }
+
+    private void ShowElite(int i)
+    {
+        EliteKind elite = EliteAt(i);
+
+        if (views[i].Elite == elite || StateOf(i) == PostState.Dead && elite == EliteKind.None)
+        {
+            return;
+        }
+
+        // The man after an elite: a new one, for the plates do not come off.
+        if (views[i].Elite != EliteKind.None)
+        {
+            views[i].SetState(PostState.Empty, true); // his gun, helmet and body back together first
+            Destroy(views[i].gameObject);
+            views[i] = GarrisonSoldierView.Create(this, posts[i], i, viewRoot);
+            views[i].SetState(StateOf(i), true);
+        }
+
+        if (elite != EliteKind.None)
+        {
+            views[i].BecomeElite(elite);
+        }
+
+        nextContrastCheck = 0f;
     }
 
     // Enemy soldiers get the same colour boost as enemy players
@@ -1365,24 +1403,18 @@ public class GarrisonManager : NetworkBehaviour
             return;
         }
 
-        // The nearest killed post of your own side within reach.
-        Vector3 feet = setup.transform.position;
-        float best = GarrisonRules.ManReach;
+        // The nearest killed post of your own side within reach; with none, the nearest man there who can be made an elite.
+        promptPost = NearestPost(setup, PostState.Dead);
+        promptElite = promptPost < 0;
 
-        for (int i = 0; i < posts.Length && i < syncStates.Count; i++)
+        if (promptElite)
         {
-            if ((PostState)syncStates[i] != PostState.Dead || posts[i].team != setup.AssignedTeam)
-            {
-                continue;
-            }
+            promptPost = NearestPost(setup, PostState.Manned);
 
-            Vector3 at = posts[i].transform.position;
-            float distance = Vector2.Distance(new Vector2(feet.x, feet.z), new Vector2(at.x, at.z));
-
-            if (distance <= best && Mathf.Abs(feet.y - at.y) < 2f)
+            if (promptPost >= 0 && (FortificationManager.Instance == null
+                || !FortificationManager.Instance.ToolboxSeenAt(posts[promptPost].transform.position, posts[promptPost].team)))
             {
-                best = distance;
-                promptPost = i;
+                promptPost = -1;
             }
         }
 
@@ -1393,19 +1425,20 @@ public class GarrisonManager : NetworkBehaviour
         }
 
         GarrisonPost post = posts[promptPost];
-        int cost = GarrisonRules.ManCost(post.role, rifleManCost, lmgManCost);
+        int cost = promptElite ? GarrisonRules.ManCost(post.role, rifleEliteCost, lmgEliteCost) : GarrisonRules.ManCost(post.role, rifleManCost, lmgManCost);
         int supplies = FortificationManager.Instance != null ? FortificationManager.Instance.GetSupplies(setup.AssignedTeam) : 0;
-        string what = post.role == GarrisonRole.Lmg ? "THE GUN" : "THE POST";
+        string what = promptElite ? "MAKE HIM A " + EliteRules.Get(GarrisonRules.EliteOf(post.role)).Name.ToUpperInvariant()
+            : post.role == GarrisonRole.Lmg ? "MAN THE GUN" : "MAN THE POST";
         string key = GameSettings.DisplayName(GameAction.Revive).ToUpperInvariant();
 
         if (cost > 0 && supplies < cost)
         {
-            promptText = "MAN " + what + ": " + cost + " SUPPLIES (TEAM HAS " + supplies + ")";
+            promptText = what + ": " + cost + " SUPPLIES (TEAM HAS " + supplies + ")";
             holdingPost = -1;
             return;
         }
 
-        promptText = "HOLD " + key + " TO MAN " + what + (cost > 0 ? "  ·  " + cost + " SUPPLIES" : "");
+        promptText = "HOLD " + key + " TO " + what + (cost > 0 ? "  ·  " + cost + " SUPPLIES" : "");
 
         // Nor with a man to revive before him, or his hands at his mask.
         if (!held || waitForRelease || ReviveInteractor.HasTarget || GasMask.HandsBusy)
@@ -1414,21 +1447,48 @@ public class GarrisonManager : NetworkBehaviour
             return;
         }
 
-        if (holdingPost != promptPost)
+        if (holdingPost != promptPost || holdingElite != promptElite)
         {
             holdingPost = promptPost;
+            holdingElite = promptElite;
             holdStarted = Time.time;
-            ServerBeginMan((byte)promptPost);
+            ServerBeginMan((byte)promptPost, promptElite);
         }
 
         promptProgress = Mathf.Clamp01((Time.time - holdStarted) / GarrisonRules.ManHoldSeconds);
 
         if (promptProgress >= 1f)
         {
-            ServerFinishMan((byte)promptPost);
+            ServerFinishMan((byte)promptPost, promptElite);
             holdingPost = -1;
             waitForRelease = true;
         }
+    }
+
+    private int NearestPost(PlayerNetworkSetup setup, PostState state)
+    {
+        Vector3 feet = setup.transform.position;
+        float best = GarrisonRules.ManReach;
+        int nearest = -1;
+
+        for (int i = 0; i < posts.Length && i < syncStates.Count; i++)
+        {
+            if ((PostState)syncStates[i] != state || posts[i].team != setup.AssignedTeam || (state == PostState.Manned && EliteAt(i) != EliteKind.None))
+            {
+                continue;
+            }
+
+            Vector3 at = posts[i].transform.position;
+            float distance = Vector2.Distance(new Vector2(feet.x, feet.z), new Vector2(at.x, at.z));
+
+            if (distance <= best && Mathf.Abs(feet.y - at.y) < 2f)
+            {
+                best = distance;
+                nearest = i;
+            }
+        }
+
+        return nearest;
     }
 
     private GUIStyle promptStyle;
@@ -1469,7 +1529,7 @@ public class GarrisonManager : NetworkBehaviour
             });
         }
 
-        float width = 520f;
+        float width = Mathf.Max(520f, promptStyle.CalcSize(new GUIContent(promptText)).x + 40f);
         Rect box = new Rect((GuiScale.Width - width) * 0.5f, GuiScale.Height * 0.62f, width, 40f);
         GuiScale.RoundedBox(box, new Color(0f, 0f, 0f, 0.55f), 6f);
 

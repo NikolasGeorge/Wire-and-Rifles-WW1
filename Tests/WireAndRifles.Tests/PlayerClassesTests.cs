@@ -142,12 +142,13 @@ namespace WireAndRifles.Tests
         }
 
         [Test]
-        public void AssaultIsTheOnlyClassWithACustomisableLoadout()
+        public void AssaultMedicAndEngineerPickTheirGrenade()
         {
             var custom = AllClasses
-                .Where(pc => PlayerClasses.Get(pc).customizableLoadout)
+                .Where(pc => LoadoutData.GetGrenadePool(pc).Length > 1)
                 .ToArray();
-            Assert.That(custom, Is.EqualTo(new[] { PlayerClass.Assault }));
+            Assert.That(custom, Is.EquivalentTo(new[] { PlayerClass.Assault, PlayerClass.Medic, PlayerClass.Engineer }));
+            foreach (var pc in AllClasses) Assert.That(LoadoutData.GetGrenadePool(pc), Does.Contain(LoadoutData.GetDefault(pc).grenade), pc.ToString());
         }
 
         [Test]

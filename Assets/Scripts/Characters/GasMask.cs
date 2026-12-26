@@ -5,7 +5,8 @@ using UnityEngine.UI;
 // > Keybinds). His hands are busy meanwhile (no shooting, no items): he brings
 // it up to his face in both (FirstPersonView), shuts his eyes as it goes over
 // them, and sees the world through two round glasses when he opens them
-// (GasRules.MaskAt). With it on he shoots worse (AccuracyRules). Added to every
+// (GasRules.MaskAt). As in Battlefield 1 (the user's wish) he cannot aim through sights, field glasses or periscope
+// with it on, and everything sounds dull. Not every elite has one he can put on (MaskUse). Added to every
 // owned player; the others see the mask on his face (SoldierPoseRules.MaskBit),
 // and the server takes the same bit for its word when there is gas (GasField).
 [DefaultExecutionOrder(-50)]
@@ -14,12 +15,33 @@ public class GasMask : MonoBehaviour
     public static GasMask Local { get; private set; }
 
     // Putting it on or off: nothing else can be done with his hands.
-    public static bool HandsBusy => Local != null && Local.changing || BayonetCharge.Busy;
+    public static bool HandsBusy => OnOrOff || BayonetCharge.Busy || MortarCrew.Busy || MortarHelper.Busy;
+    public static bool OnOrOff => Local != null && Local.changing; // he is putting it on or taking it off
 
     public bool Worn { get; private set; }
+    public static bool On => Local != null && Local.Worn;
+
+    // Asked when he wants to look through something: he is told why he cannot.
+    public static bool BlocksSights()
+    {
+        if (!On)
+        {
+            return false;
+        }
+
+        Local.triedAt = Time.time;
+        return true;
+    }
+
+    private MaskUse Use => setup != null || TryGetComponent(out setup) ? EliteRules.MaskOf(setup.Elite) : MaskUse.Own;
+    private bool Sealed => Worn || Use == MaskUse.Always;
+    private PlayerNetworkSetup setup;
+    private AudioLowPassFilter dull;
+    private float triedAt = -9f;
+    private bool wasAlive;
 
     // For bots: it should be on, or off, and is not.
-    public bool WantsChange => !changing && Worn != GasField.At(transform.position) > 0.02f;
+    public bool WantsChange => !changing && Use == MaskUse.Own && Worn != GasField.At(transform.position) > 0.02f;
 
     private bool changing;
     private float changedAt;
@@ -60,6 +82,15 @@ public class GasMask : MonoBehaviour
             gasSeenAt = Time.time;
         }
 
+        // Back on his feet in the middle of it, or come in there: he has it on.
+        bool rises = Alive && !wasAlive;
+        wasAlive = Alive;
+
+        if (rises && !Worn && !changing && Use == MaskUse.Own && GasField.At(transform.position) > 0.02f)
+        {
+            Worn = true;
+        }
+
         if (!Alive)
         {
             if (changing)
@@ -82,7 +113,7 @@ public class GasMask : MonoBehaviour
                 ShowHands(HeldAction.None);
             }
         }
-        else if (GameSettings.Pressed(GameAction.GasMask) && !Fixed && !PauseMenu.IsOpen && !FortificationBuilder.MenuOpen && !SpawnSwoop.IsPlaying && !BayonetCharge.Busy)
+        else if (GameSettings.Pressed(GameAction.GasMask) && Use == MaskUse.Own && !PauseMenu.IsOpen && !FortificationBuilder.MenuOpen && !SpawnSwoop.IsPlaying && !BayonetCharge.Busy && !MortarCrew.Busy)
         {
             if (slots == null)
             {
@@ -99,10 +130,32 @@ public class GasMask : MonoBehaviour
         }
 
         ShowGlasses();
+        Dull();
     }
 
-    // An elite: gas does nothing to him, whatever he has on his face.
-    private bool Fixed => TryGetComponent(out PlayerNetworkSetup setup) && setup.Elite != EliteKind.None;
+    // Over his ears too: the listener on his camera.
+    private void Dull()
+    {
+        bool on = Sealed && Alive && !SpawnSwoop.IsPlaying;
+
+        if (dull == null)
+        {
+            AudioListener ears = on ? GetComponentInChildren<AudioListener>() : null;
+
+            if (ears == null)
+            {
+                return;
+            }
+
+            dull = ears.gameObject.AddComponent<AudioLowPassFilter>();
+            dull.cutoffFrequency = GasRules.MaskHears;
+        }
+
+        if (dull.enabled != on)
+        {
+            dull.enabled = on;
+        }
+    }
 
     public void TakeOff()
     {
@@ -118,7 +171,7 @@ public class GasMask : MonoBehaviour
     // For the others, and for the film of the kill.
     private void ShowHands(HeldAction task)
     {
-        if (TryGetComponent(out PlayerNetworkSetup setup))
+        if (setup != null || TryGetComponent(out setup))
         {
             setup.ShowHands(task);
             SoldierTracks.NoteHands(setup, task);
@@ -141,7 +194,7 @@ public class GasMask : MonoBehaviour
     private void ShowGlasses()
     {
         bool sees = health == null || health.State != PlayerLifeState.Dead;
-        MaskMoment moment = changing ? Moment : new MaskMoment { Glasses = Worn };
+        MaskMoment moment = changing ? Moment : new MaskMoment { Glasses = Sealed && !SpawnSwoop.IsPlaying };
         bool blinks = sees && moment.Shut > 0f;
 
         if (glasses == null)
@@ -265,10 +318,14 @@ public class GasMask : MonoBehaviour
         bool inGas = GasField.At(transform.position) > 0f;
         string key = "[" + GameSettings.DisplayName(GameAction.GasMask) + "]";
 
-        if (inGas && !Worn)
+        if (inGas && setup != null && GasField.Hurts(transform.position, setup.AssignedTeam, setup.OwnerId) && !EliteRules.Masked(setup != null ? setup.Elite : EliteKind.None, Worn))
         {
             float beat = 0.7f + 0.3f * Mathf.Sin(Time.time * 7f);
-            Line(changing ? "GAS!" : "GAS!   " + key + " PUT ON YOUR MASK", 26, new Color(0.95f, 0.9f, 0.3f, beat));
+            Line(changing ? "GAS!" : Use == MaskUse.None ? "GAS!   YOU HAVE NO MASK, GET OUT" : "GAS!   " + key + " PUT ON YOUR MASK", 26, new Color(0.95f, 0.9f, 0.3f, beat));
+        }
+        else if (Worn && !changing && Time.time - triedAt < 1.2f)
+        {
+            Line("NO AIMING WITH THE MASK ON   " + key + " TAKE IT OFF", 15, new Color(1f, 0.86f, 0.5f, 0.9f));
         }
         else if (Worn && !changing && !inGas && Time.time - gasSeenAt > 1f)
         {

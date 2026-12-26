@@ -98,6 +98,7 @@ namespace WireAndRifles.Tests
                 Assert.That((byte)EquipmentType.StickGrenade, Is.EqualTo(15));
                 Assert.That((byte)EquipmentType.IncendiaryGrenade, Is.EqualTo(16));
                 Assert.That((byte)EquipmentType.Toolbox, Is.EqualTo(12));
+                Assert.That((byte)EquipmentType.Mortar, Is.EqualTo(20));
             });
         }
 

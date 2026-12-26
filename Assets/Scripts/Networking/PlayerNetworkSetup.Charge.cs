@@ -53,7 +53,7 @@ public partial class PlayerNetworkSetup
         // What he saw took a moment to get here.
         float damage = ChargeRules.Damage(ranFor + 0.1f);
 
-        if (ServerStrikeMan(origin, hitPoint, targetObject, post, ChargeRules.Reach, damage, "Bayonet", 1.6f))
+        if (ServerStrikeMan(origin, hitPoint, targetObject, post, ChargeRules.Reach, damage, "Bayonet", 1.6f, DamageType.Charge))
         {
             serverChargeReadyAt = 0f;
             TargetChargeKill(Owner);

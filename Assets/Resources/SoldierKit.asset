@@ -20,6 +20,11 @@ MonoBehaviour:
     hat: {fileID: 1664637031419704495, guid: ec379dd358cc7dd4698dd961d32885c5, type: 3}
     gasMask: {fileID: 52236632552957591, guid: a59918f13dc42e448894e948ddeaa190, type: 3}
     gasMaskInHands: {fileID: 4300000, guid: e0555b8c29893c4408c296e38883568a, type: 2}
+    gasMaskLow:
+    - {fileID: 4300000, guid: 52a042605fe90e0429617a1cec637133, type: 2}
+    - {fileID: 4300000, guid: b0440f488f4b18d4496dc1ee25958402, type: 2}
+    - {fileID: 4300000, guid: 6126a0fcad0190a4f958790ce63cd433, type: 2}
+    - {fileID: 4300000, guid: dffb0afaa2dbb7241b9227d1715be9fc, type: 2}
     faces:
     - {fileID: 7826883511167058813, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
     - {fileID: 966776200894860136, guid: 009c9b71253d7594e9e4b83bf4aab412, type: 2}
@@ -1289,6 +1294,7 @@ MonoBehaviour:
     hat: {fileID: 8723465244868484788, guid: 5f3bb249dd742af4eb7341e90b2afb8f, type: 3}
     gasMask: {fileID: 4257783223895336247, guid: 345da45eb4f9e4b4682c27d1b61ac789, type: 3}
     gasMaskInHands: {fileID: 4300000, guid: efb7a0a3bfc355f46a9f8d384828457f, type: 2}
+    gasMaskLow: []
     faces:
     - {fileID: 8229808080380017886, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}
     - {fileID: -7764057186278832550, guid: 5821e79d11d7ba84385b1561b595d3c9, type: 2}

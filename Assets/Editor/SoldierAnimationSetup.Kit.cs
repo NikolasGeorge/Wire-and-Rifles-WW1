@@ -55,6 +55,7 @@ public static partial class SoldierAnimationSetup
         AssetDatabase.SaveAssets();
         SetUpFaces(new System.Text.StringBuilder());
         CutMaskStraps(new System.Text.StringBuilder());
+        TuckMask(kit, new System.Text.StringBuilder());
     }
 
     private static SoldierKit.Side Side(Team team, string soldier, string tag, Avatar avatar)

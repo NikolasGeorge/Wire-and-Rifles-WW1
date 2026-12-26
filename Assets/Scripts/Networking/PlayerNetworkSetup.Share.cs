@@ -17,6 +17,10 @@ public partial class PlayerNetworkSetup
     public float TakeWait(EquipmentType what) => Mathf.Max(0f, takeAgainAt[System.Array.IndexOf(Shared, what)] - Time.time);
 
     private int UsualGrenades => LoadoutData.MaxGrenades(2, Kit, grenadesPerLife);
+    private int WithGrenadesTaken => FieldKitRules.GrenadesAfterTaking(GrenadesIn(2), UsualGrenades, BundleRules.Taken(AssignedGrenade));
+
+    // What he gets out of a satchel: two, or one bundle.
+    public string GrenadesToTake => BundleRules.Taken(AssignedGrenade) == 1 ? "1 GRENADE" : "2 GRENADES";
 
     // Why he would get nothing now, as far as he knows, or null.
     public string TakeRefusal(EquipmentType what)
@@ -31,12 +35,12 @@ public partial class PlayerNetworkSetup
         switch (what)
         {
             case EquipmentType.Bandages:
-                return TryGetComponent(out PlayerNetworkHealth health) && health.CurrentHealth >= health.maxHealth ? "HEALTH FULL" : null;
+                return TryGetComponent(out PlayerNetworkHealth health) && health.IsWhole ? "HEALTH FULL" : null;
             case EquipmentType.AmmoPouch:
                 BoltActionRifle rifle = OwnRifle;
                 return rifle != null && (IsServerInitialized ? rifle.ServerReserveAmmo : rifle.ReserveAmmo) >= rifle.ReserveCap ? "AMMO FULL" : null;
             default:
-                return FieldKitRules.GrenadesAfterTaking(GrenadesIn(2), UsualGrenades) <= GrenadesIn(2) ? "NO ROOM FOR MORE GRENADES" : null;
+                return WithGrenadesTaken <= GrenadesIn(2) ? "NO ROOM FOR MORE GRENADES" : null;
         }
     }
 
@@ -56,7 +60,7 @@ public partial class PlayerNetworkSetup
         giver = null;
         CanTakeNow = false;
 
-        if (AtEliteCrate || !IsAliveNow() || PauseMenu.IsOpen || ChatBox.BlocksInput || FortificationBuilder.MenuOpen || GasMask.HandsBusy || SpawnSwoop.IsPlaying
+        if (AtEliteCrate || MortarHelper.AtOne || !IsAliveNow() || PauseMenu.IsOpen || ChatBox.BlocksInput || FortificationBuilder.MenuOpen || GasMask.HandsBusy || SpawnSwoop.IsPlaying
             || (TryGetComponent(out FortificationBuilder builder) && builder.Placing))
         {
             return;
@@ -94,7 +98,7 @@ public partial class PlayerNetworkSetup
             return;
         }
 
-        string refusal = TakeRefusal(what), thing = what == EquipmentType.Bandages ? "BANDAGE" : what == EquipmentType.AmmoPouch ? "AMMO" : "2 GRENADES";
+        string refusal = TakeRefusal(what), thing = what == EquipmentType.Bandages ? "BANDAGE" : what == EquipmentType.AmmoPouch ? "AMMO" : GrenadesToTake;
         string words = refusal != null ? thing + " FROM " + giver.PlayerName.ToUpperInvariant() + ": " + refusal
             : GameSettings.DisplayName(GameAction.Interact) + ": " + thing + " FROM " + giver.PlayerName.ToUpperInvariant();
         takeStyle ??= new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false };
@@ -167,9 +171,9 @@ public partial class PlayerNetworkSetup
                 thing = "A CLIP";
                 break;
             default:
-                GrenadeCount(2).Value = FieldKitRules.GrenadesAfterTaking(GrenadesIn(2), UsualGrenades);
+                GrenadeCount(2).Value = WithGrenadesTaken;
                 wait = FieldKitRules.GrenadesAgainSeconds;
-                thing = "2 GRENADES";
+                thing = GrenadesToTake;
                 break;
         }
 
@@ -180,7 +184,7 @@ public partial class PlayerNetworkSetup
             TargetReceived(Owner, what, wait);
         }
 
-        ServerKitMessage(from == this ? "+2 GRENADES" : thing + " FROM " + from.PlayerName.ToUpperInvariant()
+        ServerKitMessage(from == this ? "+" + GrenadesToTake : thing + " FROM " + from.PlayerName.ToUpperInvariant()
             + (what == EquipmentType.Bandages ? FieldKitRules.BandageWords : ""));
 
         if (from != this)

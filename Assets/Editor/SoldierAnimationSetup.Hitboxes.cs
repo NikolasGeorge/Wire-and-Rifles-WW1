@@ -122,6 +122,8 @@ public static partial class SoldierAnimationSetup
             var part = new Dictionary<string, int[]>();   // seen, missed, right hitbox
             var zoneSeen = new Dictionary<string, int[]>(); // rays, of them past his body
             var gear = new int[2];
+            var onHead = new int[3]; // seen, his head by its hitbox, his head by what he wears on it
+            Transform skull = animator.GetBoneTransform(HumanBodyBones.Head);
             void Count(Dictionary<string, int[]> of, string key, int which) { if (!of.TryGetValue(key, out int[] n)) of[key] = n = new int[3]; n[which]++; }
 
             for (int p = 0; p < poses.Length; p++)
@@ -154,6 +156,8 @@ public static partial class SoldierAnimationSetup
                         if (levels != null && levels.transform.IsChildOf(piece) && !levels.GetLODs()[0].renderers.Contains(worn)) continue;
                         Vector3[] at;
                         int[] triangles;
+                        bool[] headBones = null;
+                        BoneWeight[] held = null;
 
                         if (worn is SkinnedMeshRenderer cloth)
                         {
@@ -161,6 +165,8 @@ public static partial class SoldierAnimationSetup
                             Matrix4x4 world = Matrix4x4.TRS(cloth.transform.position, cloth.transform.rotation, Vector3.one);
                             at = baked.vertices.Select(v => world.MultiplyPoint3x4(v)).ToArray();
                             triangles = baked.triangles;
+                            held = cloth.sharedMesh.boneWeights;
+                            headBones = cloth.bones.Select(b => b != null && b.IsChildOf(skull)).ToArray();
                         }
                         else
                         {
@@ -170,7 +176,11 @@ public static partial class SoldierAnimationSetup
                         }
 
                         string of = "worn: " + piece.name.Substring(SoldierKit.EliteName.Length);
-                        for (int i = 0; i < triangles.Length; i += 3) corners.Add((at[triangles[i]], at[triangles[i + 1]], at[triangles[i + 2]], of));
+                        for (int i = 0; i < triangles.Length; i += 3)
+                        {
+                            bool upTop = headBones != null ? headBones[held[triangles[i]].boneIndex0] : piece.IsChildOf(skull);
+                            corners.Add((at[triangles[i]], at[triangles[i + 1]], at[triangles[i + 2]], upTop ? of + " (on his head)" : of));
+                        }
                     }
                 }
                 else if (pop != null && pop.helmet != null)
@@ -225,15 +235,24 @@ public static partial class SoldierAnimationSetup
 
                         // Head and body come before a limb in front of them, as in the game.
                         string zoneHit = hit != null ? hit.name : null;
-                        bool past = hit == null;
+                        bool past = hit == null, hat = false;
 
                         if (hit == null && (kind == EliteKind.None || name[x, y] != null) && limbs.Strike(new Ray(from, into), 10f, out _, out _, out BodyPart struck))
                         {
-                            zoneHit = struck == BodyPart.Limb ? "limbs" : "sides";
+                            hat = struck == BodyPart.Head;
+                            zoneHit = hat ? "hat or mask" : struck == BodyPart.Limb ? "limbs" : "sides";
                         }
 
                         string seen = name[x, y];
                         bool head = !past && hit.GetComponentInParent<HitboxDamageZone>() is HitboxDamageZone zone && zone.countsAsHeadshot;
+
+                        if (seen != null && seen.EndsWith("(on his head)"))
+                        {
+                            onHead[0]++;
+                            if (head) onHead[1]++; else if (hat) onHead[2]++;
+                        }
+
+                        head |= hat;
                         Color colour = new Color(0.08f, 0.08f, 0.1f);
 
                         if (seen == "headgear")
@@ -266,6 +285,8 @@ public static partial class SoldierAnimationSetup
                 .Append((100f * entry.Value[2] / entry.Value[0]).ToString("0")).Append("% right (").Append(entry.Value[0]).Append(" cm2)\n");
             log.Append("  Hitboxes seen: share where there is nothing of him\n");
             foreach (var entry in zoneSeen.OrderBy(e => e.Key)) log.Append("    ").Append(entry.Key).Append(": ").Append((100f * entry.Value[1] / entry.Value[0]).ToString("0")).Append("% air (").Append(entry.Value[0]).Append(" cm2)\n");
+            if (onHead[0] > 0) log.Append("  What he wears on his head: ").Append((100f * onHead[1] / onHead[0]).ToString("0")).Append("% is a headshot by the hitbox in it, ")
+                .Append((100f * onHead[2] / onHead[0]).ToString("0")).Append("% more by itself\n");
             int bodyAll = part.Values.Sum(n => n[0]), missed = part.Values.Sum(n => n[1]), air = zoneSeen.Values.Sum(n => n[1]);
             log.Append("  All: ").Append((100f * missed / bodyAll).ToString("0.0")).Append("% of him is missed, ").Append((100f * air / bodyAll).ToString("0.0")).Append("% more is hit beside him; headgear without a hitbox ")
                 .Append((100f * gear[1] / Mathf.Max(1, gear[0] + gear[1])).ToString("0")).Append("%\n");

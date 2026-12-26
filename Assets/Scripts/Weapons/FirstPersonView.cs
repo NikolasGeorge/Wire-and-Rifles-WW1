@@ -38,10 +38,22 @@ public partial class FirstPersonView : MonoBehaviour
     [Tooltip("Metres the weapon lags per degree/second of turning.")]
     public float swayShiftPerTurn = 0.00012f;
     public float swayMaxShift = 0.025f;
-    public float swaySmoothing = 9f;
+    [Tooltip("How quickly it follows, and how soon it is at rest: under 1 it swings a little past.")]
+    public float swayFrequency = 15f;
+    [Range(0.3f, 0.95f)] public float swayDamping = 0.6f;
+
+    [Header("Setting off and stopping")]
+    [Tooltip("Metres the weapon is left behind (or carried on) per metre/second he has just gained or lost.")]
+    public float lagPerSpeed = 0.007f;
+    public float lagMost = 0.03f;
+    [Tooltip("Degrees it tips over at a walk sideways.")]
+    public float leanDegrees = 1.3f;
+    [Tooltip("Metres and degrees it goes down with every step.")]
+    public float stepDrop = 0.005f;
+    public float stepNod = 0.45f;
 
     [Header("Landing")]
-    public float landDipPerSpeed = 0.007f;
+    public float landDipPerSpeed = 0.011f;
     public float landMaxDip = 0.06f;
 
     [Header("Running and climbing")]
@@ -256,8 +268,9 @@ public partial class FirstPersonView : MonoBehaviour
     private float bobPhase, bobWeight, aimBlend;
     private float lastYaw, lastPitch;
     private bool hasLastLook;
-    private Vector3 swayShift;
-    private Vector3 swayAngles; // pitch, yaw, roll
+    private Spring swayAcross, swayUp, swayPitch, swayYaw, swayRoll, lagAcross, lagAlong, stepDown;
+    private Vector3 usualSpeed; // his speed as the gun has got used to it
+    private float sprintShare;
     private bool wasGrounded = true;
     private float airSpeed, landOffset, landVelocity;
 
@@ -368,9 +381,11 @@ public partial class FirstPersonView : MonoBehaviour
     // At work on a mate, a blueprint: no hand free to load.
     public bool HandsAtWork => HeldActionRules.IsHands(action);
 
-    public void PlaySwing()
+    // fromBelow: it was not in his hands yet (the melee key).
+    public void PlaySwing(bool fromBelow = false)
     {
         StartAction(HeldAction.Swing, HeldActionRules.SwingSeconds);
+        broughtUpAt = fromBelow ? Time.time : -9f;
         SoldierTracks.NoteSwing(setup);
     }
 
@@ -490,11 +505,14 @@ public partial class FirstPersonView : MonoBehaviour
             }
             else
             {
-                arms.SetStance(held.stance, held.grips != null && held.grips.leftHand ? 1f : Mathf.Max(held.oneHanded ? 0f : pose.swing, Mathf.Max(pose.leftToLoad, pose.leftToPouch)));
+                float left = held.grips != null && held.grips.leftHand ? 1f : Mathf.Max(held.oneHanded ? 0f : pose.swing, Mathf.Max(pose.leftToLoad, pose.leftToPouch));
+                arms.SetStance(held.stance, left * (1f - vaulting * carried));
             }
         }
     }
 
+    private const float BroughtUpIn = 0.14f;
+    private float broughtUpAt = -9f;
     private float fallen;
     private Transform maskInHands;
 
@@ -516,7 +534,7 @@ public partial class FirstPersonView : MonoBehaviour
 
         float dt = Time.deltaTime;
         bool alive = health == null || health.State == PlayerLifeState.Alive;
-        aimBlend = Mathf.MoveTowards(aimBlend, rifle != null && rifle.isAiming ? 1f : 0f, dt * 6f);
+        aimBlend = rifle != null && rifle.enabled ? rifle.AimBlend : 0f;
 
         UpdateActions(dt);
         bool hasHeld = ResolveHeld(out Held held);
@@ -532,8 +550,12 @@ public partial class FirstPersonView : MonoBehaviour
         UpdateBodyMotion(dt, out Vector3 bobShift, out Vector3 bobAngles);
         UpdateCarry(dt, hasHeld ? held.stance : HeldStance.Rifle);
         Carry(hasHeld ? held.stance : HeldStance.Rifle, HeldActionRules.Ease(running) * carried, HeldActionRules.Ease(climbing) * carried, out Vector3 carryShift, out Vector3 carryAngles);
+        carryShift += VaultShift * (HeldActionRules.Ease(vaulting) * carried);
+        carryAngles += VaultAngles * (HeldActionRules.Ease(vaulting) * carried);
         bobShift += carryShift + (ChargeShift + Vector3.forward * pose.z) * pose.level;
         bobAngles += carryAngles + ChargeAngles * pose.level;
+
+        bobShift += Vector3.down * (0.4f * HeldActionRules.Ease(1f - Mathf.Clamp01((Time.time - broughtUpAt) / BroughtUpIn)));
 
         // Down out of the way while he puts his gas mask on or takes it off.
         // And for good when he is brought down: the gun does not float there
@@ -560,7 +582,7 @@ public partial class FirstPersonView : MonoBehaviour
 
         if (show && held.weapon)
         {
-            GunParts.Of(held.model, held.grips).Legs = held.grips.fromAbove ? 0f : HeldActionRules.Ease(aimBlend);
+            GunParts.Of(held.model, held.grips).Legs = held.grips.fromAbove ? 0f : aimBlend;
         }
 
         if (show)
@@ -716,14 +738,15 @@ public partial class FirstPersonView : MonoBehaviour
         return swungShape;
     }
 
-    private float running, climbing, climbedY, climbedAt = -9f;
+    private float running, climbing, climbedY, climbedAt = -9f, vaulting;
+    private Vector3 vaultHand, vaultAhead = Vector3.forward;
 
     // Whatever his hands do comes first, and the gun is up again before the sprint lets
     // him shoot (WeaponData.sprintFireLockoutTime).
     private void UpdateCarry(float dt, HeldStance stance)
     {
         bool free = action == HeldAction.None && cookWeight <= 0f && aimBlend <= 0f;
-        bool runs = controller != null && controller.IsSprinting && controller.IsGrounded && body != null && new Vector2(body.velocity.x, body.velocity.z).magnitude > 2f;
+        bool runs = controller != null && controller.IsSprinting && (controller.IsGrounded || controller.IsVaulting) && body != null && new Vector2(body.velocity.x, body.velocity.z).magnitude > 2f;
 
         if (controller != null && (controller.IsClambering || controller.IsOnLadder && Mathf.Abs(transform.position.y - climbedY) > 0.4f * dt))
         {
@@ -734,6 +757,18 @@ public partial class FirstPersonView : MonoBehaviour
         bool climbs = Time.time - climbedAt < 0.25f;
         running = Mathf.MoveTowards(running, runs && free && !climbs ? 1f : 0f, dt / (runs ? 0.3f : 0.22f));
         climbing = Mathf.MoveTowards(climbing, climbs && free ? 1f : 0f, dt / 0.25f);
+
+        // One hand on the sandbags he goes over, the gun stays in the other.
+        bool over = false;
+
+        if (controller != null && free && controller.TryGetVaultHand(out Vector3 spot, out Vector3 ahead))
+        {
+            over = true;
+            vaultHand = spot;
+            vaultAhead = ahead;
+        }
+
+        vaulting = Mathf.MoveTowards(vaulting, over ? 1f : 0f, dt / (over ? 0.1f : 0.2f));
     }
 
     // Moved and turned in his view (up, right, clockwise). Shared with the editor's pictures.
@@ -744,6 +779,9 @@ public partial class FirstPersonView : MonoBehaviour
         angles = (gun ? new Vector3(9f, -34f, -12f) : stance == HeldStance.Pistol ? new Vector3(24f, -6f, 0f) : new Vector3(-7f, 0f, 0f)) * running
             + new Vector3(-24f, -10f, 0f) * climbing;
     }
+
+    // Over sandbags: a little down and tipped to the side of the hand that has it.
+    public static readonly Vector3 VaultShift = new Vector3(0.03f, -0.05f, -0.03f), VaultAngles = new Vector3(4f, -8f, -11f);
 
     // The bayonet levelled: from the right across his view, or the barrel would hide the blade.
     public static readonly Vector3 ChargeShift = new Vector3(0.05f, -0.03f, 0.04f), ChargeAngles = new Vector3(9f, -7f, -24f);
@@ -759,8 +797,9 @@ public partial class FirstPersonView : MonoBehaviour
         bool grounded = controller == null || controller.IsGrounded;
         float walk = controller != null ? Mathf.Max(0.5f, controller.walkSpeed) : 3f;
         bobPhase = (bobPhase + speed * dt / Mathf.Max(0.1f, stepLength) * Mathf.PI) % (Mathf.PI * 2f);
+        sprintShare = Mathf.MoveTowards(sprintShare, controller != null && controller.IsSprinting ? 1f : 0f, dt / 0.25f);
         bobWeight = Mathf.Lerp(bobWeight, grounded && speed > 0.3f ? Mathf.Clamp(speed / walk, 0f, 1.6f) : 0f, 1f - Mathf.Exp(-8f * dt));
-        float bob = bobWeight * still * (controller != null && controller.IsSprinting ? sprintBobScale : 1f);
+        float bob = bobWeight * still * Mathf.Lerp(1f, sprintBobScale, sprintShare);
         float side = Mathf.Sin(bobPhase);
         float dip = side * side;
 
@@ -787,9 +826,23 @@ public partial class FirstPersonView : MonoBehaviour
             Mathf.Clamp(-yawRate * swayShiftPerTurn, -swayMaxShift, swayMaxShift),
             Mathf.Clamp(pitchRate * swayShiftPerTurn, -swayMaxShift, swayMaxShift),
             0f) * still;
-        float k = 1f - Mathf.Exp(-swaySmoothing * dt);
-        swayAngles = Vector3.Lerp(swayAngles, swayAnglesTarget, k);
-        swayShift = Vector3.Lerp(swayShift, swayShiftTarget, k);
+
+        // Setting off it is left behind, stopping it goes on a little; and it tips the way he goes sideways.
+        Vector3 local = transform.InverseTransformDirection(velocity);
+        usualSpeed = Vector3.Lerp(usualSpeed, local, 1f - Mathf.Exp(-6f * dt));
+        Vector3 gained = Vector3.ClampMagnitude((local - usualSpeed) * lagPerSpeed, lagMost) * still;
+        swayAnglesTarget.z += Mathf.Clamp(local.x / walk, -1.4f, 1.4f) * leanDegrees * still;
+
+        swayPitch.Step(dt, swayFrequency, swayDamping, swayAnglesTarget.x);
+        swayYaw.Step(dt, swayFrequency, swayDamping, swayAnglesTarget.y);
+        swayRoll.Step(dt, swayFrequency, swayDamping, swayAnglesTarget.z);
+        swayAcross.Step(dt, swayFrequency, swayDamping, swayShiftTarget.x);
+        swayUp.Step(dt, swayFrequency, swayDamping, swayShiftTarget.y);
+        lagAcross.Step(dt, swayFrequency, swayDamping, -gained.x);
+        lagAlong.Step(dt, swayFrequency, swayDamping, -gained.z);
+        stepDown.Step(dt, FeelRules.HeadFrequency * 1.2f, FeelRules.HeadDamping);
+        Vector3 swayShift = new Vector3(swayAcross.at + lagAcross.at, swayUp.at + stepDown.at * stepDrop * still, lagAlong.at);
+        Vector3 swayAngles = new Vector3(swayPitch.at + stepDown.at * stepNod * still, swayYaw.at, swayRoll.at);
 
         // Landing: a dip that springs back.
         if (!grounded && body != null)
@@ -812,6 +865,15 @@ public partial class FirstPersonView : MonoBehaviour
 
         shift = new Vector3(side * bobSide * bob, -dip * bobHeight * bob + breath * 0.0012f * still + landOffset, 0f) + swayShift;
         angles = swayAngles + new Vector3(landOffset * 150f + Mathf.Sin(Time.time * 1.4f + 0.6f) * 0.2f * still, 0f, side * bobRollDegrees * bob);
+    }
+
+    // One foot comes down (FootstepAudio): the gun with it, and the bob is at its lowest just then.
+    public void Footfall()
+    {
+        float off = Mathf.Repeat(Mathf.PI * 0.5f - bobPhase + Mathf.PI * 0.5f, Mathf.PI) - Mathf.PI * 0.5f;
+        bobPhase += bobWeight < 0.1f ? off : off * 0.3f;
+        stepDown.Push(-(controller != null && controller.IsSprinting ? 1.6f : controller != null && controller.IsCrouching ? 0.5f : 1f),
+            FeelRules.HeadFrequency * 1.2f, FeelRules.HeadDamping);
     }
 
     // A thrown grenade leaves the hand until the next one comes up.

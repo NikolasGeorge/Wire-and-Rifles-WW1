@@ -30,7 +30,8 @@ public enum HeldAction : byte
     InjectMate,
     Whistle,     // the Officer's, up to his mouth
     Charge,      // the bayonet levelled, for as long as he runs; then into the man
-    Thrust
+    Thrust,
+    Mortar       // crouched at the trench mortar, for as long as he serves it (MortarGun has where his hands are)
 }
 
 public struct HeldPose
@@ -194,6 +195,7 @@ public static class HeldActionRules
             case HeldAction.Whistle:
             case HeldAction.Charge:
             case HeldAction.Thrust:
+            case HeldAction.Mortar:
             case HeldAction.Build: return Hands(action, Clamp01(t));
             default: return default;
         }
@@ -300,7 +302,7 @@ public static class HeldActionRules
     }
 
     public static bool IsHands(HeldAction action) => action >= HeldAction.Mask && action <= HeldAction.Revive
-        || action >= HeldAction.Build && action <= HeldAction.Thrust;
+        || action >= HeldAction.Build && action <= HeldAction.Mortar;
 
     // What his hands are busy with for a while: it is done at HandsDone of the
     // time, then they ease back.
@@ -315,6 +317,7 @@ public static class HeldActionRules
             : action == HeldAction.Whistle ? WhistleSeconds
             : action == HeldAction.Charge ? ChargeRules.Seconds + ChargeRules.Grace
             : action == HeldAction.Thrust ? ChargeRules.TakedownSeconds
+            : action == HeldAction.Mortar ? LongestServedSeconds
             : action == HeldAction.Revive ? ReviveSeconds : action == HeldAction.Build ? LongestWorkSeconds : GasRules.MaskSeconds;
         return done / HandsDone;
     }
@@ -329,6 +332,7 @@ public static class HeldActionRules
 
     private const float HandsUpSeconds = 0.3f;
     private const float LongestWorkSeconds = 240f;
+    private const float LongestServedSeconds = 7200f;
     public const float WorkBeatSeconds = 0.55f; // a blow and the sound it makes (FortificationBuilder)
     public const float WhistleSeconds = 1.2f; // up, one long blow (ProceduralAudio.Whistle), down
     public const float WhistleUp = 0.22f;     // seconds till it sounds
@@ -364,6 +368,7 @@ public static class HeldActionRules
                 stab.pitch += 4f * deep;
                 return stab;
 
+            case HeldAction.Mortar: return new HeldPose { reach = busy, bothReach = true };
             case HeldAction.BandageMate: return new HeldPose { reach = busy, bothReach = true, circle = seconds / 0.6f * 360f };
             case HeldAction.Build: return new HeldPose { reach = busy, circle = seconds / WorkBeatSeconds * 360f };
             default: return new HeldPose { reach = busy, circle = seconds / 1.1f * 360f };

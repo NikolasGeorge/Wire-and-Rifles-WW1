@@ -148,7 +148,7 @@ public sealed class SoldierStandIn
         SoldierLooks looks = SoldierLookRules.Get(man.Class, man.Seed, true);
         looks.Tool = man.DigTool;
         SoldierKit.Dress(clone, animator, loose, man.Team, looks, driver);
-        SoldierKit.FitMask(clone, loose, man.Team, animator, () => SoldierPoseRules.IsMasked(pose) || EliteRules.Get(man.Elite).GasProof);
+        SoldierKit.FitMask(clone, loose, man.Team, animator, () => EliteRules.MaskSeen(man.Elite, SoldierPoseRules.IsMasked(pose)));
 
         if (man.Elite != EliteKind.None)
         {

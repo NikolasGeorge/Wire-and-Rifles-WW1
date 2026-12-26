@@ -14,8 +14,8 @@ public partial class PlayerController : NetworkBehaviour
     public Camera playerCamera;
 
     [Header("Movement")]
-    public float walkSpeed = 3.15f;
-    public float sprintSpeed = 4.55f;
+    public float walkSpeed = 3.5f;
+    public float sprintSpeed = 6f;
     public float jumpHeight = 0.77f;
     public float gravity = -20f;
 
@@ -27,7 +27,7 @@ public partial class PlayerController : NetworkBehaviour
     [Range(0.3f, 0.9f)]
     public float crouchHeightMultiplier = 0.75f;
     [Range(0.1f, 1f)]
-    public float crouchSpeedMultiplier = 0.5f;
+    public float crouchSpeedMultiplier = 0.7143f; // 2.5 m/s
     public float crouchCameraLerpSpeed = 10f;
 
     [Header("Weapon Movement")]
@@ -86,6 +86,10 @@ public partial class PlayerController : NetworkBehaviour
     [Tooltip("F9 toggles a speedometer overlay for testing movement tuning.")]
     public bool speedometerEnabled;
     private float lastHorizontalSpeed;
+
+    // How he goes over the ground now, metres a second: it takes him a moment to set off, stop and
+    // turn round (MoveRules.Push).
+    private Vector3 pace;
 
     public bool SprintInputHeld => GameSettings.ToggleSprint ? sprintToggled : GameSettings.Held(GameAction.Sprint);
 
@@ -171,6 +175,7 @@ public partial class PlayerController : NetworkBehaviour
         }
 
         HandleMovement();
+        MoveHead();
 
         if (Keyboard.current.f9Key.wasPressedThisFrame && !ChatBox.BlocksInput)
         {
@@ -210,25 +215,23 @@ public partial class PlayerController : NetworkBehaviour
 
         float lookSpeed = LookSpeed;
 
+        // At his mortar he looks about without turning it, and goes round behind it as he does.
+        if (MortarCrew.Busy)
+        {
+            MortarCrew.Local.Look(mouseDelta * lookSpeed);
+            transform.rotation = MortarCrew.Local.Facing(transform.rotation);
+            pitch = Mathf.MoveTowards(pitch, MortarCrew.LooksDown, 90f * Time.deltaTime);
+            AimCamera();
+            return;
+        }
+
         float turn = mouseDelta.x * lookSpeed;
         transform.Rotate(Vector3.up * (BayonetCharge.Busy ? ChargeRules.Turn(turn, Time.deltaTime) : turn));
 
         pitch -= mouseDelta.y * lookSpeed;
         pitch = Mathf.Clamp(pitch, minPitch, maxPitch);
 
-        if (playerCamera != null)
-        {
-            // Suppression shake is applied as an offset here, where the
-            // camera rotation is authored from scratch each frame, so it
-            // sways the actual aim without ever compounding.
-            if (suppression == null)
-            {
-                suppression = GetComponent<PlayerSuppression>();
-            }
-
-            Vector3 shake = suppression != null ? suppression.CameraShakeEuler : Vector3.zero;
-            playerCamera.transform.localRotation = Quaternion.Euler(pitch + shake.x, shake.y, shake.z);
-        }
+        AimCamera();
     }
 
     private void HandleMovement()
@@ -250,6 +253,8 @@ public partial class PlayerController : NetworkBehaviour
         // A bayonet charge runs by itself; with the blade in his man he stands.
         BayonetCharge charge = BayonetCharge.Local;
         bool charging = charge != null && charge.Charging, rooted = charge != null && charge.Rooted;
+        bool serving = MortarCrew.Busy;
+        rooted |= serving;
 
         if (charging || rooted)
         {
@@ -263,18 +268,20 @@ public partial class PlayerController : NetworkBehaviour
 
         HandleCrouch(grounded);
 
+        // Nobody runs sideways or backwards (the user): forward, or forward and aside.
+        bool goesForward = currentMoveInput.y > 0.01f;
         bool wasSprinting = isSprinting;
         bool sprintInputHeld;
 
         if (GameSettings.ToggleSprint)
         {
-            // Tap to latch sprint; it drops when you stop moving or crouch.
+            // Tap to latch sprint; it drops when you stop going forward or crouch.
             if (GameSettings.Pressed(GameAction.Sprint))
             {
                 sprintToggled = !sprintToggled;
             }
 
-            if (!isMoving || isCrouching)
+            if (!goesForward || isCrouching)
             {
                 sprintToggled = false;
             }
@@ -287,7 +294,7 @@ public partial class PlayerController : NetworkBehaviour
             sprintInputHeld = GameSettings.Held(GameAction.Sprint);
         }
 
-        isSprinting = (charging || sprintInputHeld && (charge == null || !charge.Winded)) && isMoving && !isCrouching;
+        isSprinting = (charging || sprintInputHeld && (charge == null || !charge.Winded)) && goesForward && !isCrouching;
 
         if (wasSprinting && !isSprinting)
         {
@@ -339,15 +346,25 @@ public partial class PlayerController : NetworkBehaviour
         if (Climb(moveInput, moveDirection, grounded, walkSpeed, out Vector3 ladderMovement))
         {
             MoveBody(ladderMovement * Time.deltaTime, grounded);
-            lastHorizontalSpeed = new Vector3(ladderMovement.x, 0f, ladderMovement.z).magnitude;
+            pace = new Vector3(ladderMovement.x, 0f, ladderMovement.z);
+            lastHorizontalSpeed = pace.magnitude;
             return;
         }
 
         // Over the edge of a trench (PlayerController.Clamber.cs).
-        if (Clamber(grounded, out Vector3 overMovement))
+        if (!serving && Clamber(grounded, out Vector3 overMovement))
         {
             MoveBody(overMovement * Time.deltaTime, grounded);
+            pace = moveDirection * currentSpeed;
             lastHorizontalSpeed = new Vector3(overMovement.x, 0f, overMovement.z).magnitude;
+            return;
+        }
+
+        // Over sandbags (PlayerController.Vault.cs).
+        if (!charging && !rooted && Vault(grounded, moveInput, moveDirection, pace.magnitude, out Vector3 vaultMovement))
+        {
+            MoveBody(vaultMovement * Time.deltaTime, grounded);
+            lastHorizontalSpeed = new Vector3(vaultMovement.x, 0f, vaultMovement.z).magnitude;
             return;
         }
 
@@ -358,10 +375,28 @@ public partial class PlayerController : NetworkBehaviour
 
         verticalVelocity.y += gravity * Time.deltaTime;
 
-        Vector3 finalMovement = moveDirection * currentSpeed + LadderPush;
+        // With the blade in his man he stands at once, or he would run through him.
+        Vector3 wanted = moveDirection * currentSpeed;
+        (pace.x, pace.z) = rooted ? (0f, 0f) : MoveRules.Toward(pace.x, pace.z, wanted.x, wanted.z, Time.deltaTime);
+
+        if (serving)
+        {
+            pace = MortarCrew.Local.Step(transform.position);
+        }
+
+        Vector3 finalMovement = pace + LadderPush;
         finalMovement.y = verticalVelocity.y;
 
+        Vector3 stoodAt = transform.position;
         MoveBody(finalMovement * Time.deltaTime, grounded);
+
+        // Up against something: only what he still does along it counts, or he would hang on it for a
+        // moment as he turns away.
+        if ((characterController.collisionFlags & CollisionFlags.Sides) != 0 && Time.deltaTime > 0f)
+        {
+            Vector3 went = (transform.position - stoodAt) / Time.deltaTime;
+            pace = Vector3.ClampMagnitude(new Vector3(went.x, 0f, went.z), pace.magnitude);
+        }
 
         // His head hit something: down again at once, not when the jump is over.
         if (verticalVelocity.y > 0f && (characterController.collisionFlags & CollisionFlags.Above) != 0)
@@ -430,7 +465,7 @@ public partial class PlayerController : NetworkBehaviour
             }
         }
 
-        bool wantsCrouch = GameSettings.Held(GameAction.Crouch) && !BayonetCharge.Busy;
+        bool wantsCrouch = GameSettings.Held(GameAction.Crouch) && !BayonetCharge.Busy || MortarCrew.Busy;
 
         if (wantsCrouch && !isCrouching)
         {
@@ -454,7 +489,7 @@ public partial class PlayerController : NetworkBehaviour
                 : standCameraLocalY;
 
             Vector3 cameraLocal = playerCamera.transform.localPosition;
-            cameraLocal.y = Mathf.Lerp(cameraLocal.y - cameraLift, targetY, Time.deltaTime * crouchCameraLerpSpeed) + cameraLift;
+            cameraLocal.y = Mathf.Lerp(cameraLocal.y - cameraLift - headHeld, targetY, 1f - Mathf.Exp(-Time.deltaTime * crouchCameraLerpSpeed)) + cameraLift + headHeld;
             playerCamera.transform.localPosition = cameraLocal;
         }
     }
@@ -578,11 +613,7 @@ public partial class PlayerController : NetworkBehaviour
         pitch = Mathf.Clamp(pitch, minPitch, maxPitch);
 
         transform.Rotate(Vector3.up * yawKick);
-
-        if (playerCamera != null)
-        {
-            playerCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
-        }
+        AimCamera();
     }
 
     private void HandleCursor()

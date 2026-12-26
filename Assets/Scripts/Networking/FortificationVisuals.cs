@@ -14,6 +14,9 @@ public class FortificationVisuals : ScriptableObject
     [Tooltip("The same boxes shut: carried and thrown.")]
     public GameObject ammoShut;
     public GameObject medShut;
+    [Tooltip("The Support's trench mortar and its bomb in the air (SoldierAnimationSetup.FieldGear.cs)")]
+    public GameObject mortar;
+    public GameObject mortarBomb;
 
     [Header("Trench Furniture")]
     [Tooltip("Prop_Trench_Planks_02")]
@@ -83,6 +86,7 @@ public class FortificationVisuals : ScriptableObject
             case FortificationType.MakeshiftFloor: return makeshiftFloor;
             case FortificationType.FireStep: return fireStep;
             case FortificationType.Dugout: return dugout;
+            case FortificationType.Mortar: return mortar;
             default: return null;
         }
     }

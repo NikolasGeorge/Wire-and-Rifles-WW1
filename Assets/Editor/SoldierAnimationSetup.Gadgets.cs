@@ -200,7 +200,7 @@ public static partial class SoldierAnimationSetup
             FirstPersonView.Arms arms = FirstPersonView.Arms.Wrap(armsRoot);
             foreach (SkinnedMeshRenderer skin in armsRoot.GetComponentsInChildren<SkinnedMeshRenderer>()) skin.forceMatrixRecalculationPerRender = true;
             var held = new FirstPersonView.Held { model = shown.transform, grips = item.grips, stance = item.stance, weapon = false };
-            HeldPose pose = HeldActionRules.Evaluate(task, t);
+            HeldPose pose = t < 0f ? HeldActionRules.Cook : HeldActionRules.Evaluate(task, t); // below 0: wound up
             FirstPersonView.PlaceMotionRoot(motion, held, pose, Vector3.zero, Vector3.zero);
             SettleArms(arms, held.stance, held.grips.leftHand || Mathf.Max(pose.wrap, pose.reach) > 0f);
             FirstPersonView.PoseArms(arms, held, pose, cam.transform, 0.085f, 0.03f);

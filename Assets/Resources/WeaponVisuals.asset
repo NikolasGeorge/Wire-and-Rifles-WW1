@@ -5546,60 +5546,6 @@ MonoBehaviour:
     eyePoint: {x: 0, y: -0.0020338427, z: -0.066}
     leftHandPosition: {x: -0.07978236, y: -0.019284023, z: -0.030500246}
     leftHandEuler: {x: 1.1595227, y: 94.46884, z: 63.57297}
-  - id: Raider Club
-    model: {fileID: 925346021695200150, guid: 8db0d21ee826ac34f93748e5bd54df2c, type: 3}
-    stance: 2
-    gripPosition: {x: -0.009286023, y: 0.041464362, z: 0.02293605}
-    gripEuler: {x: 281.0583, y: 248.81776, z: 203.02948}
-    gripScale: 1.1272647
-    grips:
-      valid: 1
-      forward: {x: 0, y: 0, z: 1}
-      up: {x: 0, y: 1, z: 0}
-      rightGrip: {x: 0.00065543, y: -0.0023906406, z: 0.0001527618}
-      rightOffset: {x: 0.025000004, y: 0.000000033564042, z: -0.040937893}
-      rightEuler: {x: 357.7988, y: 266.0229, z: 259.8252}
-      leftHand: 0
-      leftGrip: {x: 0, y: 0, z: 0}
-      leftOffset: {x: 0, y: 0, z: 0}
-      leftEuler: {x: 0, y: 0, z: 0}
-      fromAbove: 0
-      bolt: 0
-      boltPoint: {x: 0, y: 0, z: 0}
-      load: 0
-      loadPoint: {x: 0, y: 0, z: 0}
-      loadOffset: {x: 0, y: 0, z: 0}
-      loadEuler: {x: 0, y: 0, z: 0}
-      loadPush: {x: 0, y: -1, z: 0}
-      cantMove: {x: -0.05, y: -0.035, z: -0.03}
-      cantTurn: {x: 12, y: 0, z: -24}
-      bayonet: 0
-      bayonetPoint: {x: 0, y: 0, z: 0}
-      bayonetModel: {fileID: 0}
-      boltPart: 
-      magPart: 
-      boltTravel: 0
-      loadTravel: 0
-      magTurn: 0
-      magAxis: {x: 0, y: 0, z: 0}
-      pumpPart: 
-      boltAxis: {x: 0, y: 0, z: 0}
-      round: {fileID: 0}
-      roundOffset: {x: 0, y: 0, z: 0}
-      roundEuler: {x: 0, y: 0, z: 0}
-      roundScale: 1
-      moving: []
-    fpPosition: {x: 0.08866678, y: -0.11376718, z: 0.29434133}
-    fpEuler: {x: 12.72528, y: 349.56973, z: 358.09396}
-    fpScale: 1.1272662
-    sheath: {fileID: 0}
-    stowPosition: {x: 0, y: 0, z: 0}
-    stowEuler: {x: 0, y: 0, z: 0}
-    stowScale: 1
-    toEyes: 0
-    eyePoint: {x: 0, y: 0, z: 0}
-    leftHandPosition: {x: 0, y: 0, z: 0}
-    leftHandEuler: {x: 0, y: 0, z: 0}
   - id: GrenadeSatchel
     model: {fileID: 2181448330614791799, guid: afbf17c6140968842a68576e5497e2e4, type: 3}
     stance: 4
@@ -5646,6 +5592,222 @@ MonoBehaviour:
     fpPosition: {x: 0.26347736, y: -0.505394, z: 0.40000018}
     fpEuler: {x: 0.000031952422, y: 269.99997, z: 0.000009005598}
     fpScale: 0.98218966
+    sheath: {fileID: 0}
+    stowPosition: {x: 0, y: 0, z: 0}
+    stowEuler: {x: 0, y: 0, z: 0}
+    stowScale: 1
+    toEyes: 0
+    eyePoint: {x: 0, y: 0, z: 0}
+    leftHandPosition: {x: 0, y: 0, z: 0}
+    leftHandEuler: {x: 0, y: 0, z: 0}
+  - id: Grenade.Bundle
+    model: {fileID: 817859958689047809, guid: 728d46c822c50df468ea39900bb94789, type: 3}
+    stance: 3
+    gripPosition: {x: 0.04642641, y: 0.051585786, z: 0.020009989}
+    gripEuler: {x: 355.69672, y: 1.4631554, z: 100.19624}
+    gripScale: 1.0752404
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.000000016927341, y: 0.050221283, z: -0.0000000072026642}
+      rightOffset: {x: -0.040937893, y: 0.000000022050472, z: -0.024999995}
+      rightEuler: {x: 357.79877, y: 356.0229, z: 259.8252}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      fromAbove: 0
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+      cantMove: {x: -0.05, y: -0.035, z: -0.03}
+      cantTurn: {x: 12, y: 0, z: -24}
+      bayonet: 0
+      bayonetPoint: {x: 0, y: 0, z: 0}
+      bayonetModel: {fileID: 0}
+      boltPart: 
+      magPart: 
+      boltTravel: 0
+      loadTravel: 0
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
+      pumpPart: 
+      boltAxis: {x: 0, y: 0, z: 0}
+      round: {fileID: 0}
+      roundOffset: {x: 0, y: 0, z: 0}
+      roundEuler: {x: 0, y: 0, z: 0}
+      roundScale: 1
+      moving: []
+    fpPosition: {x: 0.10941008, y: -0.22864306, z: 0.29110333}
+    fpEuler: {x: 322.9947, y: 258.04208, z: 344.06863}
+    fpScale: 1.0752418
+    sheath: {fileID: 0}
+    stowPosition: {x: 0, y: 0, z: 0}
+    stowEuler: {x: 0, y: 0, z: 0}
+    stowScale: 1
+    toEyes: 0
+    eyePoint: {x: 0, y: 0, z: 0}
+    leftHandPosition: {x: 0, y: 0, z: 0}
+    leftHandEuler: {x: 0, y: 0, z: 0}
+  - id: Raider Club
+    model: {fileID: 358094402545769484, guid: 936c186a81ba49342880d9f3bdcfaabc, type: 3}
+    stance: 2
+    gripPosition: {x: -0.2083125, y: 0.0058667324, z: 0.029957969}
+    gripEuler: {x: 10.167197, y: 272.2364, z: 274.37207}
+    gripScale: 1.0012122
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.0000000036312409, y: 0.00000011958572, z: -0.20475203}
+      rightOffset: {x: 0.040937904, y: -0.024999987, z: 0.000000016913416}
+      rightEuler: {x: 274.54474, y: 61.00475, z: 18.744028}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      fromAbove: 0
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+      cantMove: {x: -0.05, y: -0.035, z: -0.03}
+      cantTurn: {x: 12, y: 0, z: -24}
+      bayonet: 0
+      bayonetPoint: {x: 0, y: 0, z: 0}
+      bayonetModel: {fileID: 0}
+      boltPart: 
+      magPart: 
+      boltTravel: 0
+      loadTravel: 0
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
+      pumpPart: 
+      boltAxis: {x: 0, y: 0, z: 0}
+      round: {fileID: 0}
+      roundOffset: {x: 0, y: 0, z: 0}
+      roundEuler: {x: 0, y: 0, z: 0}
+      roundScale: 1
+      moving: []
+    fpPosition: {x: 0.22527125, y: -0.021398798, z: 0.4065131}
+    fpEuler: {x: 298.35934, y: 10.345772, z: 67.89202}
+    fpScale: 1.0012136
+    sheath: {fileID: 0}
+    stowPosition: {x: 0, y: 0, z: 0}
+    stowEuler: {x: 0, y: 0, z: 0}
+    stowScale: 1
+    toEyes: 0
+    eyePoint: {x: 0, y: 0, z: 0}
+    leftHandPosition: {x: 0, y: 0, z: 0}
+    leftHandEuler: {x: 0, y: 0, z: 0}
+  - id: Mortar
+    model: {fileID: 4687110023005196894, guid: 2e4052267971c554a8400daefdc5ee0a, type: 3}
+    stance: 4
+    gripPosition: {x: -0.033720125, y: 0.1941706, z: 0.028896157}
+    gripEuler: {x: 355.69672, y: 1.4631498, z: 190.19624}
+    gripScale: 0.7615885
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: -0.0000000069520163, y: 0.20175664, z: -0.022999965}
+      rightOffset: {x: 0.00000002734973, y: 0.040937886, z: -0.024999997}
+      rightEuler: {x: 356.02582, y: 2.20654, z: 169.67221}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      fromAbove: 0
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+      cantMove: {x: -0.05, y: -0.035, z: -0.03}
+      cantTurn: {x: 12, y: 0, z: -24}
+      bayonet: 0
+      bayonetPoint: {x: 0, y: 0, z: 0}
+      bayonetModel: {fileID: 0}
+      boltPart: 
+      magPart: 
+      boltTravel: 0
+      loadTravel: 0
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
+      pumpPart: 
+      boltAxis: {x: 0, y: 0, z: 0}
+      round: {fileID: 0}
+      roundOffset: {x: 0, y: 0, z: 0}
+      roundEuler: {x: 0, y: 0, z: 0}
+      roundScale: 1
+      moving: []
+    fpPosition: {x: 0.15748358, y: -0.29459378, z: 0.4}
+    fpEuler: {x: 0.000031952422, y: 269.99997, z: 0.000009005598}
+    fpScale: 0.7615895
+    sheath: {fileID: 0}
+    stowPosition: {x: 0, y: 0, z: 0}
+    stowEuler: {x: 0, y: 0, z: 0}
+    stowScale: 1
+    toEyes: 0
+    eyePoint: {x: 0, y: 0, z: 0}
+    leftHandPosition: {x: 0, y: 0, z: 0}
+    leftHandEuler: {x: 0, y: 0, z: 0}
+  - id: Grenade.Gas
+    model: {fileID: 7902595059638986815, guid: 6ef4615604dcc924093e6db4ac206452, type: 3}
+    stance: 3
+    gripPosition: {x: 0.058276884, y: 0.05143636, z: 0.03638952}
+    gripEuler: {x: 355.69672, y: 1.4631554, z: 100.19624}
+    gripScale: 1.0095648
+    grips:
+      valid: 1
+      forward: {x: 0, y: 0, z: 1}
+      up: {x: 0, y: 1, z: 0}
+      rightGrip: {x: 0.003369055, y: 0.06438412, z: -0.016461115}
+      rightOffset: {x: -0.040937893, y: 0.000000022050472, z: -0.024999995}
+      rightEuler: {x: 357.79877, y: 356.0229, z: 259.8252}
+      leftHand: 0
+      leftGrip: {x: 0, y: 0, z: 0}
+      leftOffset: {x: 0, y: 0, z: 0}
+      leftEuler: {x: 0, y: 0, z: 0}
+      fromAbove: 0
+      bolt: 0
+      boltPoint: {x: 0, y: 0, z: 0}
+      load: 0
+      loadPoint: {x: 0, y: 0, z: 0}
+      loadOffset: {x: 0, y: 0, z: 0}
+      loadEuler: {x: 0, y: 0, z: 0}
+      loadPush: {x: 0, y: -1, z: 0}
+      cantMove: {x: -0.05, y: -0.035, z: -0.03}
+      cantTurn: {x: 12, y: 0, z: -24}
+      bayonet: 0
+      bayonetPoint: {x: 0, y: 0, z: 0}
+      bayonetModel: {fileID: 0}
+      boltPart: 
+      magPart: 
+      boltTravel: 0
+      loadTravel: 0
+      magTurn: 0
+      magAxis: {x: 0, y: 0, z: 0}
+      pumpPart: 
+      boltAxis: {x: 0, y: 0, z: 0}
+      round: {fileID: 0}
+      roundOffset: {x: 0, y: 0, z: 0}
+      roundEuler: {x: 0, y: 0, z: 0}
+      roundScale: 1
+      moving: []
+    fpPosition: {x: 0.07409101, y: -0.17853633, z: 0.27342004}
+    fpEuler: {x: 358.14084, y: 259.98972, z: 347.2679}
+    fpScale: 1.0095661
     sheath: {fileID: 0}
     stowPosition: {x: 0, y: 0, z: 0}
     stowEuler: {x: 0, y: 0, z: 0}

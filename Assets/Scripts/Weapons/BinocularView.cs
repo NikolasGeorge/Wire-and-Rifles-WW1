@@ -76,7 +76,7 @@ public class BinocularView : MonoBehaviour
         }
 
         bool inHand = slots != null && (periscope ? slots.PeriscopeReady : slots.BinocularsReady);
-        SetRaised(inHand && WantsUp());
+        SetRaised(inHand && WantsUp() && !GasMask.BlocksSights());
 
         Camera view = rifle != null ? rifle.playerCamera : null;
 

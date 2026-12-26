@@ -584,7 +584,7 @@ public static partial class SoldierAnimationSetup
 
     // ---- Made and saved ----
 
-    private static readonly string[] Equipments = { "AmmoBox", "AmmoBox_Shut", "MedBox", "MedBox_Shut", "Toolbox", "Bandage", "Dressing", "Axe", "Glasses_Eng", "Glasses_Ger", "FlarePistol", "Whistle", "Morphine", "GrenadeSatchel", "FlareCandle" };
+    private static readonly string[] Equipments = { "AmmoBox", "AmmoBox_Shut", "MedBox", "MedBox_Shut", "Toolbox", "Bandage", "Dressing", "Axe", "Glasses_Eng", "Glasses_Ger", "FlarePistol", "Whistle", "Morphine", "GrenadeSatchel", "FlareCandle", "BundleGrenade", "GasGrenade", "RaiderClub", "RepairTool", "Mortar_Base", "Mortar_Tube", "Mortar_Bomb", "Heliograph" };
 
     private static Facets EquipmentShape(string name)
     {
@@ -602,6 +602,14 @@ public static partial class SoldierAnimationSetup
             case "Glasses_Ger": CentralGlassesParts(b); break;
             case "GrenadeSatchel": SatchelParts(b); break;
             case "FlareCandle": FlareCandleParts(b); break;
+            case "BundleGrenade": BundleParts(b); break;
+            case "GasGrenade": GasGrenadeParts(b); break;
+            case "RaiderClub": RaiderClubParts(b); break;
+            case "RepairTool": RepairToolParts(b); break;
+            case "Mortar_Base": MortarBaseParts(b); break;
+            case "Mortar_Tube": MortarTubeParts(b); break;
+            case "Mortar_Bomb": MortarBombParts(b); break;
+            case "Heliograph": HeliographParts(b); break;
             default:
                 // The three that were made already, with the paint they lacked.
                 var f = new Facets { kit = true };
@@ -675,7 +683,7 @@ public static partial class SoldierAnimationSetup
 
     private static readonly (string id, int slot)[] EquipmentHeld =
     {
-        ("AmmoCrate", 4), ("MedicalKit", 4), ("Toolbox", 4), ("Bandages", 5), (MedicDressing, 5), ("Axe", 5), ("Binoculars.Allied", 5), ("Binoculars.Central", 5), ("FlareGun", 4), ("Whistle", 4), ("Morphine", 6), (WeaponVisuals.Satchel, 5)
+        ("AmmoCrate", 4), ("MedicalKit", 4), ("Toolbox", 4), ("Bandages", 5), (MedicDressing, 5), ("Axe", 5), ("Binoculars.Allied", 5), ("Binoculars.Central", 5), ("FlareGun", 4), ("Whistle", 4), ("Morphine", 6), (WeaponVisuals.Satchel, 5), (BundleItem, 4), (GasItem, 2)
     };
 
     public static void EquipmentFromCommandLine() => EquipmentAnew(Equipments, EquipmentHeld, new StringBuilder("[Equipment]\n"));

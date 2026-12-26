@@ -8,13 +8,13 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: GasCloud
-  m_Shader: {fileID: 4800000, guid: e39a440218d60b944adbc73c3c905079, type: 3}
+  m_Shader: {fileID: 4800000, guid: d47739e5904d524469167cd5141c9aba, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
-  m_EnableInstancingVariants: 0
+  m_EnableInstancingVariants: 1
   m_DoubleSidedGI: 0
   m_CustomRenderQueue: -1
   stringTagMap: {}
@@ -22,15 +22,30 @@ Material:
   m_LockedProperties: 
   m_SavedProperties:
     serializedVersion: 3
-    m_TexEnvs: []
+    m_TexEnvs:
+    - _Noise:
+        m_Texture: {fileID: 11700000, guid: d0b9eacd1d2d5b542819b1b24566fd88, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _Billow: 5
+    - _Density: 0.6
     - _Edge: 0
+    - _Erode: 0.5
+    - _Flat: 1.5
     - _Opacity: 0.8
+    - _Relief: 1.2
+    - _Soft: 0.8
     - _Softness: 0.45
+    - _Tones: 0
+    - _Wisp: 2
+    - _WispShare: 0.3
     m_Colors:
+    - _Drift: {r: 0.25, g: 0.03, b: 0.12, a: 0.05}
     - _InsideColor: {r: 0.62, g: 0.63, b: 0.28, a: 1}
-    - _LightColor: {r: 0.74, g: 0.73, b: 0.33, a: 1}
-    - _ShadeColor: {r: 0.5, g: 0.52, b: 0.2, a: 1}
+    - _LightColor: {r: 0.76, g: 0.74, b: 0.38, a: 1}
+    - _MidColor: {r: 0.58, g: 0.59, b: 0.27, a: 1}
+    - _ShadeColor: {r: 0.36, g: 0.4, b: 0.17, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

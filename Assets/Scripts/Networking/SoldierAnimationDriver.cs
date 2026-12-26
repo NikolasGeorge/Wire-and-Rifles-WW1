@@ -124,7 +124,8 @@ public partial class SoldierAnimationDriver : MonoBehaviour
                 heldSlot = value;
                 PlaceProps();
 
-                if (Application.isPlaying)
+                // The melee key: the blow may be known here before the tool it is struck with.
+                if (Application.isPlaying && !(action == HeldAction.Swing && Time.time - actionStart < 0.3f))
                 {
                     StartAction(HeldAction.Draw, HeldActionRules.DrawSeconds);
                 }
@@ -730,7 +731,7 @@ public partial class SoldierAnimationDriver : MonoBehaviour
         ApplyAction(pose);
         RaiseToEyes();
         PlaceLeftHand(pose);
-        ApplyHands(pose);
+        if (!HoldMortar(pose)) ApplyHands(pose);
         MoveMask();
         ClimbLimbs();
     }
@@ -952,7 +953,21 @@ public partial class SoldierAnimationDriver : MonoBehaviour
             nextLookAt = Time.time + Random.Range(1.6f, 4.5f);
         }
 
-        float speed = free ? LookSpeed : LookSpeed * 4f;
+        MoveHead(free ? LookSpeed : LookSpeed * 4f);
+    }
+
+    // At something that caught his eye or ear, as far as a neck goes (a garrison man's).
+    public void LookTo(float degrees)
+    {
+        lookGoal = Mathf.Clamp(degrees, -FurthestLook, FurthestLook);
+        nextLookAt = Time.time + Random.Range(0.3f, 1f);
+        MoveHead(LookSpeed * 4f);
+    }
+
+    private const float FurthestLook = 65f;
+
+    private void MoveHead(float speed)
+    {
         float left = Mathf.Abs(lookGoal - LookYaw);
         LookYaw = Mathf.MoveTowards(LookYaw, lookGoal, speed * Mathf.Clamp(left / 12f, 0.25f, 1f) * Time.deltaTime);
     }
@@ -1077,7 +1092,7 @@ public partial class SoldierAnimationDriver : MonoBehaviour
     }
 
     // The gun in hand has a magazine that comes out.
-    private bool HeldMagazine => heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot && props[heldSlot] != null
+    public bool HeldMagazine => heldSlot >= 1 && heldSlot <= SoldierPoseRules.MaxSlot && props[heldSlot] != null
         && props[heldSlot].grips != null && props[heldSlot].grips.HasMagazine;
 
     private HeldPose CurrentPose()

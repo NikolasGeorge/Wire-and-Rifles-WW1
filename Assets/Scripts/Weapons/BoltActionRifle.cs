@@ -26,15 +26,11 @@ public partial class BoltActionRifle : NetworkBehaviour
     public Transform weaponHolder;
     public bool forceSprintPoseForTesting;
     public bool captureNormalPoseOnStart = true;
-    public bool keepWeaponLoweredDuringSprintLockout = true;
     public Vector3 normalWeaponLocalPosition;
     public Vector3 sprintWeaponLocalPosition = new Vector3(0.15f, -0.45f, 0.15f);
     public Vector3 normalWeaponLocalRotation;
     public Vector3 sprintWeaponLocalRotation = new Vector3(25f, -10f, 8f);
     public float weaponPoseMoveSpeed = 10f;
-
-    // Incoming-fire state for this player; widens spread while suppressed.
-    private PlayerSuppression suppression;
 
     [Tooltip("Scales how hard this weapon's near-misses suppress, on top of damage weighting.")]
     public float suppressionMultiplier = 1f;
@@ -50,12 +46,18 @@ public partial class BoltActionRifle : NetworkBehaviour
     public Vector3 aimWeaponLocalRotation = Vector3.zero;
     public float hipFieldOfView = 70f;
     public float aimFieldOfView = 45f;
-    public float aimMoveSpeed = 12f;
-    public float aimFovSpeed = 10f;
+
+    // How far the gun is up at his eye: the gun, the zoom and all its sway go by the one number, so that
+    // they arrive together. AimTime is the same without the easing.
+    public float AimBlend { get; private set; }
+    public float AimTime { get; private set; }
+    private float lowTime;          // down for running, the same way
+    private float throughScopeAt = -1f;
+    private float clickedAt = -1f;  // a click that has not been fired yet (FeelRules.ClickKept)
+
+    private bool HasScope => aimFieldOfView < 10f;
 
     private bool handlingDefaultsCaptured;
-    private float defaultAimMoveSpeed;
-    private float defaultAimFovSpeed;
     private float defaultWeaponPoseMoveSpeed;
     private float defaultRecoilPositionRecovery = 14f;
     private float defaultRecoilRotationRecovery = 16f;
@@ -142,10 +144,12 @@ public partial class BoltActionRifle : NetworkBehaviour
     private int classReserveAmmoOverride = -1;
 
     private PlayerNetworkHealth lifeHealth;
+    private PlayerSuppression suppression;
 
     private bool ShooterIsAlive => lifeHealth == null || lifeHealth.State == PlayerLifeState.Alive;
 
     private float deployTimer;
+    private bool braces; // aims a machine gun with his gas mask on: no sights, but he sets it up
 
     public bool IsDeployed => !requiresDeploySetup || deployTimer >= deploySetupTime;
 
@@ -176,8 +180,6 @@ public partial class BoltActionRifle : NetworkBehaviour
         if (!handlingDefaultsCaptured)
         {
             handlingDefaultsCaptured = true;
-            defaultAimMoveSpeed = aimMoveSpeed;
-            defaultAimFovSpeed = aimFovSpeed;
             defaultWeaponPoseMoveSpeed = weaponPoseMoveSpeed;
 
             if (weaponRecoil != null)
@@ -187,8 +189,6 @@ public partial class BoltActionRifle : NetworkBehaviour
             }
         }
 
-        aimMoveSpeed = profile.aimMoveSpeed > 0f ? profile.aimMoveSpeed : defaultAimMoveSpeed;
-        aimFovSpeed = profile.aimFovSpeed > 0f ? profile.aimFovSpeed : defaultAimFovSpeed;
         weaponPoseMoveSpeed = profile.weaponPoseMoveSpeed > 0f ? profile.weaponPoseMoveSpeed : defaultWeaponPoseMoveSpeed;
 
         weaponData = Instantiate(weaponData);
@@ -384,8 +384,7 @@ public partial class BoltActionRifle : NetworkBehaviour
 
             if (playerController != null)
             {
-                moving = AccuracyRules.MovingShare(playerController.IsMoving,
-                    playerController.IsCrouching, GasMask.Local != null && GasMask.Local.Worn);
+                moving = AccuracyRules.MovingShare(playerController.IsMoving, playerController.IsCrouching);
                 inaccuracy += weaponData.movingInaccuracyPenalty * moving;
 
                 if (!playerController.IsGrounded)
@@ -400,7 +399,7 @@ public partial class BoltActionRifle : NetworkBehaviour
             // Held low by its handle it is fired from the hip, aimed or not.
             if (ShootsLikeIt)
             {
-                inaccuracy = like.Spread(fromTheHip ? 0f : aimAccuracy01, moving, spreadGrown, DeployBonusActive && !fromTheHip)
+                inaccuracy = like.Spread(fromTheHip ? 0f : aimAccuracy01, moving, spreadGrown, DeployBonusActive && !fromTheHip, Pinned)
                     + (playerController != null && !playerController.IsGrounded ? weaponData.airborneInaccuracyPenalty : 0f);
             }
 
@@ -415,14 +414,22 @@ public partial class BoltActionRifle : NetworkBehaviour
                 inaccuracy *= deployedSpreadMultiplier;
             }
 
-            // Being shot at makes you shoot worse. Added rather than scaled
-            // so it still bites a fully-settled ADS shot.
-            if (suppression != null)
+            // Being shot at: Battlefield 1's guns have it in their own spread.
+            return ShootsLikeIt ? inaccuracy : inaccuracy + Pinned.MinSpread;
+        }
+    }
+
+    // What being shot at does to this gun now (SuppressionRules).
+    private SuppressionRules.Penalty Pinned
+    {
+        get
+        {
+            if (suppression == null)
             {
-                inaccuracy += suppression.InaccuracyPenalty;
+                suppression = GetComponentInParent<PlayerSuppression>(); // put on as he comes in, maybe after this gun woke up
             }
 
-            return inaccuracy;
+            return suppression != null ? SuppressionRules.On(Weapon, suppression.PenaltyShare) : default;
         }
     }
 
@@ -449,7 +456,6 @@ public partial class BoltActionRifle : NetworkBehaviour
             shooterTeam = GetComponentInParent<PlayerTeam>();
         }
 
-        suppression = GetComponentInParent<PlayerSuppression>();
         lifeHealth = GetComponent<PlayerNetworkHealth>();
 
         if (audioSource == null)
@@ -494,6 +500,14 @@ public partial class BoltActionRifle : NetworkBehaviour
     private void OnDisable()
     {
         flameHeld = 0f;
+        AimBlend = AimTime = lowTime = 0f;
+        clickedAt = -1f;
+        LetKickCome();
+
+        if (playerCamera != null)
+        {
+            playerCamera.fieldOfView = HipFieldOfView;
+        }
 
         if (playerController != null)
         {
@@ -508,11 +522,6 @@ public partial class BoltActionRifle : NetworkBehaviour
         isAiming = false;
         flameHeld = 0f;
         adsToggleState = false;
-
-        if (playerCamera != null)
-        {
-            playerCamera.fieldOfView = HipFieldOfView;
-        }
 
         if (playerController != null)
         {
@@ -536,6 +545,7 @@ public partial class BoltActionRifle : NetworkBehaviour
         if (!IsOwner || !ShooterIsAlive)
         {
             flameHeld = 0f;
+            LetKickCome();
             if (!IsOwner && Burns) ShowOthersCharge();
             return;
         }
@@ -544,12 +554,11 @@ public partial class BoltActionRifle : NetworkBehaviour
 
         if (ShootsLikeIt && spreadGrown != 0f && Time.time - lastShotTime > weaponData.boltCycleTime + 0.02f)
         {
-            spreadGrown = Mathf.MoveTowards(spreadGrown, 0f, like.Close * Time.deltaTime);
+            spreadGrown = Mathf.MoveTowards(spreadGrown, 0f, like.Close * (1f + Pinned.Close) * Time.deltaTime);
         }
 
         UpdateAiming();
         HandleAimPoseTuning();
-        UpdateWeaponSprintPose();
 
         // Nobody loads while he runs: not begun, and not gone on with either.
         if (isReloading && playerController != null && playerController.IsSprinting)
@@ -561,7 +570,7 @@ public partial class BoltActionRifle : NetworkBehaviour
         if (requiresDeploySetup)
         {
             bool movingBreaksDeploy = playerController != null && playerController.IsMoving;
-            deployTimer = isAiming && !movingBreaksDeploy ? deployTimer + Time.deltaTime : 0f;
+            deployTimer = (isAiming || braces) && !movingBreaksDeploy ? deployTimer + Time.deltaTime : 0f;
         }
 
         if (Mouse.current == null || Keyboard.current == null || weaponData == null)
@@ -572,26 +581,45 @@ public partial class BoltActionRifle : NetworkBehaviour
         if (PauseMenu.IsOpen || FortificationBuilder.MenuOpen || ChatBox.BlocksInput || SpawnSwoop.IsPlaying || GasMask.HandsBusy)
         {
             flameHeld = 0f;
+            LetKickCome();
             return;
         }
+
+        UpdateBothBarrels();
 
         if (Burns)
         {
             UpdateFlameCharge();
         }
 
+        if (Mouse.current.leftButton.wasPressedThisFrame)
+        {
+            clickedAt = Time.time;
+        }
+
         bool firePressed = fireMode == WeaponFireMode.Automatic
             ? Mouse.current.leftButton.isPressed
-            : Mouse.current.leftButton.wasPressedThisFrame;
+            : clickedAt >= 0f && Time.time - clickedAt <= FeelRules.ClickKept;
 
-        if (firePressed)
+        // Only the bolt and coming out of a run are waited for; anything else has had its answer.
+        if (firePressed && !TryFire() && !isCyclingBolt && !IsSprintFireLocked)
         {
-            TryFire();
+            clickedAt = -1f;
         }
 
         if (GameSettings.Pressed(GameAction.Reload) || ShouldReloadByItself)
         {
             TryReload();
+        }
+    }
+
+    // After WeaponRecoil, so that the gun kicks in the very frame it is fired in; FirstPersonView's own
+    // LateUpdate, which puts the hands on it, comes later.
+    private void LateUpdate()
+    {
+        if (IsOwner && ShooterIsAlive)
+        {
+            UpdateWeaponSprintPose();
         }
     }
 
@@ -626,7 +654,7 @@ public partial class BoltActionRifle : NetworkBehaviour
         {
             isAiming = false;
             aimAccuracy01 = 0f;
-            UpdateCameraFov(false);
+            RaiseGun(false);
             ApplyAimMoveSpeedPenalty(false);
             return;
         }
@@ -651,12 +679,14 @@ public partial class BoltActionRifle : NetworkBehaviour
 
         bool blockedBySprint = IsSprintFireLocked && !canAimDuringSprintLockout;
 
-        isAiming = aimInputActive && !blockedBySprint && !isReloading && !GasMask.HandsBusy
+        bool wantsTo = aimInputActive && !blockedBySprint && !isReloading && !GasMask.HandsBusy
             && !PauseMenu.IsOpen && !FortificationBuilder.MenuOpen;
+        braces = wantsTo && requiresDeploySetup && GasMask.On;
+        isAiming = wantsTo && !braces && !GasMask.BlocksSights();
 
         // Keep the toggle latch in sync when aiming is force-broken, so the
         // next right-click always turns ADS on rather than off.
-        if (!isAiming)
+        if (!isAiming && !braces)
         {
             adsToggleState = false;
         }
@@ -676,8 +706,22 @@ public partial class BoltActionRifle : NetworkBehaviour
             aimAccuracy01 = Mathf.MoveTowards(aimAccuracy01, targetAimAccuracy, Time.deltaTime / buildTime);
         }
 
-        UpdateCameraFov(isAiming);
+        RaiseGun(isAiming);
         ApplyAimMoveSpeedPenalty(isAiming);
+    }
+
+    private void RaiseGun(bool aiming)
+    {
+        float seconds = FeelRules.AimSeconds(weaponData != null ? weaponData.aimAccuracyBuildTime : 0.2f, HasScope);
+        AimTime = Mathf.MoveTowards(AimTime, aiming ? 1f : 0f, Time.deltaTime / seconds);
+        AimBlend = FeelRules.Raise(AimTime);
+
+        if (weaponRecoil != null)
+        {
+            weaponRecoil.Aimed = AimBlend;
+        }
+
+        UpdateCameraFov(aiming);
     }
 
     private void ApplyAimMoveSpeedPenalty(bool aiming)
@@ -709,8 +753,18 @@ public partial class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        float targetFov = aiming ? aimFieldOfView : HipFieldOfView;
-        playerCamera.fieldOfView = Mathf.Lerp(playerCamera.fieldOfView, targetFov, Time.deltaTime * aimFovSpeed);
+        bool through = HasScope && aiming && AimTime >= 1f;
+
+        if (!through)
+        {
+            throughScopeAt = -1f;
+            playerCamera.fieldOfView = Mathf.Lerp(HipFieldOfView, HasScope ? HipFieldOfView * FeelRules.ScopeLeansIn : aimFieldOfView, AimBlend);
+        }
+        else
+        {
+            if (throughScopeAt < 0f) throughScopeAt = Time.time;
+            playerCamera.fieldOfView = FeelRules.ScopeView(aimFieldOfView, Time.time - throughScopeAt);
+        }
 
         if (playerController != null)
         {
@@ -726,79 +780,89 @@ public partial class BoltActionRifle : NetworkBehaviour
             return;
         }
 
-        bool shouldLowerWeapon = forceSprintPoseForTesting;
+        // Up again while he may not fire yet after a run: it is there the moment he may.
+        bool runs = forceSprintPoseForTesting || (playerController != null && playerController.IsSprinting);
+        float seconds = runs || weaponData == null ? 2.5f / Mathf.Max(0.1f, weaponPoseMoveSpeed) : Mathf.Max(0.05f, weaponData.sprintFireLockoutTime);
+        lowTime = Mathf.MoveTowards(lowTime, runs ? 1f : 0f, Time.deltaTime / seconds);
 
-        if (playerController != null)
+        float low = FeelRules.Raise(lowTime);
+        Vector3 position = Vector3.Lerp(Vector3.Lerp(normalWeaponLocalPosition, sprintWeaponLocalPosition, low), aimWeaponLocalPosition, AimBlend);
+        Quaternion rotation = Quaternion.Slerp(Quaternion.Slerp(Quaternion.Euler(normalWeaponLocalRotation), Quaternion.Euler(sprintWeaponLocalRotation), low),
+            Quaternion.Euler(aimWeaponLocalRotation), AimBlend);
+
+        if (weaponRecoil != null)
         {
-            if (playerController.IsSprinting)
-            {
-                shouldLowerWeapon = true;
-            }
-            else if (keepWeaponLoweredDuringSprintLockout && IsSprintFireLocked && !isAiming)
-            {
-                shouldLowerWeapon = true;
-            }
+            position += weaponRecoil.PositionOffset;
+            rotation *= Quaternion.Euler(weaponRecoil.RotationOffset);
         }
 
-        Vector3 basePosition;
-        Vector3 baseRotation;
-
-        if (shouldLowerWeapon)
-        {
-            basePosition = sprintWeaponLocalPosition;
-            baseRotation = sprintWeaponLocalRotation;
-        }
-        else if (isAiming)
-        {
-            basePosition = aimWeaponLocalPosition;
-            baseRotation = aimWeaponLocalRotation;
-        }
-        else
-        {
-            basePosition = normalWeaponLocalPosition;
-            baseRotation = normalWeaponLocalRotation;
-        }
-
-        Vector3 recoilPositionOffset = weaponRecoil != null ? weaponRecoil.PositionOffset : Vector3.zero;
-        Vector3 recoilRotationOffset = weaponRecoil != null ? weaponRecoil.RotationOffset : Vector3.zero;
-
-        Vector3 targetPosition = basePosition + recoilPositionOffset;
-        Quaternion targetRotation = Quaternion.Euler(baseRotation + recoilRotationOffset);
-
-        float moveSpeed = isAiming ? aimMoveSpeed : weaponPoseMoveSpeed;
-
-        weaponHolder.localPosition = Vector3.Lerp(weaponHolder.localPosition, targetPosition, Time.deltaTime * moveSpeed);
-        weaponHolder.localRotation = Quaternion.Slerp(weaponHolder.localRotation, targetRotation, Time.deltaTime * moveSpeed);
+        weaponHolder.localPosition = position;
+        weaponHolder.localRotation = rotation;
     }
 
-    private void TryFire()
+    // ---- Both barrels (the user: held down, "to negate the recoil but dump ammo") ----
+
+    private float otherBarrelAt = -1f; // when it goes off if he still holds the button; under 0 = it does not
+
+    private void UpdateBothBarrels()
+    {
+        if (otherBarrelAt < 0f)
+        {
+            return;
+        }
+
+        if (!Mouse.current.leftButton.isPressed || !WeaponProfiles.HasTwoBarrels(Weapon) || currentAmmo <= 0 || isReloading)
+        {
+            LetKickCome();
+        }
+        else if (Time.time >= otherBarrelAt)
+        {
+            if (weaponRecoil != null) weaponRecoil.ForgetKick();
+            LetKickCome();
+            TryFire(true);
+        }
+    }
+
+    private void LetKickCome()
+    {
+        otherBarrelAt = -1f;
+        if (weaponRecoil != null) weaponRecoil.HeldBack = false;
+    }
+
+    // Has he fired? other: the second barrel, on the heels of the first.
+    private bool TryFire(bool other = false)
     {
         if (isReloading)
         {
-            Debug.Log("Cannot fire while reloading.");
-            return;
+            return false;
         }
 
-        if (isCyclingBolt || (fireMode == WeaponFireMode.Automatic && Time.time < nextAutomaticShotAt))
+        if ((isCyclingBolt && !other) || (fireMode == WeaponFireMode.Automatic && Time.time < nextAutomaticShotAt))
         {
-            return;
+            return false;
         }
 
         if (!CanFireAfterSprint())
         {
-            Debug.Log("Cannot fire while sprinting or recovering from sprint.");
-            return;
+            return false;
         }
 
         if (currentAmmo <= 0)
         {
             TryReload();
-            return;
+            return false;
         }
 
+        clickedAt = -1f;
         Fire();
         currentAmmo--;
         emptiedAt = Time.time;
+
+        if (!other && currentAmmo > 0 && weaponRecoil != null && WeaponProfiles.HasTwoBarrels(Weapon) && Mouse.current.leftButton.isPressed)
+        {
+            otherBarrelAt = Time.time + FeelRules.BothBarrelsAfter;
+            weaponRecoil.HeldBack = true;
+        }
 
         Debug.Log("Ammo: " + currentAmmo + "/" + reserveAmmo);
 
@@ -826,6 +890,8 @@ public partial class BoltActionRifle : NetworkBehaviour
         {
             StartCoroutine(PumpSound());
         }
+
+        return true;
     }
 
     private bool CanFireAfterSprint()
@@ -844,9 +910,8 @@ public partial class BoltActionRifle : NetworkBehaviour
 
         if (ShootsLikeIt)
         {
-            float moving = playerController == null ? 0f : AccuracyRules.MovingShare(playerController.IsMoving,
-                playerController.IsCrouching, GasMask.Local != null && GasMask.Local.Worn);
-            spreadGrown = DeployBonusActive && !fromTheHip ? 0f : like.Grow(fromTheHip ? 0f : aimAccuracy01, moving, spreadGrown, burstBegins);
+            float moving = playerController == null ? 0f : AccuracyRules.MovingShare(playerController.IsMoving, playerController.IsCrouching);
+            spreadGrown = DeployBonusActive && !fromTheHip ? 0f : like.Grow(fromTheHip ? 0f : aimAccuracy01, moving, spreadGrown, burstBegins, Pinned);
         }
 
         if (!Burns)
@@ -868,6 +933,7 @@ public partial class BoltActionRifle : NetworkBehaviour
             float recoilMultiplier = weaponRecoil.GetRecoilMultiplier(isAiming);
 
             float steadied = DeployBonusActive ? deployedRecoilMultiplier : 1f;
+            weaponRecoil.Pinned = Pinned;
             weaponRecoil.ApplyRecoil(recoilMultiplier * steadied, steadied);
         }
 
@@ -1759,6 +1825,14 @@ public partial class BoltActionRifle : NetworkBehaviour
     // part: from SoldierHitboxes.Raycast.
     private void GetHitboxInfo(Collider hitCollider, BodyPart part, out float damageMultiplier, out bool isHeadshot)
     {
+        // An elite's helmet, mask or hood, past the hitbox of the head inside it.
+        if (part == BodyPart.Head && !BotClient.Running)
+        {
+            damageMultiplier = WeaponProfiles.HeadTimes(Weapon, headshotDamageMultiplier);
+            isHeadshot = true;
+            return;
+        }
+
         // Bots score no headshots.
         if (part != BodyPart.None || BotClient.Running)
         {
@@ -2000,9 +2074,10 @@ public partial class BoltActionRifle : NetworkBehaviour
         PlayerNetworkSetup setup = GetComponent<PlayerNetworkSetup>();
         Team team = setup != null ? setup.AssignedTeam : (shooterTeam != null ? shooterTeam.team : Team.Neutral);
 
-        bool breaks = Weapon == WeaponId.TankGewehr;
-        FortificationManager.Instance.ServerDamageStructureDirect(structureId, breaks ? damage * EliteRules.TankGewehrOnWalls : damage,
-            breaks ? DamageType.Explosive : Burns ? DamageType.Fire : DamageType.Bullet, team, setup);
+        // A heavy round is still a bullet: sandbags and earth take most of it, as of any other.
+        bool heavy = Weapon == WeaponId.TankGewehr;
+        FortificationManager.Instance.ServerDamageStructureDirect(structureId, heavy ? damage * EliteRules.TankGewehrOnWalls : damage,
+            DamageRules.Of(Weapon), team, setup);
     }
 
     // How this weapon throws the man it kills.
@@ -2036,8 +2111,7 @@ public partial class BoltActionRifle : NetworkBehaviour
             yield break;
         }
 
-        // Body pellets take range falloff; head pellets do not. Some elites wear armour
-        // on their heads.
+        // Body pellets take range falloff; head pellets do not. 
         bool isHeadshot = headHits > 0;
         EliteKind struck = targetObject.TryGetComponent(out PlayerNetworkSetup struckSetup) ? struckSetup.Elite : EliteKind.None;
         float finalDamage = DamageOf(charged, shotDistance, false) * bodyMultiplier
@@ -2060,7 +2134,8 @@ public partial class BoltActionRifle : NetworkBehaviour
             bool wasAlive = playerHealth.State == PlayerLifeState.Alive;
             if (Burns) playerHealth.ServerIgnite(EliteRules.FlameBurnPerSecond, EliteRules.FlameBurnSeconds, GetComponent<PlayerNetworkSetup>());
             playerHealth.ServerNotePush(SoldierRagdoll.PushFor(PushOf(isHeadshot, charged), impactPoint - shotOrigin, PushStrength(shotDistance, isHeadshot, finalDamage, charged)), isHeadshot);
-            killedTarget = playerHealth.ServerTakeDamage(finalDamage, shotOrigin, GetComponent<PlayerNetworkSetup>(), weaponName);
+            killedTarget = playerHealth.ServerTakeDamage(finalDamage, shotOrigin, GetComponent<PlayerNetworkSetup>(), weaponName, DamageRules.Of(Weapon));
+            finalDamage = playerHealth.ServerLanded;
             helmetOff = PlayerNetworkSetup.HelmetComesOff(isHeadshot, wasAlive, killedTarget, playerHealth.State);
         }
         else
@@ -2175,7 +2250,7 @@ public partial class BoltActionRifle : NetworkBehaviour
         }
 
         float finalDamage = DamageOf(charged, shotDistance, false) * bodyMultiplier
-            + DamageOf(charged, shotDistance, true) * WeaponProfiles.HeadTimes(Weapon, headshotDamageMultiplier) * headHits;
+            + DamageOf(charged, shotDistance, true) * EliteRules.HeadMultiplier(garrison.EliteAt(post), WeaponProfiles.HeadTimes(Weapon, headshotDamageMultiplier)) * headHits;
         PlayerNetworkSetup setup = GetComponent<PlayerNetworkSetup>();
         Team team = setup != null ? setup.AssignedTeam : (shooterTeam != null ? shooterTeam.team : Team.Neutral);
 
@@ -2188,7 +2263,7 @@ public partial class BoltActionRifle : NetworkBehaviour
         }
 
 
-        if (!garrison.ServerDamagePost(post, finalDamage, team, out bool killed, push, headHits > 0))
+        if (!garrison.ServerDamagePost(post, finalDamage, team, out bool killed, DamageRules.Of(Weapon), transform.position, push, headHits > 0))
         {
             yield break;
         }
@@ -2200,7 +2275,7 @@ public partial class BoltActionRifle : NetworkBehaviour
 
         if (shooter != null && shooter.IsActive)
         {
-            TargetHitConfirmed(shooter, finalDamage, killed, headHits > 0);
+            TargetHitConfirmed(shooter, garrison.ServerLanded, killed, headHits > 0);
         }
     }
 
@@ -2278,6 +2353,7 @@ public partial class BoltActionRifle : NetworkBehaviour
         float travelTime = GetBulletTravelTime(Vector3.Distance(shotStartPoint, shotEndPoint));
 
         Tracer.Show(shotStartPoint, shotEndPoint, travelTime);
+        BulletCrack.Pass(shotStartPoint, shotEndPoint, travelTime, FlameSide);
         ShowHoles(shotStartPoint, shotEndPoint);
 
         StartCoroutine(RemoteImpactAfterTravel(shotStartPoint, shotEndPoint, didHit, hitNormal, travelTime));
@@ -2388,11 +2464,11 @@ public partial class BoltActionRifle : NetworkBehaviour
 
         string message = null;
 
-        if (isAiming && !IsDeployed)
+        if ((isAiming || braces) && !IsDeployed)
         {
             message = fromTheHip ? null : "DEPLOYING... " + Mathf.CeilToInt((deploySetupTime - deployTimer) * 10f) / 10f + "s";
         }
-        else if (isAiming && DeployBonusActive)
+        else if ((isAiming || braces) && DeployBonusActive)
         {
             message = fromTheHip ? "STEADY" : "DEPLOYED";
         }

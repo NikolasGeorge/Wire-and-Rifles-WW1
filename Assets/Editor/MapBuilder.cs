@@ -534,6 +534,7 @@ public static partial class MapBuilder
         CheckCoveredWays();
         PlaceGarrison(scene, root.transform);
         CheckEliteKits(root.transform);
+        PlaceFlags();
 
         report.AppendLine("Existing pack objects given colliders: " + fixedExisting);
         EditorSceneManager.MarkSceneDirty(scene);
@@ -927,7 +928,7 @@ public static partial class MapBuilder
         {
             // Not the ambience either: its cloud dome has bounds 100 km
             // wide and would fill the whole map.
-            if (root.name == RootName || root.name == "Old Practice Range (disabled)" || root.name == AmbienceSetup.RootName
+            if (root.name == RootName || root.name == "Old Practice Range (disabled)" || root.name == AmbienceSetup.RootName || root.name == FlagsRootName
                 || !root.activeInHierarchy || root.GetComponentInChildren<Terrain>() != null)
             {
                 continue;

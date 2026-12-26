@@ -634,6 +634,55 @@ public partial class ClassSelectHud : MonoBehaviour
         }
 
         DrawDugouts(zones, dugout);
+        DrawMortarThatKilledHim();
+    }
+
+    // For a few seconds, right where it was fired from; nothing to click on.
+    private void DrawMortarThatKilledHim()
+    {
+        if (Event.current.type != EventType.Repaint || FortificationManager.Instance == null
+            || !FortificationManager.Instance.MortarSeen(out Vector3 stood, out float shows))
+        {
+            return;
+        }
+
+        Vector3 screen = fallbackCamera.WorldToScreenPoint(stood);
+
+        if (screen.z <= 0f)
+        {
+            return;
+        }
+
+        const float wide = 30f;
+        Vector2 at = new Vector2(screen.x, Screen.height - screen.y) / GuiScale.Factor;
+        Rect Round(float across) => new Rect(at.x - across * 0.5f, at.y - across * 0.5f, across, across);
+
+        // A ring that runs out from it, over and over, to be found at once.
+        float beat = Mathf.Repeat(Time.unscaledTime, 1.2f) / 1.2f;
+        GUI.color = new Color(0.95f, 0.2f, 0.12f, 0.45f * (1f - beat) * shows);
+        GUI.DrawTexture(Round(wide * (1f + 1.6f * beat)), DiscTexture());
+        GUI.color = new Color(1f, 1f, 1f, shows);
+        GUI.DrawTexture(Round(wide + 5f), DiscTexture());
+        GUI.color = new Color(0.78f, 0.14f, 0.1f, shows);
+        GUI.DrawTexture(Round(wide), DiscTexture());
+
+        // A plate, a tube that leans, a bomb over it.
+        GUI.color = new Color(1f, 1f, 1f, shows);
+        GUI.DrawTexture(new Rect(at.x - 9f, at.y + 6f, 15f, 3f), Texture2D.whiteTexture);
+        Matrix4x4 straight = GUI.matrix;
+        Vector3 foot = new Vector3(at.x - 3f, at.y + 6f, 0f);
+        GUI.matrix = straight * Matrix4x4.TRS(foot, Quaternion.Euler(0f, 0f, 35f), Vector3.one);
+        GUI.DrawTexture(new Rect(-2.5f, -11f, 5f, 11f), Texture2D.whiteTexture);
+        GUI.matrix = straight;
+        GUI.DrawTexture(new Rect(at.x + 4f, at.y - 11f, 6f, 6f), DiscTexture());
+        GUI.color = Color.white;
+
+        GUIStyle style = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false };
+        var words = new Rect(at.x - 110f, at.y + wide * 0.5f + 4f, 220f, 18f);
+        style.normal.textColor = new Color(0f, 0f, 0f, 0.8f * shows);
+        GUI.Label(new Rect(words.x + 1f, words.y + 1f, words.width, words.height), "THIS MORTAR KILLED YOU", style);
+        style.normal.textColor = new Color(1f, 0.75f, 0.68f, shows);
+        GUI.Label(words, "THIS MORTAR KILLED YOU", style);
     }
 
     // Where DEPLOY puts him right now: an index into zones, or
@@ -743,7 +792,7 @@ public partial class ClassSelectHud : MonoBehaviour
                 break;
 
             case 2:
-                loadout.grenade = LoadoutData.AssaultGrenadePool[optionIndex];
+                loadout.grenade = LoadoutData.GetGrenadePool(selectedClass)[optionIndex];
                 break;
 
             case 3:

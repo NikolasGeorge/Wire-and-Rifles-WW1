@@ -95,6 +95,12 @@ Shader "Wire and Warfare/Smoke Puff"
             Cull Off
             ZWrite On
             Blend Off
+            Stencil
+            {
+                Ref 2
+                WriteMask 2
+                Pass Replace // the gas goes by its depth there (GasLayer)
+            }
 
             HLSLPROGRAM
             #pragma vertex Vert

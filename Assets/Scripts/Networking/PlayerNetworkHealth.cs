@@ -113,6 +113,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
     public bool IsDowned => State == PlayerLifeState.Downed;
     public bool IsDead => State == PlayerLifeState.Dead;
     public float CurrentHealth => syncHealth.Value;
+    public bool IsWhole => syncHealth.Value >= maxHealth;
     public float BleedOutRemaining => syncBleedOut.Value;
     public float BleedOutProgress01 => bleedOutTime <= 0f ? 0f : Mathf.Clamp01(syncBleedOut.Value / bleedOutTime);
     public float DownedElapsed => IsDowned ? Mathf.Max(0f, bleedOutTime - syncBleedOut.Value) : 0f;
@@ -292,10 +293,11 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
     // Damage with a known origin, so the victim can be shown where it came
     // from. Sources that have no meaningful position (bleedout, suicide)
-    // just call ServerTakeDamage directly.
-    public bool ServerTakeDamage(float damage, Vector3 sourcePosition)
+    // just call ServerTakeDamage directly. by: DamageRules, never left out.
+    public bool ServerTakeDamage(float damage, Vector3 sourcePosition, DamageType by)
     {
-        bool killed = ServerTakeDamage(damage);
+        Vector3 looks = transform.forward, to = sourcePosition - transform.position;
+        bool killed = ServerTake(damage, by, DamageRules.IsBehind(looks.x, looks.z, to.x, to.z));
 
         if (IsServerInitialized && Owner != null)
         {
@@ -308,7 +310,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
     // Damage from another player (or yourself), so a death can be credited
     // on the scoreboard and in the kill feed. method is what the feed shows,
     // e.g. the weapon name.
-    public bool ServerTakeDamage(float damage, Vector3 sourcePosition, PlayerNetworkSetup attacker, string method)
+    public bool ServerTakeDamage(float damage, Vector3 sourcePosition, PlayerNetworkSetup attacker, string method, DamageType by)
     {
         // Not "== null": his body may be gone by the time it lands.
         if (!ReferenceEquals(attacker, null) && ServerCanTakeDamage)
@@ -317,37 +319,32 @@ public class PlayerNetworkHealth : NetworkBehaviour
             serverHitFrom = sourcePosition;
         }
 
-        return ServerTakeDamage(damage, sourcePosition);
+        return ServerTakeDamage(damage, sourcePosition, by);
     }
 
     // Damage nobody fired: barbed wire, a fire you walked into yourself.
-    public bool ServerTakeHazardDamage(float damage, string hazard)
+    public bool ServerTakeHazardDamage(float damage, string hazard, DamageType by)
     {
         if (ServerCanTakeDamage)
         {
             ServerNoteDamage(null, hazard);
         }
 
-        return ServerTakeDamage(damage);
+        return ServerTakeDamage(damage, by);
     }
 
     // Gas, breathed in without a mask. attacker: the officer who called it
-    // down, for a man of the other side; null = nobody's kill.
-    public bool ServerTakeGas(float damage, PlayerNetworkSetup attacker)
+    // down or the medic who threw it, for a man of the other side; null = nobody's kill.
+    public bool ServerTakeGas(float damage, PlayerNetworkSetup attacker, string label = "Gas")
     {
-        if (setup != null && setup.Elite != EliteKind.None)
-        {
-            return false;
-        }
-
         if (ServerCanTakeDamage)
         {
-            ServerNoteDamage(attacker, "Gas");
+            ServerNoteDamage(attacker, label);
             serverHitFrom = transform.position;
             ServerPauseRegen(0f);
         }
 
-        return ServerTakeDamage(damage);
+        return ServerTakeDamage(damage, DamageType.Gas);
     }
 
     // A garrison soldier's round (GarrisonManager): no player gets the kill,
@@ -360,7 +357,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
             serverHitFrom = sourcePosition;
         }
 
-        return ServerTakeDamage(damage, sourcePosition);
+        return ServerTakeDamage(damage, sourcePosition, DamageType.Bullet);
     }
 
     [TargetRpc]
@@ -510,8 +507,11 @@ public class PlayerNetworkHealth : NetworkBehaviour
             ServerNoteDamage(setup, "Redeploy");
         }
 
-        ServerTakeDamage(SurelyDead);
+        ServerTakeDamage(SurelyDead, DamageType.Certain);
     }
+
+    // Of the last hit, what counted (DamageRules). For the hit marker.
+    public float ServerLanded { get; private set; }
 
     // Enough for both his pools, with morphine in him too.
     private float SurelyDead => (maxHealth + downedHealth) / BoostRules.MorphineDamage + 100f;
@@ -546,7 +546,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
 
         Debug.Log("[Bounds] " + gameObject.name + ": " + reason + " at " + transform.position.ToString("0.0"));
-        ServerTakeDamage(SurelyDead);
+        ServerTakeDamage(SurelyDead, DamageType.Certain);
     }
 
     // The dugout he was in has been blown up: through spawn protection too, there is no
@@ -561,7 +561,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
         PlayerNetworkSetup own = GetComponent<PlayerNetworkSetup>();
         serverSpawnProtectedUntil = 0f;
         ServerNoteDamage(!ReferenceEquals(attacker, null) && own != null && attacker.ServerSide == own.AssignedTeam ? null : attacker, "Dugout");
-        ServerTakeDamage(SurelyDead);
+        ServerTakeDamage(SurelyDead, DamageType.Certain);
     }
 
     // Burn (incendiary): a damage-over-time that lingers after leaving the
@@ -690,7 +690,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
             amount *= 0.5f;
         }
 
-        if (syncHealth.Value >= maxHealth)
+        if (IsWhole)
         {
             return;
         }
@@ -711,7 +711,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
             {
                 regenAccumulator = 0f;
             }
-            else if (syncState.Value == PlayerLifeState.Alive && syncHealth.Value < maxHealth)
+            else if (syncState.Value == PlayerLifeState.Alive && !IsWhole)
             {
                 regenAccumulator += passiveRegenPerSecond * Time.deltaTime;
 
@@ -740,11 +740,11 @@ public class PlayerNetworkHealth : NetworkBehaviour
                         ServerNoteDamage(serverBurnSource, "Fire");
                     }
 
-                    bool killed = ServerTakeDamage(burnTick);
+                    bool killed = ServerTakeDamage(burnTick, DamageType.Fire);
 
                     if (landed && serverBurnSource != null)
                     {
-                        serverBurnSource.ServerReportHit(burnTick, killed, false);
+                        serverBurnSource.ServerReportHit(ServerLanded, killed, false);
                     }
                 }
             }
@@ -833,8 +833,20 @@ public class PlayerNetworkHealth : NetworkBehaviour
     // health holds the downed pool. Overflow damage past 0 HP carries into
     // that pool, so a single hit strong enough to burn through both pools
     // kills outright and skips the downed state.
-    public bool ServerTakeDamage(float damage)
+    public bool ServerTakeDamage(float damage, DamageType by) => ServerTake(damage, by, false);
+
+    private bool ServerTake(float damage, DamageType by, bool behind)
     {
+        EliteKind elite = setup != null ? setup.Elite : EliteKind.None;
+
+        // On the ground his armour is no help to him: he is finished like anybody else.
+        if (syncState.Value != PlayerLifeState.Downed)
+        {
+            damage *= DamageRules.OnMan(by, elite, behind);
+        }
+
+        ServerLanded = damage;
+
         if (!IsServerInitialized || damage <= 0f)
         {
             return false;
@@ -856,6 +868,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
 
             if (remainingPool <= 0f)
             {
+                ServerTellWhoFinished();
                 ServerFullDie("Finished while downed");
                 return true;
             }
@@ -864,9 +877,16 @@ public class PlayerNetworkHealth : NetworkBehaviour
             return false;
         }
 
+        float blow = damage; // as the one who dealt it sees it
+
         if (setup != null)
         {
             damage = BoostRules.Damage(damage, setup.OnMorphine);
+
+            if (DamageRules.OnlyDowns(by, elite, setup.OnMorphine))
+            {
+                damage = Mathf.Min(damage, syncHealth.Value + downedHealth * 0.5f);
+            }
         }
 
         float newHealth = syncHealth.Value - damage;
@@ -878,6 +898,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
 
         ServerNoteTakedown();
+        ServerTellWhoDidIt(!useDownedState || downedHealth + newHealth <= 0f, blow);
 
         if (!useDownedState)
         {
@@ -897,6 +918,7 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
 
         syncHealth.Value = downedPool;
+        serverDownedAt = Time.time;
         ServerEnterDowned();
         return false;
     }
@@ -1010,6 +1032,51 @@ public class PlayerNetworkHealth : NetworkBehaviour
         }
     }
 
+    // The player who did it reads whom he got (KillText), in the warm-up too.
+    private float serverDownedAt = -99f;
+
+    // Somebody finished him on the ground.
+    private void ServerTellWhoFinished()
+    {
+        Medal medal = KillTextRules.MedalForFinishing(Time.time - serverDownedAt);
+
+        if (medal == Medal.None || setup == null || !serverHitByEnemy || serverHitByGarrison || serverHitAt != Time.time)
+        {
+            return;
+        }
+
+        PlayerNetworkSetup who = PlayerNetworkSetup.ServerBodyOf(serverHitBy);
+
+        if (who != null)
+        {
+            who.ServerTellTakedown(setup.PlayerName, true, false, medal);
+        }
+    }
+
+    private void ServerTellWhoDidIt(bool dead, float blow)
+    {
+        if (setup != null)
+        {
+            if (serverHitByEnemy && serverHitAt == Time.time) PlayerSuppression.ServerTellWhoPinned(setup, serverHitBy);
+            setup.ServerForgetWhoPinned();
+        }
+
+        if (serverHitByEnemy && !serverHitByGarrison && serverHitAt == Time.time && setup != null)
+        {
+            PlayerNetworkSetup who = PlayerNetworkSetup.ServerBodyOf(serverHitBy);
+
+            if (who != null)
+            {
+                who.ServerTellTakedown(setup.PlayerName, dead, serverPushHead && serverPushAt == Time.time, KillTextRules.MedalFor(blow, dead));
+            }
+
+            if (serverLastDamageMethod == MortarRules.KillLabel && FortificationManager.Instance != null)
+            {
+                FortificationManager.Instance.ServerTellSpotters(setup.PlayerName);
+            }
+        }
+    }
+
     [ObserversRpc]
     private void ObserversTakenDown(NetworkObject killer, string killerName, bool garrison, Vector3 from, KillCause cause)
     {
@@ -1076,6 +1143,11 @@ public class PlayerNetworkHealth : NetworkBehaviour
             KillerTeam = credit != null ? credit.Team : Team.Neutral,
             Method = method
         };
+
+        if (MortarRules.GivesItselfAway(method, report.KillerTeam, report.VictimTeam) && FortificationManager.Instance != null)
+        {
+            FortificationManager.Instance.ServerShowMortarTo(Owner, report.KillerClientId);
+        }
 
         serverLastCredit = null;
         serverLastDamageMethod = null;
@@ -1515,6 +1587,12 @@ public class PlayerNetworkHealth : NetworkBehaviour
         if (next != PlayerLifeState.Alive && setup != null)
         {
             setup.EnsureBody();
+        }
+
+        // Before he is shown falling.
+        if (next != PlayerLifeState.Alive && IsOwner && MortarCrew.Local != null)
+        {
+            MortarCrew.Local.Leave();
         }
 
         clientSeesDead = next == PlayerLifeState.Dead;

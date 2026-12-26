@@ -90,23 +90,25 @@ public sealed class Bf1Gun
     // What he shoots with, in degrees. aimed: 0 from the hip to 1 over the sights; moving: AccuracyRules'
     // share; grown: what firing has added to it (Grow); bipod: a machine gun that is set up. Firing adds
     // nothing then, no wide first round either (the user's wish, and BF1's since its weapon update of 2018);
-    // its best over the sights stays what it is: a bipod makes no gun pinpoint, there or here.
-    public float Spread(float aimed, float moving, float grown, bool bipod = false)
+    // its best over the sights stays what it is: a bipod makes no gun pinpoint, there or here. pinned: what being shot
+    // at adds (SuppressionRules).
+    public float Spread(float aimed, float moving, float grown, bool bipod = false, SuppressionRules.Penalty pinned = default)
     {
         if (bipod)
         {
-            return At(aimed, moving, HipStill * Bf1Guns.BipodHip, HipMoving * Bf1Guns.BipodHip, AimStill, AimMoving);
+            return At(aimed, moving, HipStill * Bf1Guns.BipodHip, HipMoving * Bf1Guns.BipodHip, AimStill, AimMoving) + pinned.MinSpread;
         }
 
-        float spread = At(aimed, moving, HipStill, HipMoving, AimStill, AimMoving);
-        return spread + Math.Max(0f, Math.Min(grown, At(aimed, moving, HipMax, HipMovingMax, AimMax, AimMovingMax) - spread));
+        float spread = At(aimed, moving, HipStill, HipMoving, AimStill, AimMoving) + pinned.MinSpread;
+        return spread + Math.Max(0f, Math.Min(grown, At(aimed, moving, HipMax, HipMovingMax, AimMax, AimMovingMax) + pinned.MaxSpread - spread));
     }
 
     // first: of a burst.
-    public float Grow(float aimed, float moving, float grown, bool first)
+    public float Grow(float aimed, float moving, float grown, bool first, SuppressionRules.Penalty pinned = default)
     {
-        float room = At(aimed, moving, HipMax, HipMovingMax, AimMax, AimMovingMax) - At(aimed, moving, HipStill, HipMoving, AimStill, AimMoving);
-        return Math.Max(0f, Math.Min(room, grown + PerShot * (first ? FirstSpread : 1f)));
+        float room = At(aimed, moving, HipMax, HipMovingMax, AimMax, AimMovingMax) + pinned.MaxSpread
+            - At(aimed, moving, HipStill, HipMoving, AimStill, AimMoving) - pinned.MinSpread;
+        return Math.Max(0f, Math.Min(room, grown + PerShot * (1f + pinned.PerShot) * (first ? FirstSpread : 1f)));
     }
 
     private static float At(float aimed, float moving, float hipStill, float hipMoving, float aimStill, float aimMoving)
@@ -120,6 +122,10 @@ public static class Bf1Guns
 {
     public static bool On = true;
     public static bool ElitesToo = true;
+
+    // Both sides' elites of a class shoot alike, whatever theirs did there (the user: "we want to avoid creating
+    // asymmetric gameplay"). false = each gun its own.
+    public static bool PairsAlike = true;
 
     // What a bipod leaves of the spread from the hip (JSLICE20's list on the Sym forum, February 2017). Of
     // the kick, up and aside alike: BoltActionRifle.deployedRecoilMultiplier, 0.25 (up it is 0.2 there; the
@@ -290,17 +296,20 @@ public static class Bf1Guns
         },
 
         // ---- The elites' ----
-        // How far it carries its damage the wiki does not say; the rest of it is ours.
+        // Ours. A hit anywhere to 100 m takes a man down and does not kill him at once, but for the head (the user:
+        // 200 was "overkill"); further off it has to be the trunk.
         [WeaponId.TankGewehr] = new Bf1Gun
         {
             Mode = WeaponFireMode.BoltAction, Rounds = 1, Reserve = 20, Speed = 780f,
-            Falls = new[] { 100f, 200f, 200f, 150f }
+            Falls = new[] { 100f, 135f, 200f, 110f }
         },
+        // The user: "the raiders need full auto". There it is a semi-auto of 257 a minute; 500 is what he once gave them,
+        // and it climbs less with each shot for it (1 degree there).
         [WeaponId.Howell] = new Bf1Gun
         {
-            Rpm = 257f, Rounds = 20, Reserve = 84, Speed = 740f,
+            Mode = WeaponFireMode.Automatic, Rpm = 500f, Rounds = 20, Reserve = 84, Speed = 740f,
             Falls = new[] { 46.33f, 42f, 53f, 34.73f, 54f, 33.34f, 59f, 30f },
-            Up = 1f, Left = 0.24f, Right = 0.24f, Settle = 5.25f,
+            Up = 0.7f, Left = 0.24f, Right = 0.24f, Settle = 5.25f,
             HipStill = 2.5f, HipMoving = 3f, AimStill = 0.18f, AimMoving = 1.02f, PerShot = 0.2f, Close = 6f,
             HipMax = 3.5f, HipMovingMax = 4f, AimMax = 1.2f, AimMovingMax = 1.2f,
             Empty = 3.8f, Partial = 2.7f
@@ -362,6 +371,19 @@ public static class Bf1Guns
         }
     };
 
+    private static WeaponId Like(WeaponId id)
+    {
+        switch (id)
+        {
+            case WeaponId.Sturmgewehr: return WeaponId.Howell;
+            case WeaponId.SemiAutoRifle: return WeaponId.Mondragon;
+            case WeaponId.Mars: return PairsAlike ? WeaponId.SteyrAuto : id; // his choice of the two
+            case WeaponId.Huot: return PairsAlike ? WeaponId.Mg15 : id;
+            case WeaponId.Automatico: return PairsAlike ? WeaponId.Hellriegel : id;
+            default: return id;
+        }
+    }
+
     // Null = ours. The StG 44 is not in Battlefield 1: it has the Howell's, its other half; and the
     // garrison's riflemen shoot the Mondragon's rounds.
     public static Bf1Gun Of(WeaponId id)
@@ -371,8 +393,7 @@ public static class Bf1Guns
             return null;
         }
 
-        WeaponId like = id == WeaponId.Sturmgewehr ? WeaponId.Howell : id == WeaponId.SemiAutoRifle ? WeaponId.Mondragon : id;
-        return guns.TryGetValue(like, out Bf1Gun gun) ? gun : null;
+        return guns.TryGetValue(Like(id), out Bf1Gun gun) ? gun : null;
     }
 
     public static WeaponProfile Lay(Bf1Gun over, WeaponProfile gun)

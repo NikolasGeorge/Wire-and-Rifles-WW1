@@ -16,6 +16,8 @@ MonoBehaviour:
   stickGrenade: {fileID: 2417681126835350939, guid: 7b0a771a861f7f846ba2149c1dbaa852, type: 3}
   smokeGrenade: {fileID: 589583730384441625, guid: 4f496e184c209914099c890df8a8576f, type: 3}
   flareGrenade: {fileID: 2879542707702948518, guid: 86347baabc3802443adae5885fad9d0f, type: 3}
+  bundleGrenade: {fileID: 817859958689047809, guid: 728d46c822c50df468ea39900bb94789, type: 3}
+  gasGrenade: {fileID: 7902595059638986815, guid: 6ef4615604dcc924093e6db4ac206452, type: 3}
   flareCandle: {fileID: 1109292292238155059, guid: e956f864e6e6f9745a22cf3ab78e9982, type: 3}
   explosionFx: {fileID: 100004, guid: b46890100828db6429ff69c322b45893, type: 3}
   smokeFx: {fileID: 8892641625846925127, guid: c4c1225a49ea2a449ac9bfacfaff277f, type: 3}

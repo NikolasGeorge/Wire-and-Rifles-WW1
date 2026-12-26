@@ -71,7 +71,9 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
     private float serverLastFlareTime = -999f;
 
     // The local player's first-person camera, for projecting spot markers.
-    public static Camera LocalPlayerCamera { get; private set; }
+    // At his trench mortar, the one over his shoulder.
+    private static Camera ownCamera;
+    public static Camera LocalPlayerCamera => MortarCrew.Local != null && MortarCrew.Local.View is Camera over ? over : ownCamera;
 
     private static int serverTeamAssignCounter;
 
@@ -134,7 +136,7 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
 
     // Ammo crates restock grenades one at a time up to the per-life cap, one in
     // FieldKitRules.GrenadeRestockSeconds.
-    private float serverNextRestock;
+    private float serverNextRestock, serverNextBundle;
 
     public void ServerRestockGrenade(bool atOnce = false)
     {
@@ -145,8 +147,11 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
 
         foreach (int slot in GrenadeSlots)
         {
-            if (GrenadesIn(slot) < LoadoutData.MaxGrenades(slot, Kit, grenadesPerLife))
+            bool bundle = GrenadeIn(slot) == GrenadeType.Bundle;
+
+            if (GrenadesIn(slot) < LoadoutData.MaxGrenades(slot, Kit, grenadesPerLife) && (atOnce || !bundle || Time.time >= serverNextBundle))
             {
+                if (bundle) serverNextBundle = Time.time + BundleRules.RestockSeconds;
                 GrenadeCount(slot).Value++;
                 serverNextRestock = Time.time + FieldKitRules.GrenadeRestockSeconds;
                 return;
@@ -311,14 +316,14 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
 
         // A garrison soldier comes as -2 - post (PlayerItemSlots).
         ServerStrikeMan(origin, hitPoint, targetObject, structureId <= -2 ? -2 - structureId : -1, range, playerDamage,
-            isAxe ? "Axe" : LoadoutData.GetDigToolName(AssignedDigTool), 1f);
+            isAxe ? "Axe" : LoadoutData.GetDigToolName(AssignedDigTool), 1f, damageType);
     }
 
     // A charge does more than there is to take; nobody needs to see "1000".
     private const float MostShown = 100f;
 
     // A tool or a bayonet meets a player or a garrison man (post, else -1). True = he is dead.
-    private bool ServerStrikeMan(Vector3 origin, Vector3 hitPoint, NetworkObject targetObject, int post, float range, float damage, string method, float push)
+    private bool ServerStrikeMan(Vector3 origin, Vector3 hitPoint, NetworkObject targetObject, int post, float range, float damage, string method, float push, DamageType by)
     {
         if (post >= 0)
         {
@@ -327,10 +332,10 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
 
             if (garrison != null && garrison.ServerIsHitNearPost(post, hitPoint, 1.2f)
                 && ServerValidation.HasLineOfSight(origin, hitPoint)
-                && garrison.ServerDamagePost(post, damage, AssignedTeam, out garrisonKilled,
+                && garrison.ServerDamagePost(post, damage, AssignedTeam, out garrisonKilled, by, transform.position,
                     SoldierRagdoll.PushFor(RagdollCause.Blow, garrison.PostPosition(post) - transform.position, push)))
             {
-                ServerReportHit(Mathf.Min(damage, MostShown), garrisonKilled, false);
+                ServerReportHit(Mathf.Min(garrison.ServerLanded, MostShown), garrisonKilled, false);
             }
 
             return garrisonKilled;
@@ -382,8 +387,8 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
         }
 
         targetHealth.ServerNotePush(SoldierRagdoll.PushFor(RagdollCause.Blow, targetObject.transform.position - transform.position, push), false);
-        bool killed = targetHealth.ServerTakeDamage(damage, transform.position, this, method);
-        ServerReportHit(Mathf.Min(damage, MostShown), killed, false);
+        bool killed = targetHealth.ServerTakeDamage(damage, transform.position, this, method, by);
+        ServerReportHit(Mathf.Min(targetHealth.ServerLanded, MostShown), killed, false);
         return killed;
     }
 
@@ -401,7 +406,14 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
     private readonly System.Collections.Generic.Dictionary<int, float> suppressionFlushTimes =
         new System.Collections.Generic.Dictionary<int, float>();
 
-    public void ServerNotifySuppression(int attackerClientId, float potentialDamage)
+    // Where each one's last round came from (his cover is judged by it), and who has him pinned.
+    private readonly System.Collections.Generic.Dictionary<int, Vector3> suppressedFrom = new System.Collections.Generic.Dictionary<int, Vector3>();
+    private readonly System.Collections.Generic.Dictionary<int, SuppressionRules.Spell> serverSpells = new System.Collections.Generic.Dictionary<int, SuppressionRules.Spell>();
+
+    public bool ServerWasPinnedBy(int clientId) => serverSpells.TryGetValue(clientId, out SuppressionRules.Spell spell) && spell.Counts(Time.time);
+    public void ServerForgetWhoPinned() => serverSpells.Clear();
+
+    public void ServerNotifySuppression(int attackerClientId, float potentialDamage, Vector3 from = default)
     {
         if (!IsServerInitialized || potentialDamage <= 0f)
         {
@@ -409,11 +421,14 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
         }
 
         ServerPauseRegenFor(potentialDamage);
+        PlayerSuppression.ServerCount(serverSpells, attackerClientId, potentialDamage, pauseSuppression);
 
         if (Owner == null)
         {
             return;
         }
+
+        suppressedFrom[attackerClientId] = from;
 
         pendingSuppression.TryGetValue(attackerClientId, out float pending);
         pending += potentialDamage;
@@ -427,7 +442,7 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
         suppressionFlushTimes[attackerClientId] = Time.time + 0.15f;
         pendingSuppression[attackerClientId] = 0f;
 
-        TargetSuppression(Owner, attackerClientId, pending);
+        TargetSuppression(Owner, attackerClientId, pending, from);
     }
 
     // Rounds that arrived inside a throttle window used to wait for that
@@ -461,7 +476,8 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
             float pending = pendingSuppression[attackerClientId];
             pendingSuppression[attackerClientId] = 0f;
             suppressionFlushTimes[attackerClientId] = Time.time + 0.15f;
-            TargetSuppression(Owner, attackerClientId, pending);
+            suppressedFrom.TryGetValue(attackerClientId, out Vector3 from);
+            TargetSuppression(Owner, attackerClientId, pending, from);
         }
 
         suppressionFlushScratch.Clear();
@@ -527,7 +543,7 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
 
         float seconds = pauseSuppression != null
             ? FieldKitRules.SuppressionSeconds(potentialDamage, pauseSuppression.suppressionPerDamage,
-                pauseSuppression.maxPerSuppressor, pauseSuppression.suppressorDecayPerSecond)
+                1f, pauseSuppression.suppressorDecayPerSecond)
             : 0f;
         pauseHealth.ServerPauseRegen(seconds);
     }
@@ -577,7 +593,7 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
         PlayerNetworkSetup patient = onMate ? mate : this;
         PlayerNetworkHealth health = patient.GetComponent<PlayerNetworkHealth>();
 
-        if (health == null || !FieldKitRules.CanBandage(health.State == PlayerLifeState.Alive, syncBandagesLeft.Value, health.CurrentHealth, health.maxHealth))
+        if (health == null || !FieldKitRules.CanBandage(health.State == PlayerLifeState.Alive, syncBandagesLeft.Value, !health.IsWhole))
         {
             return;
         }
@@ -646,7 +662,7 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
         }
     }
 
-    private bool IsAliveNow()
+    public bool IsAliveNow()
     {
         PlayerNetworkHealth health = GetComponent<PlayerNetworkHealth>();
         return health != null && health.State == PlayerLifeState.Alive;
@@ -772,13 +788,13 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
     }
 
     [TargetRpc]
-    private void TargetSuppression(NetworkConnection connection, int attackerClientId, float potentialDamage)
+    private void TargetSuppression(NetworkConnection connection, int attackerClientId, float potentialDamage, Vector3 from)
     {
         PlayerSuppression suppression = GetComponent<PlayerSuppression>();
 
         if (suppression != null)
         {
-            suppression.RegisterNearMiss(attackerClientId, potentialDamage);
+            suppression.RegisterNearMiss(attackerClientId, potentialDamage, from);
         }
     }
 
@@ -799,6 +815,63 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
 
         TargetHitFeedback(Owner, damage, killed, isHeadshot);
     }
+
+    // The body a player has now: a shell or grenade may land when the one that sent it is gone. Null = none.
+    public static PlayerNetworkSetup ServerBodyOf(PlayerNetworkSetup sender)
+    {
+        if (ReferenceEquals(sender, null) || sender != null)
+        {
+            return sender;
+        }
+
+        if (sender.ServerClientId >= 0)
+        {
+            foreach (PlayerNetworkSetup player in PlayerSuppression.Players)
+            {
+                if (player != null && player.OwnerId == sender.ServerClientId)
+                {
+                    return player;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public void ServerTellTakedown(string name, bool dead, bool head, Medal medal)
+    {
+        if (this != null && IsServerInitialized && Owner != null && Owner.IsActive)
+        {
+            TargetTookDown(Owner, name, dead, head, medal);
+        }
+    }
+
+    // Somebody else got the man he kept down.
+    public void ServerTellPinned(string name)
+    {
+        if (this != null && IsServerInitialized && Owner != null && Owner.IsActive)
+        {
+            TargetPinned(Owner, name);
+        }
+    }
+
+    // A mortar got the man on his mark.
+    public void ServerTellSpotted(string name)
+    {
+        if (this != null && IsServerInitialized && Owner != null && Owner.IsActive)
+        {
+            TargetSpottedFor(Owner, name);
+        }
+    }
+
+    [TargetRpc]
+    private void TargetSpottedFor(NetworkConnection connection, string name) => KillText.ShowSpotted(name);
+
+    [TargetRpc]
+    private void TargetPinned(NetworkConnection connection, string name) => KillText.ShowPinned(name);
+
+    [TargetRpc]
+    private void TargetTookDown(NetworkConnection connection, string name, bool dead, bool head, Medal medal) => KillText.Show(name, dead, head, medal);
 
     [TargetRpc]
     private void TargetHitFeedback(NetworkConnection connection, float damage, bool killed, bool isHeadshot)
@@ -942,8 +1015,11 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
 
     // His gas mask is on, as far as this machine knows (the server's word when
     // there is gas).
-    // Every elite counts as masked, and has none of what a mask costs (the user's wish).
-    public bool Masked => appliedElite != EliteKind.None || SoldierPoseRules.IsMasked(PoseBits);
+    // Of the elites two are always safe from it and two never (MaskUse).
+    public bool Masked => EliteRules.Masked(appliedElite, SoldierPoseRules.IsMasked(PoseBits));
+
+    // A gas mask is to be seen on his face.
+    private bool MaskShows => EliteRules.MaskSeen(appliedElite, SoldierPoseRules.IsMasked(PoseBits));
 
     private void SendPoseIfChanged()
     {
@@ -1028,6 +1104,15 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
         {
             shownHands = task;
             ServerShowHands((byte)task);
+        }
+    }
+
+    // On his own soldier too, when he sees that one from outside.
+    public void ShowOwnHands(HeldAction task)
+    {
+        if (soldierDriver != null)
+        {
+            soldierDriver.PlayHands(task);
         }
     }
 
@@ -1231,8 +1316,9 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
         float remainingFuse = Mathf.Max(0.15f, GrenadeArc.FuseSeconds - (Time.time - serverCookStartTime));
 
         serverCooking = false;
-        velocity = Vector3.ClampMagnitude(velocity, FastestThrow);
         GrenadeType thrown = GrenadeIn(serverCookSlot) ?? AssignedGrenade;
+        velocity = Vector3.ClampMagnitude(velocity, BundleRules.Fastest(thrown, FastestThrow));
+        if (thrown == GrenadeType.Bundle) serverNextBundle = Time.time + BundleRules.RestockSeconds;
         GrenadeCount(serverCookSlot).Value--;
         ObserversPlayThrow();
 
@@ -1258,6 +1344,7 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
     {
         float elapsed = 0f;
         bool resting = false;
+        bool harmless = grenadeType == GrenadeType.Smoke || grenadeType == GrenadeType.Flare || grenadeType == GrenadeType.Gas, seen = harmless; // (against gas they put their masks on)
 
         while (elapsed < fuseSeconds)
         {
@@ -1266,6 +1353,13 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
             if (!resting)
             {
                 resting = GrenadeArc.Step(ref position, ref velocity, deltaTime);
+            }
+
+            // The men in a bunker see it lie there.
+            if (!seen && (resting || fuseSeconds - elapsed < 0.8f))
+            {
+                seen = true;
+                if (GarrisonManager.Instance != null) GarrisonManager.Instance.ServerGrenadeNear(position, fuseSeconds - elapsed, throwerTeam);
             }
 
             elapsed += deltaTime;
@@ -1391,14 +1485,14 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
 
             bool landed = target.ServerCanTakeDamage;
             target.ServerNotePush(BlastPush(target.transform.position), false);
-            bool killed = target.ServerTakeDamage(damage, position, thrower, killLabel);
+            bool killed = target.ServerTakeDamage(damage, position, thrower, killLabel, DamageType.Explosive);
 
             // Self-damage is real, but it should not read as "you hit
             // someone" on your own screen. A spawn-protected target took
             // nothing, so it gets no marker either.
             if (landed && thrower != null && targetSetup != thrower)
             {
-                thrower.ServerReportHit(damage, killed, false);
+                thrower.ServerReportHit(target.ServerLanded, killed, false);
             }
         }
 
@@ -1457,11 +1551,18 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
         FortificationManager manager = FortificationManager.Instance;
         bool smoke = grenadeType == GrenadeType.Smoke;
 
+        // No burst at all: the can opens and lets it out.
+        if (grenadeType == GrenadeType.Gas)
+        {
+            if (manager != null) manager.ServerReleaseGas(position, throwerTeam, this);
+            return;
+        }
+
         if (manager != null)
         {
             // The dead who lie there are thrown about by what bursts.
-            bool bursts = grenadeType == GrenadeType.Frag || grenadeType == GrenadeType.Stick;
-            manager.ObserversWorldExplosionFx(position, smoke, bursts ? grenadeDamageRadius : 0f);
+            bool bursts = grenadeType == GrenadeType.Frag || grenadeType == GrenadeType.Stick || grenadeType == GrenadeType.Bundle;
+            manager.ObserversWorldExplosionFx(position, smoke, bursts ? grenadeDamageRadius : 0f, grenadeType == GrenadeType.Bundle);
         }
 
         if (smoke)
@@ -1498,25 +1599,34 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
             maxDamage *= 0.6f;
         }
 
+        // The bundle: nearly a mortar shell, and hard on what is built.
+        bool bundle = grenadeType == GrenadeType.Bundle;
+
+        if (bundle)
+        {
+            radius = BundleRules.BlastRadius;
+            maxDamage = BundleRules.MaxDamage;
+        }
+
         // Incendiary's threat is the lingering fire, not the blast.
         if (grenadeType == GrenadeType.Incendiary)
         {
             maxDamage *= 0.2f;
         }
 
-        ServerBlast(position, radius, maxDamage, throwerTeam, this, GrenadeKillLabel(grenadeType));
+        ServerBlast(position, radius, maxDamage, throwerTeam, this, GrenadeKillLabel(grenadeType), bundle ? BundleRules.DirectHit : 0f);
 
         // Down in a dugout the ground over it stays; the enemy's falls in, and buries the fire.
         bool below = FortificationManager.InADugout(position, out _);
 
         if (TerrainDigManager.Instance != null && !below)
         {
-            TerrainDigManager.Instance.ServerAddCrater(position);
+            if (bundle) TerrainDigManager.Instance.ServerAddCrater(position, BundleRules.CraterScale); else TerrainDigManager.Instance.ServerAddCrater(position);
         }
 
         if (manager != null)
         {
-            manager.ServerDamageStructuresInRadius(position, radius, maxDamage, DamageType.Explosive, throwerTeam, this);
+            manager.ServerDamageStructuresInRadius(position, bundle ? BundleRules.StructureRadius : radius, bundle ? BundleRules.StructureDamage : maxDamage, DamageType.Explosive, throwerTeam, this);
 
             if (manager.ServerBlowUpDugout(position, grenadeType, throwerTeam, this))
             {
@@ -1611,7 +1721,7 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
                 if (FortificationManager.Instance != null)
                 {
                     FortificationManager.Instance.ServerDamageStructuresInRadius(
-                        position, radius, fireCreepDamagePerSecond * tick, DamageType.Fire, throwerTeam, this);
+                        position, radius, DamageRules.GroundFireOnStructures * tick, DamageType.Fire, throwerTeam, this);
                 }
             }
 
@@ -1642,7 +1752,7 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
             return;
         }
 
-        if (!FortificationManager.IsDeployableCrate(crateType))
+        if (!FortificationManager.IsDeployableCrate(crateType) || crateType == FortificationType.Mortar)
         {
             return;
         }
@@ -1892,6 +2002,7 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
         if (ServerClientId >= 0 && FortificationManager.Instance != null)
         {
             FortificationManager.Instance.ServerNoteClass(ServerClientId, team, AssignedClass == PlayerClass.Officer);
+            FortificationManager.Instance.ServerMortarOwnerIn(this);
         }
 
         ServerName = syncPlayerName.Value;
@@ -2171,7 +2282,7 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
 
     // What an elite wears has no texture, only plain colours, and those are how his side is
     // known: brighter, but of the same hue (the full boost made grey cloth mint green).
-    private static Color BoostedEliteColour(Color original)
+    public static Color BoostedEliteColour(Color original)
     {
         Color.RGBToHSV(original, out float hue, out float saturation, out float value);
         Color boosted = Color.HSVToRGB(hue, saturation, Mathf.Clamp01(value * 1.3f + 0.03f));
@@ -2440,7 +2551,7 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
             SoldierLooks looks = SoldierLookRules.Get(syncClass.Value, syncSoldierSeed.Value, true);
             looks.Tool = AssignedDigTool;
             SoldierKit.Dress(clone, rigAnimator, soldierModelHelmet != null ? soldierModelHelmet.helmet : null, team, looks, soldierDriver);
-            SoldierKit.FitMask(clone, soldierModelHelmet != null ? soldierModelHelmet.helmet : null, team, this, () => Masked);
+            SoldierKit.FitMask(clone, soldierModelHelmet != null ? soldierModelHelmet.helmet : null, team, this, () => MaskShows);
         }
 
         part.Dispose();
@@ -2703,7 +2814,7 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
         PlayerTeam team = GetComponent<PlayerTeam>();
         Camera playerCamera = cameraRoot != null ? cameraRoot.GetComponent<Camera>() : null;
 
-        LocalPlayerCamera = playerCamera;
+        ownCamera = playerCamera;
 
         // Everyone carries a shovel and can build/repair (hold F); placement
         // options inside are gated by class (Engineer structures, Support
@@ -2723,6 +2834,13 @@ public partial class PlayerNetworkSetup : NetworkBehaviour
         if (GetComponent<BayonetCharge>() == null)
         {
             gameObject.AddComponent<BayonetCharge>().playerCamera = playerCamera;
+        }
+
+        if (GetComponent<MortarCrew>() == null)
+        {
+            gameObject.AddComponent<MortarCrew>().playerCamera = playerCamera;
+            gameObject.AddComponent<MortarSpotter>();
+            gameObject.AddComponent<MortarHelper>();
         }
 
         if (GetComponent<GasMask>() == null)

@@ -321,12 +321,12 @@ public static class DugoutRules
 
     // Nothing from outside does it any harm, no shell either (the user's rule). One grenade
     // that bursts down in it, in the room or on the lower half of the stairs, blows it up:
-    // frag, stick or fire. It is not gone then: its doorway is full of rubble and whoever
+    // frag, stick, bundle or fire. It is not gone then: its doorway is full of rubble and whoever
     // was in it is dead, but what was built round it can stay, and it can be repaired.
     public const float BlownUpFrom = StairFrom + (StairTo - StairFrom) * 4f / Steps;
 
     public static bool IsBlownUpBy(GrenadeType grenade, float x, float y, float z)
     {
-        return (grenade == GrenadeType.Frag || grenade == GrenadeType.Stick || grenade == GrenadeType.Incendiary) && z >= BlownUpFrom && IsInside(x, y, z, 0.15f);
+        return (grenade == GrenadeType.Frag || grenade == GrenadeType.Stick || grenade == GrenadeType.Bundle || grenade == GrenadeType.Incendiary) && z >= BlownUpFrom && IsInside(x, y, z, 0.15f);
     }
 }

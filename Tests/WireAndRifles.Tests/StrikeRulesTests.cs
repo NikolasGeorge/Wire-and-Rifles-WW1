@@ -25,6 +25,21 @@ namespace WireAndRifles.Tests
             }
         }
 
+        // The user: "what if shells hit the ground first and then exploded", for the howitzers alone.
+        [Test]
+        public void AHowitzersShellLiesThereForAMomentTheOthersDoNot()
+        {
+            foreach (StrikeType type in (StrikeType[])Enum.GetValues(typeof(StrikeType)))
+            {
+                bool howitzer = type == StrikeType.Howitzer || type == StrikeType.Creeping;
+                Assert.That(StrikeRules.Get(type).Fuse, Is.EqualTo(howitzer ? 0.5f : 0f), type.ToString());
+            }
+
+            // Whoever runs at once is out of the ring that kills if he was near its edge, not if it came down beside him.
+            Assert.That(StrikeRules.Get(StrikeType.Howitzer).DirectHit, Is.GreaterThan(6f * 0.5f));
+            Assert.That(StrikeRules.FallsOnHim, Is.LessThan(StrikeRules.Get(StrikeType.Howitzer).DirectHit));
+        }
+
         private static float Out(StrikeShell shell) => (float)Math.Sqrt(shell.X * shell.X + shell.Z * shell.Z);
 
         [Test]

@@ -28,7 +28,8 @@ namespace WireAndRifles.Tests
             {
                 EliteKit kit = EliteRules.Get(EliteRules.For(c));
                 Assert.That(kit.Name, Is.Not.Empty);
-                Assert.That(kit.Health, Is.GreaterThan(100f), kit.Name);
+                Assert.That((0.83f - kit.Armour) / 0.15f % 1f, Is.EqualTo(0f).Within(1e-3).Or.EqualTo(1f).Within(1e-3), kit.Name + ": steps of 15");
+                Assert.That(kit.Armour, Is.InRange(0.37f, c == PlayerClass.Support ? 0.84f : 0.69f), kit.Name + ": the Sentry has the most");
                 Assert.That(kit.Speed, Is.InRange(0.7f, 1.25f), kit.Name);
                 Assert.That(kit.Grenades, Is.InRange(1, 3), kit.Name);
             }
@@ -66,11 +67,22 @@ namespace WireAndRifles.Tests
             }
         }
 
+        // A bolt action downs a man with one round and takes six for an elite, three for the Tank Hunter; his own takes one for any of them.
         [Test]
-        public void TheSentryHasTheMostArmourAndAStrongerGun()
+        public void HowManyRoundsTheyTake()
+        {
+            int Rounds(float damage, DamageType by, EliteKind who) => (int)System.Math.Ceiling(100f / (damage * DamageRules.OnMan(by, who, false)) - 1e-3f);
+            Assert.That(Rounds(100f, DamageType.Bullet, EliteKind.Sentry), Is.EqualTo(6));
+            Assert.That(Rounds(100f, DamageType.Bullet, EliteKind.TrenchRaider), Is.EqualTo(4));
+            Assert.That(Rounds(200f, DamageType.Bullet, EliteKind.TrenchRaider), Is.EqualTo(2), "in the head");
+            Assert.That(Rounds(100f, DamageType.Bullet, EliteKind.TankHunter), Is.EqualTo(2));
+            Assert.That(Rounds(WeaponProfiles.DamageAt(WeaponProfiles.Get(WeaponId.TankGewehr), 250f), DamageType.HeavyBullet, EliteKind.Sentry), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TheSentryHasAStrongerGun()
         {
             EliteKit sentry = EliteRules.Get(EliteKind.Sentry);
-            Assert.That(Classes.Select(EliteRules.For).Where(k => k != EliteKind.Sentry).Select(k => EliteRules.Get(k).Health), Is.All.LessThan(sentry.Health));
             WeaponProfile usual = WeaponProfiles.Get(WeaponId.Mg15), his = EliteRules.Arm(usual, sentry);
             Assert.That(his.damageClose, Is.EqualTo(usual.damageClose));
             Assert.That(his.fireInterval, Is.LessThan(usual.fireInterval));
@@ -101,12 +113,28 @@ namespace WireAndRifles.Tests
             Assert.That(same, Is.EqualTo(usual));
         }
 
+        // As in Battlefield 1: the Sentry's face plate takes what a headshot adds, nobody else's does.
         [Test]
-        public void TheSentryLaughsAtHeadshots()
+        public void AHeadshotIsNoneOnTheSentryAlone()
         {
-            Assert.That(EliteRules.HeadMultiplier(EliteKind.Sentry, 2f), Is.EqualTo(1f));
-            Assert.That(EliteRules.HeadMultiplier(EliteKind.FieldSurgeon, 2f), Is.EqualTo(1.5f));
+            foreach (PlayerClass c in Classes) Assert.That(EliteRules.HeadMultiplier(EliteRules.For(c), 2f), Is.EqualTo(c == PlayerClass.Support ? 1f : 2f), c.ToString());
             Assert.That(EliteRules.HeadMultiplier(EliteKind.None, 2f), Is.EqualTo(2f));
+        }
+
+        // Battlefield 1's gas masks: who is safe from gas with his own off and on, and on whom one is seen.
+        [TestCase(EliteKind.None, false, true, false, true)]
+        [TestCase(EliteKind.TrenchRaider, false, true, false, true)]
+        [TestCase(EliteKind.FieldSurgeon, false, true, false, true)]
+        [TestCase(EliteKind.FlameTrooper, true, true, true, true)]
+        [TestCase(EliteKind.TankHunter, true, true, false, false)]
+        [TestCase(EliteKind.Sentry, false, false, false, false)]
+        [TestCase(EliteKind.Infiltrator, false, true, false, true)]
+        public void WhoHasAGasMask(EliteKind who, bool safeWithout, bool safeWith, bool seenWithout, bool seenWith)
+        {
+            Assert.That(EliteRules.Masked(who, false), Is.EqualTo(safeWithout));
+            Assert.That(EliteRules.Masked(who, true), Is.EqualTo(safeWith));
+            Assert.That(EliteRules.MaskSeen(who, false), Is.EqualTo(seenWithout));
+            Assert.That(EliteRules.MaskSeen(who, true), Is.EqualTo(seenWith));
         }
 
         [Test]

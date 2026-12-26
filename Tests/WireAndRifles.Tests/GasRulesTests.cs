@@ -70,7 +70,53 @@ namespace WireAndRifles.Tests
                 lost += GasRules.Damage(GasRules.Thickness(t, 0f, 0f), false, GasRules.TickSeconds);
             }
 
-            Assert.That(lost, Is.LessThan(10f));
+            Assert.That(lost, Is.LessThan(20f));
+        }
+
+        [Test]
+        public void AGasGrenadeLastsFifteenSeconds()
+        {
+            Assert.That(GasRules.Grenade.Seconds, Is.EqualTo(15f).Within(0.001f));
+            Assert.That(GasRules.Barrage.Seconds, Is.EqualTo(GasRules.Seconds));
+            Assert.That(GasRules.Thickness(GasRules.Grenade.BuildSeconds, 0f, 0f, GasRules.Grenade), Is.EqualTo(1f));
+            Assert.That(GasRules.Thickness(12f, 0f, 0f, GasRules.Grenade), Is.EqualTo(1f));
+            Assert.That(GasRules.Thickness(15f, 0f, 0f, GasRules.Grenade), Is.Zero);
+        }
+
+        [Test]
+        public void WhoStaysInAGrenadesGasIsDeadWhoGetsHisMaskOnIsNot()
+        {
+            float Lost(float seconds)
+            {
+                float lost = 0f;
+                for (float t = GasRules.TickSeconds; t <= seconds; t += GasRules.TickSeconds) lost += GasRules.Damage(GasRules.Thickness(t, 0f, 0f, GasRules.Grenade), false, GasRules.TickSeconds);
+                return lost;
+            }
+
+            Assert.That(Lost(7f), Is.GreaterThan(100f));
+            Assert.That(Lost(1f + GasRules.MaskSeconds), Is.LessThan(50f));
+        }
+
+        [Test]
+        public void AGasGrenadeSparesHisSideButNotHimselfABarrageNobody()
+        {
+            Assert.That(GasRules.Harms(true, true, false), Is.False);
+            Assert.That(GasRules.Harms(true, true, true) && GasRules.Harms(true, false, false), Is.True);
+            Assert.That(GasRules.Harms(false, true, false) && GasRules.Harms(false, false, false), Is.True);
+        }
+
+        [Test]
+        public void OnlyTheMedicMayTakeIt()
+        {
+            foreach (PlayerClass playerClass in System.Enum.GetValues(typeof(PlayerClass)))
+            {
+                LoadoutSelection ask = LoadoutData.GetDefault(playerClass);
+                ask.grenade = GrenadeType.Gas;
+                LoadoutSelection kit = LoadoutData.Sanitize(playerClass, ask);
+                Assert.That(kit.grenade == GrenadeType.Gas, Is.EqualTo(playerClass == PlayerClass.Medic), playerClass.ToString());
+            }
+
+            Assert.That(LoadoutData.GetDefault(PlayerClass.Medic).grenade, Is.EqualTo(GrenadeType.Smoke));
         }
 
         [Test]

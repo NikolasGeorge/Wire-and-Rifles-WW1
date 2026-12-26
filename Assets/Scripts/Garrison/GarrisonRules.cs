@@ -33,14 +33,6 @@ public static class GarrisonRules
 
     public static float Range(GarrisonRole role) => role == GarrisonRole.Lmg ? 120f : 150f;
 
-    // How long a soldier watches a new target before the first round goes:
-    // a moment to spot and settle, a little longer at range.
-    public static float ReactionSeconds(GarrisonRole role, float distance)
-    {
-        float baseSeconds = role == GarrisonRole.Lmg ? 0.85f : 0.7f;
-        return baseSeconds + Math.Max(0f, distance) * 0.004f;
-    }
-
     // Aim error as a radius in metres at the target ("ok accuracy"): small
     // up close, growing with range and with how fast the target moves. The
     // first round at a new target is the worst, settling over the next two.
@@ -48,35 +40,75 @@ public static class GarrisonRules
     // that on average, for a man standing or running from 20 to 110 m.
     public const float Wider = 1.18f;
 
+    // An elite rifleman's (the user: his gun's full damage, but less accurate, or one burst was enough): at 40 m
+    // he and his mates are then a quarter quicker than an ordinary crew, not a third or more.
+    public const float RaiderWider = 1.5f;
+
     // accuracyScale (Inspector) scales it all: 1 = as tuned, 2 = twice as
     // wide (worse).
     public static float AimSpreadMetres(GarrisonRole role, float distance, float targetSpeed, int shotsAtTarget,
-        float accuracyScale)
+        float accuracyScale, EliteKind elite = EliteKind.None)
     {
         distance = Math.Max(0f, distance);
         float spread = role == GarrisonRole.Lmg ? 0.18f + 0.016f * distance : 0.12f + 0.012f * distance;
         spread += Math.Min(Math.Max(0f, targetSpeed), 7f) * 0.09f;
 
         float settle = shotsAtTarget <= 0 ? 1.4f : shotsAtTarget == 1 ? 1.15f : 1f;
+        if (role == GarrisonRole.Rifleman && elite != EliteKind.None) spread *= RaiderWider;
         return spread * Wider * settle * Math.Max(0.05f, accuracyScale);
     }
 
     // Seconds to the next round. Riflemen work the bolt and re-aim: 2 to
     // 3.2 s. The LMG fires bursts (burstShotsLeft > 0: the next round of the
     // burst) with a pause after each. roll is 0..1.
-    public static float NextShotDelay(GarrisonRole role, bool burstShotsLeft, float roll)
+    // An elite rifleman's gun loads itself: short bursts, with a rifleman's pause after each.
+    public static float NextShotDelay(GarrisonRole role, bool burstShotsLeft, float roll, EliteKind elite = EliteKind.None)
     {
         roll = Clamp01(roll);
 
         if (role == GarrisonRole.Rifleman)
         {
-            return 2f + 1.2f * roll;
+            return burstShotsLeft && elite != EliteKind.None ? RaiderRoundInterval : 2f + 1.2f * roll;
         }
 
         return burstShotsLeft ? LmgRoundInterval : 1.4f + 0.8f * roll;
     }
 
     public const float LmgRoundInterval = 0.12f;
+    public const float RaiderRoundInterval = 0.12f; // as fast as his gun goes (500 a minute)
+
+    // The gunner, and an elite rifleman (the user's wish: the same, with fewer rounds).
+    public static bool FiresBursts(GarrisonRole role, EliteKind elite) => role == GarrisonRole.Lmg || elite != EliteKind.None;
+
+    // ---- Loading ----
+
+    // He never runs out, but he has to load like everybody (the user, 25 December 2026): a rifleman after a clip, the
+    // gunner after the Lewis's pan (the MG 08/15 looks different and counts the same), an elite as his own gun holds and
+    // as long as it takes a player.
+    public const int RifleClip = 5;
+
+    public static int Magazine(GarrisonRole role, EliteKind elite, Team team)
+    {
+        return role == GarrisonRole.Rifleman && elite == EliteKind.None ? RifleClip : Math.Max(1, Gun(role, elite, team).clipSize);
+    }
+
+    public static float ReloadSeconds(GarrisonRole role, EliteKind elite, Team team)
+    {
+        bool rifle = role == GarrisonRole.Rifleman && elite == EliteKind.None;
+        // The rifle he is seen with, not the one whose rounds he shoots.
+        WeaponProfile gun = rifle ? WeaponProfiles.Get(team == Team.CentralPowers ? WeaponId.BoltAction : WeaponId.LeeEnfield) : Gun(role, elite, team);
+        int rounds = Magazine(role, elite, team);
+        return Math.Max(1f, gun.battlefield != null ? gun.battlefield.ReloadSeconds(0, rounds, gun.reloadTime) : gun.reloadTime);
+    }
+
+    // The last case has to fly first, from a rifle with its bolt; and his gun has to come up again.
+    public static float ReloadAfter(GarrisonRole role, EliteKind elite) => FiresBursts(role, elite) ? 0.35f : 1.05f;
+    public const float UpAfterReload = 0.35f;
+
+    // Nothing to shoot at for a while: he fills it up if half of it is gone.
+    public const float QuietSeconds = 3f;
+
+    public static bool TopsUp(int rounds, int magazine, float quietFor) => quietFor >= QuietSeconds && rounds * 2 <= magazine;
 
     // ---- Suppressed by return fire ----
 
@@ -87,7 +119,9 @@ public static class GarrisonRules
     // he takes up to 1.75x as long between shots (bursts are not slowed,
     // the pause after them is), so players can fire back to pin a window.
     // His own side never suppresses him.
-    public const float NearMissMetres = 3f;
+    // As far round his head as round a player's: they stand 2.4 m apart, so whoever wants two windows quiet has to fire
+    // at both (the user; at 3 m one was enough for both).
+    public const float NearMissMetres = SuppressionRules.HeadRadius;
     public const float SuppressionPerDamage = 0.005f;
     public const float SuppressionDecayPerSecond = 0.25f;
     public const float SuppressedSpreadScale = 2f;
@@ -119,6 +153,25 @@ public static class GarrisonRules
         return delay * (1f + SuppressedDelayScale * Clamp01(level));
     }
 
+    // Pinned: he pulls his gun in and steps back from the window, head down, and only comes up again to shoot, so that
+    // whoever fires at him sees it (the user, 25 December 2026). To look at only: what it does to his fire is above. He
+    // needs one near miss of a rifle for it, and a second or more of quiet to come out of it.
+    public const float PinnedAt = 0.45f;
+    public const float CalmAt = 0.25f;
+
+    public static bool IsPinned(bool was, float level) => level >= (was ? CalmAt : PinnedAt);
+
+    // Up at the window this long before each shot or burst, down again this long after.
+    public const float ComesUpSeconds = 0.45f;
+    public const float GoesDownSeconds = 0.4f;
+
+    // While pinned he ducks at the rounds that go on passing him, this often at most.
+    public const float DuckInterval = 0.7f;
+
+    // What his rounds do to a player's nerves on top of their damage: as that player weapon's (the gunner pins like a
+    // Support's machine gun).
+    public static float Pins(WeaponProfile gun) => gun.suppressionMultiplier > 0f ? gun.suppressionMultiplier : 1f;
+
     // ---- Shooting through smoke ----
 
     // Half as accurate: of the shots whose line goes through a smoke cloud at
@@ -145,19 +198,24 @@ public static class GarrisonRules
 
     // ---- Supply boxes ----
 
-    // A friendly ammo box in reach: no counting rounds, so he takes only
-    // this share of the time between shots or bursts. (A med box heals him
-    // as it does a player.)
+    // A friendly ammo box in reach: no counting rounds. A rifleman takes only
+    // this share of the time between shots; the gunner keeps his pauses, the
+    // attackers' time to move, but his bursts are longer (BurstLength): the
+    // user, 25 December 2026. (A med box heals him as it does a player.)
     public const float SuppliedDelayScale = 0.65f;
 
-    public static float SuppliedDelay(float delay, bool supplied)
+    public static float SuppliedDelay(GarrisonRole role, float delay, bool supplied, EliteKind elite = EliteKind.None)
     {
-        return supplied ? delay * SuppliedDelayScale : delay;
+        return supplied && !FiresBursts(role, elite) ? delay * SuppliedDelayScale : delay;
     }
 
-    public static float Heal(float health, float amount)
+    // What a burst has more than the usual one goes ever wider, half as much again with each round: it is to
+    // pin more than to hit (15% more hits, and a man in the open at 60 m pinned twice as long). round: 0 = its first.
+    public const int UsualBurst = 7, RaiderBurst = 3;
+
+    public static float LongBurstSpread(int round, GarrisonRole role = GarrisonRole.Lmg)
     {
-        return Math.Min(Health, health + Math.Max(0f, amount));
+        return Math.Min(3f, 1f + 0.5f * Math.Max(0, round - (role == GarrisonRole.Lmg ? UsualBurst : RaiderBurst) + 1));
     }
 
     // ---- Where he stands, so his gun stays inside ----
@@ -241,10 +299,11 @@ public static class GarrisonRules
             : eye > windowHigh - WindowMargin ? eye - (windowHigh - WindowMargin) : 0f;
     }
 
-    // Rounds in an LMG burst, 4 to 7. roll is 0..1.
-    public static int BurstLength(float roll)
+    // Rounds in an LMG burst, 4 to 7, beside an ammo box 8 to 12; in an elite rifleman's 2 or 3, 4 or 5. roll is 0..1.
+    public static int BurstLength(float roll, bool supplied = false, GarrisonRole role = GarrisonRole.Lmg)
     {
-        return Math.Min(7, 4 + (int)(Clamp01(roll) * 4f));
+        if (role != GarrisonRole.Lmg) return (supplied ? 4 : 2) + (Clamp01(roll) >= 0.5f ? 1 : 0);
+        return supplied ? Math.Min(12, 8 + (int)(Clamp01(roll) * 5f)) : Math.Min(UsualBurst, 4 + (int)(Clamp01(roll) * 4f));
     }
 
     // The player weapon whose rounds a soldier fires: riflemen hit like the
@@ -253,6 +312,13 @@ public static class GarrisonRules
     public static WeaponId WeaponOf(GarrisonRole role)
     {
         return role == GarrisonRole.Lmg ? WeaponId.Lmg : WeaponId.SemiAutoRifle;
+    }
+
+    // The gun he shoots with, as he has it: an elite's own, his side's.
+    public static WeaponProfile Gun(GarrisonRole role, EliteKind elite, Team team)
+    {
+        EliteKit kit = EliteRules.Get(elite);
+        return elite != EliteKind.None && EliteRules.Gun(kit, team) is WeaponId own ? EliteRules.Arm(WeaponProfiles.Get(own), kit) : WeaponProfiles.Get(WeaponOf(role));
     }
 
     // Damage of one round at a distance, the same as that player weapon's to
@@ -267,10 +333,25 @@ public static class GarrisonRules
         return WeaponProfiles.Get(WeaponOf(role)).muzzleVelocity;
     }
 
-    // Team supplies to man an empty post again.
+    // Team supplies to man an empty post again, or to make an elite of the man at it.
     public static int ManCost(GarrisonRole role, int rifleCost, int lmgCost)
     {
         return Math.Max(0, role == GarrisonRole.Lmg ? lmgCost : rifleCost);
+    }
+
+    // ---- With a friendly toolbox in reach: elites (the user, 25 December 2026) ----
+
+    // As a player of that class would be: the elite's health, looks and gun (the user's wish), with its damage and speed;
+    // he aims no better than before. Till he is dead or the round is over.
+    public static EliteKind EliteOf(GarrisonRole role) => role == GarrisonRole.Lmg ? EliteKind.Sentry : EliteKind.TrenchRaider;
+
+    public static float Heal(float health, float amount) => Math.Min(Health, health + Math.Max(0f, amount));
+
+    public static bool CanUpgrade(bool manned, EliteKind has, bool toolbox, bool playerAlive, Team playerTeam, Team postTeam,
+        float distance, int supplies, int cost)
+    {
+        return manned && has == EliteKind.None && toolbox && playerAlive && playerTeam == postTeam && playerTeam != Team.Neutral
+            && distance <= ManReach && supplies >= cost;
     }
 
     // Which posts are manned this round: every post in Conquest; in Attack
@@ -336,36 +417,52 @@ public static class GarrisonRules
     // An enemy he can see who is outside the way he faces (beside or behind
     // the bunker, seen through another opening) must stay in sight this
     // long before he starts to turn: flanking is a reward. He then turns at
-    // this rate (a man behind him gets about 0.9 s more), fights from there,
+    // this rate (a man behind him gets about 1.4 s more), fights from there,
     // and goes back to his window once nothing has shown for TurnBackSeconds.
+    // One of them turns; the others stay at their windows, unless the flanker
+    // is still there well after (the user: they turned "like bots", all at once).
+    // pace: GarrisonSenses.Pace, nobody is as quick as the man beside him.
     public const float FlankNoticeSeconds = 0.75f;
-    public const float FlankTurnDegreesPerSecond = 210f;
-    public const float TurnBackSeconds = 8f;
+    public const float MateTurnsSeconds = 1.5f;
+    public const float FlankTurnDegreesPerSecond = 240f;
+    public const float BackTurnDegreesPerSecond = 130f;    // nothing there: in his own time
+    public const float TurnBackSeconds = 7f;
 
-    public static bool FlankerNoticed(float seenSince, float now)
+    public static bool FlankerNoticed(float seenSince, float now, float pace = 1f, bool mateTurns = false)
     {
-        return now - seenSince >= FlankNoticeSeconds;
+        return now - seenSince >= FlankNoticeSeconds * pace + (mateTurns ? MateTurnsSeconds : 0f);
     }
 
-    // One step of a turn from current to goal (degrees, -180..180), at most
-    // maxStep, the short way round.
-    public static float StepTurn(float current, float goal, float maxStep)
-    {
-        float delta = NormalizeAngle(goal - current);
+    // His head goes first, then the rest of him, and over a wide turn his gun is down.
+    public const float HeadFirstSeconds = 0.2f;
+    public const float GunDownDegrees = 30f;
 
-        if (Math.Abs(delta) <= Math.Max(0f, maxStep))
+    // One step of a turn from current to goal (degrees, -180..180), the short way round: he gets going, and slows
+    // down before he is there. speed: degrees a second, kept from step to step. most: the fastest he gets.
+    private const float TurnPull = 650f;
+
+    public static float Turn(float current, float goal, ref float speed, float most, float seconds)
+    {
+        float left = NormalizeAngle(goal - current);
+
+        if (seconds <= 0f)
         {
+            return NormalizeAngle(current);
+        }
+
+        // What he can still stop from in time.
+        float wanted = Math.Sign(left) * Math.Min(most, (float)Math.Sqrt(1.5f * TurnPull * Math.Abs(left)));
+        float change = TurnPull * seconds;
+        speed += Math.Max(-change, Math.Min(change, wanted - speed));
+        float step = speed * seconds;
+
+        if (Math.Abs(left) <= Math.Max(0.2f, Math.Abs(step)) && (step == 0f || Math.Sign(step) == Math.Sign(left) || left == 0f))
+        {
+            speed = 0f;
             return NormalizeAngle(goal);
         }
 
-        return NormalizeAngle(current + Math.Sign(delta) * maxStep);
-    }
-
-    // Lower is better: the nearest target, but a soldier keeps the man he is
-    // already on unless another is much closer.
-    public static float TargetScore(float distance, bool isCurrentTarget)
-    {
-        return distance * (isCurrentTarget ? 0.6f : 1f);
+        return NormalizeAngle(current + step);
     }
 
     private static float Clamp01(float value)

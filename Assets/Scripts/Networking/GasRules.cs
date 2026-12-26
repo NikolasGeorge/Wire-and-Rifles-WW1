@@ -1,6 +1,17 @@
 using System;
 
-// The Officer's gas: how thick it is, when and where, and what it does to a
+// A cloud of gas: how long it takes to thicken, hangs and thins out everywhere at once (seconds from
+// when it is let out), and how it spreads.
+public sealed class GasSize
+{
+    public float BuildSeconds, HoldSeconds, ThinSeconds;
+    public float Height; // higher than this over the ground a man is out of it
+    public FlowStyle Flow;
+
+    public float Seconds => BuildSeconds + HoldSeconds + ThinSeconds;
+}
+
+// The Officer's gas and the Medic's gas grenade: how thick it is, when and where, and what it does to a
 // man without his mask. The server (damage) and the clients (what is seen, the
 // warning) go by the same numbers. Pure for unit tests.
 public struct MaskMoment
@@ -21,8 +32,8 @@ public static class GasRules
     public const float ThinSeconds = 10f;
     public const float Seconds = BuildSeconds + HoldSeconds + ThinSeconds;
 
-    // Health a second at its thickest: about nine seconds to live.
-    public const float DamagePerSecond = 11f;
+    // Health a second at its thickest, all gas alike (the user's number, 26 December 2026; 11, then 15 before): five seconds to live.
+    public const float DamagePerSecond = 20f;
     public const float TickSeconds = 0.5f;
 
     // Every shell's share of it: over the ground, along the trenches and down
@@ -32,15 +43,31 @@ public static class GasRules
     // It does not stop dead: thinner from this share of its way on.
     public const float ThinsFrom = 0.75f;
 
-    // Higher than this over the ground he is out of it.
-    public const float Height = 5f;
+    public static readonly GasSize Barrage = new GasSize { BuildSeconds = BuildSeconds, HoldSeconds = HoldSeconds, ThinSeconds = ThinSeconds, Height = 5f, Flow = Flow };
+
+    // The Medic's grenade: 15 seconds in all (the user's number, and Battlefield 1's), as wide as the smoke grenade's cloud
+    // and over a man's head in the middle.
+    public static readonly GasSize Grenade = new GasSize
+    {
+        BuildSeconds = 1.5f, HoldSeconds = 11f, ThinSeconds = 2.5f, Height = 3.5f,
+        Flow = new FlowStyle { Cell = 1f, Reach = SmokeRules.Radius, Tall = 2.9f, Least = 1.5f, GrowSeconds = 1.4f, SeepSpeed = 2f, Amount = 1.2f }
+    };
 
     // The garrison's men have theirs on with gas this near, or this soon.
     public const float NearMetres = 15f;
     public const float WarnSeconds = 3f;
 
+    // Friendly fire as in Battlefield 1 (the user's word): a gas grenade does nothing to the thrower's own side,
+    // only to himself. false = it hurts everybody, as the Officer's barrage does.
+    public static readonly bool GrenadeSparesHisSide = true;
+
+    public static bool Harms(bool fromGrenade, bool sameSide, bool himself) => !fromGrenade || !GrenadeSparesHisSide || !sameSide || himself;
+
     // Seconds to get the mask on or off, hands busy.
     public const float MaskSeconds = 1.4f;
+
+    // With it on he hears nothing above this (a low-pass on his ears; hertz).
+    public const float MaskHears = 1500f;
 
     // Putting it on, as he sees it: the gun goes down, the mask comes up in both
     // hands, he shuts his eyes as it goes over them and looks out through its
@@ -68,14 +95,16 @@ public static class GasRules
 
     // 0 to 1. sinceFirst: seconds since the first shell landed; reached: when it
     // got to that place, by the same clock; share: of the way it goes (FlowCell).
-    public static float Thickness(float sinceFirst, float reached, float share)
+    public static float Thickness(float sinceFirst, float reached, float share) => Thickness(sinceFirst, reached, share, Barrage);
+
+    public static float Thickness(float sinceFirst, float reached, float share, GasSize size)
     {
-        if (sinceFirst <= reached || sinceFirst >= Seconds || share >= 1f)
+        if (sinceFirst <= reached || sinceFirst >= size.Seconds || share >= 1f)
         {
             return 0f;
         }
 
-        float time = Math.Min(1f, Math.Min((sinceFirst - reached) / BuildSeconds, (Seconds - sinceFirst) / ThinSeconds));
+        float time = Math.Min(1f, Math.Min((sinceFirst - reached) / size.BuildSeconds, (size.Seconds - sinceFirst) / size.ThinSeconds));
         return time * Math.Min(1f, (1f - share) / (1f - ThinsFrom));
     }
 

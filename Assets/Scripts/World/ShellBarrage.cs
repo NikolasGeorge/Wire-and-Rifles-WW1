@@ -91,6 +91,7 @@ public class ShellBarrage : MonoBehaviour
     private const float IncomingHeardWithin = 110f;
     private const float IncomingGap = 0.3f;
     private const float FlashSeconds = 0.16f;
+    private const float ThudHeardWithin = 130f;
 
     private struct Shell
     {
@@ -105,19 +106,25 @@ public class ShellBarrage : MonoBehaviour
         public StrikeType strike;
         public Vector3 way; // level, from the guns
         public Transform body; // while it can be seen coming down
+        public bool lies; // in the ground, its fuse burning (StrikeStats.Fuse)
+        public Vector3 muzzle; // a trench mortar's bomb: seen all the way
+        public float metres, fired;
+        public Vector2 wind;
     }
 
     private readonly List<Shell> shells = new List<Shell>();
     private readonly List<Shell> strikes = new List<Shell>();
+    private readonly List<Shell> bombs = new List<Shell>();
+    private readonly List<Shell> lying = new List<Shell>();
     private static ShellBarrage instance;
     private bool planned;
     private float nextIncoming;
 
     private AudioSource[] bursts;
-    private AudioSource[] whistles;
+    private AudioSource[] whistles, thuds;
     private Light[] flashes;
     private float[] flashLeft;
-    private int nextBurst, nextWhistle, nextFlash;
+    private int nextBurst, nextWhistle, nextFlash, nextThud;
 
     private Camera viewer;
     private PlayerSuppression suppression;
@@ -144,6 +151,7 @@ public class ShellBarrage : MonoBehaviour
         instance = this;
         bursts = Voices("Burst", 22, 45f, 500f, 60);
         whistles = Voices("Incoming", 6, 25f, 200f, 90);
+        thuds = Voices("Thud", 6, 12f, ThudHeardWithin, 80);
         flashes = new Light[4];
         flashLeft = new float[flashes.Length];
 
@@ -186,12 +194,15 @@ public class ShellBarrage : MonoBehaviour
         FadeFlashes();
         UpdateCurtain();
 
-        if (shells.Count > 0 || strikes.Count > 0)
+        if (shells.Count > 0 || strikes.Count > 0 || bombs.Count > 0 || lying.Count > 0)
         {
             FindViewer();
             RunShells(shells);
             RunShells(strikes);
+            RunShells(bombs);
+            RunShells(lying);
             FlyStrikes();
+            FlyBombs();
         }
     }
 
@@ -201,6 +212,14 @@ public class ShellBarrage : MonoBehaviour
         if (instance != null)
         {
             GasCloud.Show(instance.gasCloud, GasField.Add(type, mark, ahead, seed, start));
+        }
+    }
+
+    public static void ShowGasGrenade(Vector3 at, Team side, int thrower, float start)
+    {
+        if (instance != null)
+        {
+            GasCloud.Show(instance.gasCloud, GasField.Release(at, side, thrower, start));
         }
     }
 
@@ -268,6 +287,10 @@ public class ShellBarrage : MonoBehaviour
         {
             instance.strikes.ForEach(TakeDown);
             instance.strikes.Clear();
+            instance.bombs.ForEach(TakeDown);
+            instance.bombs.Clear();
+            instance.lying.ForEach(TakeDown);
+            instance.lying.Clear();
             instance.smokeUp.ForEach(cloud => Destroy(cloud));
             instance.smokeUp.Clear();
         }
@@ -323,6 +346,55 @@ public class ShellBarrage : MonoBehaviour
             }
 
             PlaceShell(shell.body, shell.strike, shell.at + Vector3.up * shell.height, shell.way, shell.lands - Time.time);
+        }
+    }
+
+    // A trench mortar's bomb (FortificationManager.Mortar.cs) on its way, from this moment. at: where
+    // the server has it come down, so many seconds from now.
+    public static void Lob(Vector3 muzzle, float worldYaw, float metres, Vector3 at, float seconds, Vector2 wind, Team team)
+    {
+        Kind kind = Charge;
+
+        if (kind == null)
+        {
+            return;
+        }
+
+        instance.bombs.Add(new Shell
+        {
+            lands = Time.time + seconds,
+            at = at,
+            allied = team == Team.AlliedPowers,
+            voice = Random.Range(0, 99),
+            kind = kind,
+            harmless = team == ClassSelectHud.LastKnownTeam,
+            strike = StrikeType.Mortar, // the film shows it come down like one of those
+            way = Quaternion.Euler(0f, worldYaw, 0f) * Vector3.forward,
+            muzzle = muzzle,
+            metres = metres,
+            wind = wind,
+            fired = Time.time
+        });
+        instance.bombs.Sort((a, b) => a.lands.CompareTo(b.lands));
+    }
+
+    private void FlyBombs()
+    {
+        GameObject model = FortificationVisuals.Load() != null ? FortificationVisuals.Load().mortarBomb : null;
+
+        for (int i = 0; i < bombs.Count && model != null; i++)
+        {
+            Shell bomb = bombs[i];
+
+            if (bomb.body == null)
+            {
+                bomb.body = Instantiate(model, transform).transform;
+                bombs[i] = bomb;
+            }
+
+            float since = Time.time - bomb.fired;
+            Vector3 now = MortarGun.PathAt(bomb.muzzle, bomb.way, bomb.metres, since, bomb.wind);
+            bomb.body.SetPositionAndRotation(now, Quaternion.LookRotation(MortarGun.PathAt(bomb.muzzle, bomb.way, bomb.metres, since + 0.02f, bomb.wind) - now));
         }
     }
 
@@ -435,22 +507,78 @@ public class ShellBarrage : MonoBehaviour
 
         while (coming.Count > 0 && now >= coming[0].lands)
         {
-            Land(coming[0], ear);
-            TakeDown(coming[0]);
+            Shell shell = coming[0];
             coming.RemoveAt(0);
+
+            if (!shell.lies && shell.fired <= 0f && shell.way != Vector3.zero && StrikeRules.Get(shell.strike).Fuse > 0f)
+            {
+                Strike(shell, ear);
+                continue;
+            }
+
+            Land(shell, ear);
+            TakeDown(shell);
+        }
+    }
+
+    // It goes into the ground with a thud and a spout of earth, and lies there till its fuse is out.
+    private void Strike(Shell shell, Vector3 ear)
+    {
+        float fuse = StrikeRules.Get(shell.strike).Fuse;
+        shell.at.y = GroundY(shell.at, out bool earth);
+        shell.lands += fuse;
+        shell.lies = shell.heardComing = true;
+
+        if (shell.body != null)
+        {
+            Stick(shell.body, shell.strike, shell.at, shell.way);
+        }
+
+        lying.Add(shell);
+        SoldierTracks.NoteShell(shell.strike, shell.kind, shell.at, shell.way, fuse);
+        float distance = Vector3.Distance(ear, shell.at);
+
+        if (distance > ThudHeardWithin)
+        {
+            return;
+        }
+
+        if (earth)
+        {
+            EarthSpray.Struck(shell.at, shell.way);
+        }
+
+        Play(thuds[nextThud++ % thuds.Length], ProceduralAudio.ShellThud, shell.at, 0.8f, shell.kind.pitch * Random.Range(0.92f, 1.08f), distance / SpeedOfSound);
+        float shake = ShellingRules.Felt(distance, 3f, 20f) * 0.3f;
+
+        if (shake > 0f && suppression != null && health != null && health.State == PlayerLifeState.Alive)
+        {
+            suppression.ApplyBlastShake(shake);
+        }
+    }
+
+    // Nose first, half of it in the ground (the set-up tool's preview uses it too).
+    public static void Stick(Transform body, StrikeType strike, Vector3 at, Vector3 way)
+    {
+        PlaceShell(body, strike, at, way, 0f);
+
+        if (body.TryGetComponent(out MeshFilter look) && look.sharedMesh != null)
+        {
+            Bounds shape = look.sharedMesh.bounds;
+            body.position += body.forward * ((shape.size.z * 0.5f - shape.max.z) * body.lossyScale.z);
         }
     }
 
     private void Land(Shell shell, Vector3 ear)
     {
         Vector3 at = shell.at;
-        at.y = SurfaceY(at);
+        if (shell.fired <= 0f && !shell.lies) at.y = SurfaceY(at); // a bomb's is known, under an arch too
         ShowBurst(shell.kind, at, shell.height);
 
         // The Officer's: for the film of the last kill.
-        if (shell.way != Vector3.zero && StrikeRules.Get(shell.strike).MaxDamage > 0f)
+        if (!shell.lies && shell.way != Vector3.zero && StrikeRules.Get(shell.strike).MaxDamage > 0f)
         {
-            SoldierTracks.NoteShell(shell.strike, shell.kind, at, shell.way);
+            SoldierTracks.NoteShell(shell.strike, shell.kind, at, shell.way, 0f);
         }
 
         if (shell.way != Vector3.zero && StrikeRules.Get(shell.strike).Effect == StrikeEffect.Smoke)
@@ -464,15 +592,11 @@ public class ShellBarrage : MonoBehaviour
 
         if (!shell.kind.dull)
         {
-            int slot = nextFlash++ % flashes.Length;
-            flashes[slot].transform.position = at + Vector3.up * 2.5f;
-            flashLeft[slot] = FlashSeconds;
+            Flash(at);
         }
 
         float distance = Vector3.Distance(ear, at);
-        bool far = distance > farBeyond && burstFar != null;
-        Play(bursts[nextBurst++ % bursts.Length], far || burst == null ? burstFar : burst, at, burstVolume * (shell.kind.dull ? 0.4f : 1f),
-            shell.kind.pitch * Random.Range(0.9f, 1.1f), distance / SpeedOfSound);
+        Sound(shell.kind, at, distance);
 
         if (suppression == null || health == null || health.State != PlayerLifeState.Alive)
         {
@@ -494,6 +618,40 @@ public class ShellBarrage : MonoBehaviour
         }
     }
 
+    // What a bundle grenade bursts like: a mortar shell. Null on a server without a screen.
+    public static Kind Charge => instance != null ? System.Array.Find(instance.kinds, k => k.name == "Mortar") : null;
+
+    // Its burst, light and sound; the shaking comes from the server, as with every grenade.
+    public static bool ShowCharge(Vector3 at)
+    {
+        Kind kind = Charge;
+
+        if (kind == null)
+        {
+            return false;
+        }
+
+        instance.FindViewer();
+        instance.ShowBurst(kind, at, 0f);
+        instance.Flash(at);
+        instance.Sound(kind, at, Vector3.Distance(instance.Ear(), at));
+        return true;
+    }
+
+    private void Flash(Vector3 at)
+    {
+        int slot = nextFlash++ % flashes.Length;
+        flashes[slot].transform.position = at + Vector3.up * 2.5f;
+        flashLeft[slot] = FlashSeconds;
+    }
+
+    private void Sound(Kind kind, Vector3 at, float distance)
+    {
+        bool far = distance > farBeyond && burstFar != null;
+        Play(bursts[nextBurst++ % bursts.Length], far || burst == null ? burstFar : burst, at, burstVolume * (kind.dull ? 0.4f : 1f),
+            kind.pitch * Random.Range(0.9f, 1.1f), distance / SpeedOfSound);
+    }
+
     // The look of one shell, `height` over the ground at `ground` (the set-up
     // tool's preview uses it too).
     public void ShowBurst(Kind kind, Vector3 ground, float height)
@@ -513,6 +671,29 @@ public class ShellBarrage : MonoBehaviour
     {
         return Physics.Raycast(new Vector3(at.x, 80f, at.z), Vector3.down, out RaycastHit hit, 160f,
             Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? hit.point.y : at.y;
+    }
+
+    private static readonly RaycastHit[] under = new RaycastHit[24];
+
+    // The same past anybody who stands there: where it comes to lie. earth: it goes in.
+    public static float GroundY(Vector3 at, out bool earth)
+    {
+        earth = false;
+        float highest = float.MinValue;
+        int hits = Physics.RaycastNonAlloc(new Vector3(at.x, 80f, at.z), Vector3.down, under, 160f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < hits; i++)
+        {
+            Collider hit = under[i].collider;
+
+            if (under[i].point.y > highest && hit.GetComponentInParent<PlayerNetworkSetup>() == null && hit.GetComponentInParent<GarrisonBody>() == null)
+            {
+                highest = under[i].point.y;
+                earth = hit is TerrainCollider;
+            }
+        }
+
+        return highest > float.MinValue ? highest : at.y;
     }
 
     private static void Play(AudioSource voice, AudioClip clip, Vector3 at, float volume, float pitch, float delay)

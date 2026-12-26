@@ -34,15 +34,18 @@ git config merge.unityyamlmerge.recursive binary
 
 ## Files that aren't in the repository
 
-Two things are left out because of their licenses. Without them the project
-opens and runs, but shells fall without sound, fire or smoke. Add both before
-you work on anything that has to do with shelling:
+Three things are left out because of their licenses. Without them the project
+opens and runs, but shells fall without sound, fire or smoke, and there is no
+mist over the map. Add the first two before you work on anything that has to do
+with shelling:
 
 1. **Shelling sounds:** ask a maintainer for `Team-Shelling-Sounds.zip` and unzip
    it into the project folder **before** you open Unity. The `.meta` files in it
    have to come along, or Unity won't connect the sounds.
 2. **Particle Pack:** get Unity's free "Particle Pack" from the Asset Store and
    import only `Fire & Explosion Effects`.
+3. **Mist:** get the free "AERO - Volumetric Fog and Mist" by Mirza Beig from the
+   Asset Store and import all of it.
 
 ## Workflow
 

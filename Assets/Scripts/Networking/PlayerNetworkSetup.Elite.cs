@@ -42,7 +42,6 @@ public partial class PlayerNetworkSetup
 
         if (TryGetComponent(out PlayerNetworkHealth health))
         {
-            health.maxHealth = kit.Health;
             health.ServerResetHealthToMax();
         }
 
@@ -67,7 +66,7 @@ public partial class PlayerNetworkSetup
             return;
         }
 
-        if (TryGetComponent(out GasMask mask))
+        if (kit.Mask != MaskUse.Own && TryGetComponent(out GasMask mask))
         {
             mask.TakeOff();
         }

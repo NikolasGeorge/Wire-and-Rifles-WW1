@@ -15,7 +15,7 @@ using static UnityEngine.ParticleSystem;
 // to have it made again.
 // Batch: ShellingSetup.RunFromCommandLine, which also renders
 // Builds/effect-shots/shelling-*.png.
-public static class ShellingSetup
+public static partial class ShellingSetup
 {
     private const string PrefabPath = "Assets/Resources/ShellBarrage.prefab";
     private const string SignalPath = "Assets/Resources/StrikeSignal.prefab";
@@ -378,61 +378,36 @@ public static class ShellingSetup
         return mesh;
     }
 
+    // Its look is in ShellingSetup.Gas.cs.
     private static GasCloud GasCloudPrefab()
     {
         const string path = CloudFolder + "/GasCloud.prefab";
-        const string materialPath = "Assets/Data/Ambience/GasCloud.mat";
         GameObject made = AssetDatabase.LoadAssetAtPath<GameObject>(path);
 
         if (made != null)
         {
             GasCloud old = made.GetComponent<GasCloud>();
 
-            if (!old.puffs.velocityOverLifetime.enabled || old.spacing > 5f) // from before it crept
+            if (old.layer == null || !old.puffs.GetComponent<ParticleSystemRenderer>().enableGPUInstancing) // from before it was soft
             {
-                MainModule more = old.puffs.main;
-                more.maxParticles = 1400;
-                old.spacing = 4.3f;
-                EditorUtility.SetDirty(old);
-                Creep(old.puffs);
-                EditorUtility.SetDirty(old.puffs);
+                Soften(old);
                 PrefabUtility.SavePrefabAsset(made);
             }
 
             return old;
         }
 
-        Material gas = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
-
-        if (gas == null)
-        {
-            gas = new Material(Shader.Find("Wire and Warfare/Smoke Puff"));
-            gas.SetColor("_LightColor", new Color(0.74f, 0.73f, 0.33f));
-            gas.SetColor("_ShadeColor", new Color(0.5f, 0.52f, 0.2f));
-            gas.SetColor("_InsideColor", new Color(0.62f, 0.63f, 0.28f));
-            gas.SetFloat("_Opacity", 0.8f);
-            AssetDatabase.CreateAsset(gas, materialPath);
-        }
-
         var root = new GameObject("GasCloud");
-        ParticleSystem ps = NewSystem(root.transform, "Puffs", gas, 1400);
+        ParticleSystem ps = NewSystem(root.transform, "Puffs", GasMaterial(), 1400);
         MainModule main = ps.main;
         main.startSize3D = true;
         main.startRotation3D = true;
         main.startSpeed = 0f;
-        ParticleSystemRenderer renderer = ps.GetComponent<ParticleSystemRenderer>();
-        renderer.renderMode = ParticleSystemRenderMode.Mesh;
-        renderer.mesh = PuffMesh();
-        renderer.alignment = ParticleSystemRenderSpace.World;
-        renderer.sortMode = ParticleSystemSortMode.None;
-        RotationOverLifetimeModule turn = ps.rotationOverLifetime;
-        turn.enabled = true;
-        turn.separateAxes = true;
-        turn.x = turn.z = new MinMaxCurve(0f, 0f);
-        turn.y = new MinMaxCurve(-0.06f, 0.06f);
         Swell(ps, 0.08f, 0.82f);
         Creep(ps);
-        root.AddComponent<GasCloud>().puffs = ps;
+        GasCloud cloud = root.AddComponent<GasCloud>();
+        cloud.puffs = ps;
+        Soften(cloud);
         made = PrefabUtility.SaveAsPrefabAsset(root, path);
         Object.DestroyImmediate(root);
         Debug.Log("[Shelling] Made " + path);
@@ -1262,6 +1237,38 @@ public static class ShellingSetup
         made.ForEach(Object.DestroyImmediate);
     }
 
+    // Howitzer shells as they lie in the ground with their fuses burning, from a man's eyes at 3.5 m, a post 1.8 m tall
+    // beside them. Only a picture (Builds/effect-shots/shell-lies.png), nothing saved. Batch: ShellingSetup.LyingFromCommandLine.
+    public static void LyingFromCommandLine()
+    {
+        EditorSceneManager.OpenScene("Assets/Test Area.unity");
+        string folder = Path.GetFullPath("Builds/effect-shots");
+        Directory.CreateDirectory(folder);
+        ShellBarrage barrage = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath).GetComponent<ShellBarrage>();
+        Physics.SyncTransforms();
+        Vector3 middle = new Vector3(45f, 0f, 90f);
+        int n = 0;
+
+        foreach (string kind in new[] { "Howitzer", "Heavy", "Black smoke" })
+        {
+            Vector3 at = middle + Vector3.right * (n++ - 1) * 1.3f;
+            at.y = ShellBarrage.GroundY(at, out bool earth);
+            var shell = (GameObject)PrefabUtility.InstantiatePrefab(System.Array.Find(barrage.kinds, k => k.name == kind).model);
+            ShellBarrage.Stick(shell.transform, StrikeType.Howitzer, at, new Vector3(0.8f, 0f, -0.6f));
+            Debug.Log("[Shelling] " + kind + " lies at " + at.ToString("0.00") + ", earth " + earth + ", " + shell.GetComponentInChildren<MeshRenderer>().bounds.size.ToString("0.00"));
+        }
+
+        GameObject man = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        man.transform.localScale = new Vector3(0.1f, 1.8f, 0.1f);
+        Vector3 beside = middle + new Vector3(-2.2f, 0f, 0f);
+        beside.y = ShellBarrage.GroundY(beside, out _) + 0.9f;
+        man.transform.position = beside;
+        Vector3 eye = middle + Vector3.forward * 3.5f;
+        eye.y = ShellBarrage.GroundY(eye, out _) + 1.6f;
+        Shoot(folder + "/shell-lies.png", eye, Quaternion.Euler(16f, 180f, 0f));
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene); // nothing saved
+    }
+
     // The Officer's work of late, looked at in one go. Batch: ShellingSetup.
     // CloudsFromCommandLine.
     public static void CloudsFromCommandLine()
@@ -1663,6 +1670,7 @@ public static class ShellingSetup
         made.Clear();
 
         GasField.ClearAll();
+        GasLayer.Install();
         var watch = System.Diagnostics.Stopwatch.StartNew();
         GasField field = GasField.Add(StrikeType.Gas, ground(45f, 144f), Vector3.forward, 7, 0f);
         Debug.Log("[Shelling] gas: " + field.Flow.Cells.Count + " cells in " + watch.ElapsedMilliseconds + " ms, furthest " + field.Flow.Cells.Max(c => c.Run).ToString("0") + " m, last at " + field.Flow.Cells.Max(c => c.At).ToString("0.0") + " s");
@@ -1681,7 +1689,7 @@ public static class ShellingSetup
         Shoot(folder + "/strike-gas.png", ground(52f, 185f) + Vector3.up * 1.7f, Quaternion.Euler(0f, 190f, 0f));
         Shoot(folder + "/strike-gas-inside.png", ground(45f, 146f) + Vector3.up * 1.7f, Quaternion.Euler(0f, 100f, 0f));
         Shoot(folder + "/strike-gas-above.png", ground(45f, 144f) + new Vector3(0f, 150f, 110f), Quaternion.Euler(55f, 180f, 0f));
-        Object.DestroyImmediate(gas.gameObject);
+        gas.Forget();
         GasField.ClearAll();
     }
 
@@ -1754,12 +1762,14 @@ public static class ShellingSetup
         }
     }
 
+    private static float ShotView = 60f;
+
     private static void Shoot(string path, Vector3 position, Quaternion rotation)
     {
         var go = new GameObject("ShellingShotCamera");
         Camera camera = go.AddComponent<Camera>();
         camera.transform.SetPositionAndRotation(position, rotation);
-        camera.fieldOfView = 60f;
+        camera.fieldOfView = ShotView;
         camera.farClipPlane = 1500f;
         var target = new RenderTexture(1600, 900, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 }; // as in the game
         camera.targetTexture = target;

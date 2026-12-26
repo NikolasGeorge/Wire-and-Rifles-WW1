@@ -93,6 +93,230 @@ public static partial class SoldierAnimationSetup
         AssetDatabase.SaveAssets();
     }
 
+    // Only the British mask, and whoever PORTRAIT names with his on (portrait.png).
+    public static void TuckMaskFromCommandLine()
+    {
+        var log = new StringBuilder("[Mask]\n");
+        EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+        SoldierKit kit = AssetDatabase.LoadAssetAtPath<SoldierKit>(KitPath);
+        kit.Get(Team.AlliedPowers).gasMask = MaskOf(Team.AlliedPowers);
+        CutMaskStraps(log);
+        TuckMask(kit, log);
+        Debug.Log(log.ToString());
+        PortraitFromCommandLine();
+    }
+
+    // The pack's British mask stood out like wings beside his cheeks, up to 3.5 cm (the user): each height of it is
+    // drawn in to a little more than his face is wide there, never into it; the glasses go in as they are, a little smaller.
+    private const float MaskStandsOff = 0.009f, GlassSize = 0.88f, GlassIn = 0.0045f;
+
+    // How much of all that: 0 = the pack's mask, 1 = close to his face. Half way is the user's pick.
+    private const float MaskDrawnIn = 0.5f;
+
+    private static void SlimMask(GameObject mask)
+    {
+        GameObject man = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(AlliedSoldier));
+        man.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        var head = new System.Collections.Generic.List<MeshCollider>();
+
+        foreach (SkinnedMeshRenderer skin in man.GetComponentsInChildren<SkinnedMeshRenderer>().Where(s => s.name.Contains("LOD0")))
+        {
+            var baked = new Mesh();
+            skin.BakeMesh(baked, true);
+            MeshCollider solid = new GameObject("Surface").AddComponent<MeshCollider>();
+            solid.transform.SetPositionAndRotation(skin.transform.position, skin.transform.rotation);
+            solid.transform.localScale = skin.transform.lossyScale;
+            solid.sharedMesh = baked;
+            head.Add(solid);
+        }
+
+        Transform helmet = man.GetComponentsInChildren<Transform>().First(t => t.name.StartsWith("Chr_Attach") && t.name.Contains("Helmet"));
+        mask.transform.SetPositionAndRotation(helmet.position, helmet.rotation);
+        mask.transform.localScale = helmet.lossyScale;
+        Physics.SyncTransforms();
+
+        // How far his head reaches to the side at this height and depth, 0 = there is nothing of him.
+        float Side(float y, float z, float side)
+        {
+            float most = 0f;
+            foreach (MeshCollider solid in head)
+                if (solid.Raycast(new Ray(new Vector3(side * 0.4f, y, z), Vector3.left * side), out RaycastHit hit, 0.4f)) most = Mathf.Max(most, hit.point.x * side);
+            return most;
+        }
+
+        MeshFilter[] levels = mask.GetComponentsInChildren<MeshFilter>(true);
+        Vector3[] near = levels[0].sharedMesh.vertices.Select(v => levels[0].transform.TransformPoint(v)).ToArray();
+        const int rows = 32;
+        float low = near.Min(p => p.y), high = near.Max(p => p.y);
+        float RowY(int r) => Mathf.Lerp(low, high, r / (rows - 1f));
+        var his = new float[rows];
+        var its = new float[rows];
+
+        for (int r = rows - 1; r >= 0; r--)
+        {
+            // His cheek, before the ear.
+            for (int k = 0; k < 6; k++) his[r] = Mathf.Max(his[r], Mathf.Max(Side(RowY(r), 0.05f + k * 0.01f, 1f), Side(RowY(r), 0.05f + k * 0.01f, -1f)));
+            float reach = (high - low) / (rows - 1f) * 1.2f;
+            its[r] = near.Where(p => Mathf.Abs(p.y - RowY(r)) <= reach).Select(p => Mathf.Abs(p.x)).DefaultIfEmpty(0f).Max();
+        }
+
+        var share = new float[rows];
+        for (int r = 0; r < rows; r++) share[r] = its[r] > 0f ? Mathf.Clamp((his[r] + MaskStandsOff) / its[r], 0.72f, 1f) : 1f;
+        for (int pass = 0; pass < 3; pass++) share = share.Select((s, r) => (share[Mathf.Max(0, r - 1)] + s * 2f + share[Mathf.Min(rows - 1, r + 1)]) / 4f).ToArray();
+
+        float At(float[] of, float y) { float r = Mathf.Clamp01((y - low) / (high - low)) * (rows - 1); int a = Mathf.Min(rows - 2, (int)r); return Mathf.Lerp(of[a], of[a + 1], r - a); }
+        var log = new StringBuilder("[Mask] slimmer, by height: ");
+        for (int r = 0; r < rows; r += 3) log.AppendFormat("{0:0.000} m head {1:0.000} mask {2:0.000} x {3:0.00}; ", RowY(r), his[r], its[r], share[r]);
+
+        Vector3[] glass = levels[0].sharedMesh.GetTriangles(1).Distinct().Select(i => near[i]).Where(p => p.x > 0f).ToArray();
+        var pane = new Bounds(glass[0], Vector3.zero);
+        foreach (Vector3 p in glass) pane.Encapsulate(p);
+
+        for (int level = 0; level < levels.Length; level++)
+        {
+            Mesh slim = Object.Instantiate(levels[level].sharedMesh);
+            slim.name = "GasMaskSlim_AlliedPowers_" + level;
+            Vector3[] at = slim.vertices;
+
+            for (int v = 0; v < at.Length; v++)
+            {
+                Vector3 p = levels[level].transform.TransformPoint(at[v]);
+                float wide = Mathf.Abs(p.x), side = Mathf.Sign(p.x), all = Mathf.Max(0.001f, At(its, p.y));
+                float drawn = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.1f, 0.8f, wide / all)) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 0.045f, p.z));
+                float narrow = wide * Mathf.Lerp(1f, At(share, p.y), drawn), up = p.y;
+
+                // The glasses and their rims keep their shape.
+                float off = p.z > 0.09f ? new Vector2(wide - pane.center.x, p.y - pane.center.y).magnitude / pane.extents.x : 9f;
+                float rigid = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1.32f, 1.9f, off));
+                narrow = Mathf.Lerp(narrow, pane.center.x - GlassIn + (wide - pane.center.x) * GlassSize, rigid);
+                up = Mathf.Lerp(up, pane.center.y + (p.y - pane.center.y) * GlassSize, rigid);
+
+                float skin = Side(p.y, p.z, side);
+                if (wide >= skin) narrow = Mathf.Max(narrow, Mathf.Min(wide, skin + 0.004f));
+                p.x = side * Mathf.Lerp(wide, narrow, MaskDrawnIn);
+                p.y = Mathf.Lerp(p.y, up, MaskDrawnIn);
+                at[v] = levels[level].transform.InverseTransformPoint(p);
+            }
+
+            slim.vertices = at;
+            slim.RecalculateBounds();
+            string path = "Assets/Data/FirstPerson/" + slim.name + ".asset";
+            Mesh made = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+
+            if (made == null)
+            {
+                AssetDatabase.CreateAsset(slim, path);
+                made = slim;
+            }
+            else
+            {
+                MoveInto(made, slim);
+                Object.DestroyImmediate(slim);
+            }
+
+            levels[level].sharedMesh = made;
+        }
+
+        mask.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        mask.transform.localScale = Vector3.one;
+        foreach (MeshCollider solid in head) Object.DestroyImmediate(solid.gameObject);
+        Object.DestroyImmediate(man);
+        Debug.Log(log.ToString());
+    }
+
+    // The same mesh with its points elsewhere. CopySerialized alone leaves the old one on the screen till the next start.
+    private static void MoveInto(Mesh made, Mesh from)
+    {
+        if (made.vertexCount != from.vertexCount) EditorUtility.CopySerialized(from, made);
+        made.vertices = from.vertices;
+        made.RecalculateBounds();
+        EditorUtility.SetDirty(made);
+    }
+
+    // The British elites' brims sit lower than the pack's helmet, and the top corners of the mask came up
+    // through them: whatever is above a brim is drawn down to just under it, one mask for all three hats.
+    private static void TuckMask(SoldierKit kit, StringBuilder log)
+    {
+        const float under = 0.003f;
+        SoldierKit.Side side = kit.Get(Team.AlliedPowers);
+        var hats = new System.Collections.Generic.List<(string name, MeshCollider solid)>();
+
+        // In the helmet's own axes, which are the mask's too (SoldierKit.FitMask).
+        foreach (SoldierKit.Item item in side.elites.Where(i => i.place == SoldierKit.Place.ForHelmet && i.prefab != null && EliteRules.MaskOf(i.elite) == MaskUse.Own))
+        {
+            GameObject hat = Object.Instantiate(item.prefab);
+            hat.transform.SetPositionAndRotation(item.position, Quaternion.Euler(item.euler));
+            hat.transform.localScale = Vector3.one * item.scale;
+            LODGroup levels = hat.GetComponentInChildren<LODGroup>();
+            foreach (MeshFilter part in levels != null ? levels.GetLODs()[0].renderers.Where(r => r != null).Select(r => r.GetComponent<MeshFilter>()) : hat.GetComponentsInChildren<MeshFilter>())
+            {
+                MeshCollider solid = part.gameObject.AddComponent<MeshCollider>();
+                solid.sharedMesh = part.sharedMesh;
+                hats.Add((item.elite + " " + item.name, solid));
+            }
+        }
+
+        Physics.SyncTransforms();
+        GameObject mask = Object.Instantiate(side.gasMask);
+        mask.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        MeshFilter[] all = mask.GetComponentsInChildren<MeshFilter>(true);
+        side.gasMaskLow = new Mesh[all.Length];
+
+        for (int level = 0; level < all.Length; level++)
+        {
+            Mesh low = Object.Instantiate(all[level].sharedMesh);
+            low.name = "GasMaskLow_" + side.team + "_" + level;
+            Vector3[] at = low.vertices;
+            int moved = 0;
+            float most = 0f;
+
+            for (int v = 0; v < at.Length; v++)
+            {
+                Vector3 p = all[level].transform.TransformPoint(at[v]);
+                Vector3 outward = new Vector3(p.x, 0f, p.z).normalized;
+                float ceiling = float.MaxValue;
+
+                foreach ((string _, MeshCollider solid) in hats)
+                foreach (float further in new[] { 0f, 0.006f, 0.014f })
+                {
+                    Vector3 from = new Vector3(p.x, solid.bounds.min.y - 0.05f, p.z) + outward * further;
+                    if (solid.Raycast(new Ray(from, Vector3.up), out RaycastHit brim, 0.5f)) ceiling = Mathf.Min(ceiling, brim.point.y - under);
+                }
+
+                if (p.y <= ceiling) continue;
+
+                moved++;
+                most = Mathf.Max(most, p.y - ceiling);
+                p.y = ceiling;
+                at[v] = all[level].transform.InverseTransformPoint(p);
+            }
+
+            low.vertices = at;
+            low.RecalculateBounds();
+            log.AppendFormat("{0}: {1} of {2} points drawn down, {3:0.0} cm at most, under {4}\n", low.name, moved, at.Length, most * 100f, string.Join(", ", hats.Select(h => h.name)));
+            string path = "Assets/Data/FirstPerson/" + low.name + ".asset";
+            Mesh made = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+
+            if (made == null)
+            {
+                AssetDatabase.CreateAsset(low, path);
+                made = low;
+            }
+            else
+            {
+                MoveInto(made, low);
+                Object.DestroyImmediate(low);
+            }
+
+            side.gasMaskLow[level] = made;
+        }
+
+        Object.DestroyImmediate(mask);
+        foreach (GameObject hat in hats.Select(h => h.solid.transform.root.gameObject).Distinct().ToArray()) Object.DestroyImmediate(hat);
+        EditorUtility.SetDirty(kit);
+        AssetDatabase.SaveAssets();
+    }
+
     private static void MaskOwnView(WeaponVisuals visuals)
     {
         var eye = new GameObject("Eye");

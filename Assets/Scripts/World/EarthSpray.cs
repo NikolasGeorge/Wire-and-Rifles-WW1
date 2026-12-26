@@ -37,6 +37,36 @@ public static class EarthSpray
         }
     }
 
+    // A shell goes into the ground there without going off yet: a spout of it, back the way it came. way: level, its own.
+    public static void Struck(Vector3 at, Vector3 way)
+    {
+        if (FrontAmbience.Headless)
+        {
+            return;
+        }
+
+        if (clods == null)
+        {
+            Make();
+        }
+
+        for (int i = 0; i < 34; i++)
+        {
+            Vector2 aside = Random.insideUnitCircle;
+
+            clods.Emit(new ParticleSystem.EmitParams
+            {
+                position = at + new Vector3(aside.x, 0f, aside.y) * 0.35f + Vector3.up * 0.05f,
+                velocity = new Vector3(aside.x, 0f, aside.y) * 2.4f - way * Random.Range(0.3f, 2f) + Vector3.up * Random.Range(2.5f, 6.5f),
+                startSize = Random.value < 0.3f ? Random.Range(0.2f, 0.34f) : Random.Range(0.08f, 0.17f),
+                startLifetime = Random.Range(0.7f, 1.2f),
+                startColor = Color.white,
+                rotation3D = new Vector3(Random.Range(0f, 360f), Random.Range(0f, 360f), Random.Range(0f, 360f)),
+                angularVelocity3D = new Vector3(Random.Range(-300f, 300f), Random.Range(-300f, 300f), 0f)
+            }, 1);
+        }
+    }
+
     private static void Show(Vector3 at, bool fill)
     {
         if (FrontAmbience.Headless)

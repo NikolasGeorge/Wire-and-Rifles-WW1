@@ -5,8 +5,8 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 // Suppression: incoming fire that passes close to you degrades your ability
-// to shoot back — camera shake, screen blur and a vignette, plus an accuracy
-// penalty.
+// to shoot back: the edges of the screen go dark and his ears ring, and from
+// 54% on his aim sways slowly and his gun shoots worse (SuppressionRules).
 //
 // Suppression is a CONTINUOUS level, never a switch, and every part of it
 // eases in and out. Each near-miss adds suppression in proportion to the
@@ -16,13 +16,10 @@ using UnityEngine.Rendering.Universal;
 //   - LMG         -> weak individual rounds arriving faster than the bleed,
 //                    so they pile into sustained pressure
 //   - a group     -> pools sum, so several rifles pin like one machine gun
-// Camera shake and the accuracy penalty are held back until the level clears
-// shakeThreshold, which keeps a lone rifle duel feeling clean while still
-// showing the near-miss as blur and vignette.
 //
 // Cover cuts all of it down: the more enclosed you are, the less rounds
-// cracking past actually rattle you. A man in a bunker barely notices what
-// pins a man crouched behind a single sandbag.
+// cracking past actually rattle you. And once nobody who shoots at you can see
+// you any more, it is gone in half a second (Sheltered).
 //
 // A plain MonoBehaviour, not a NetworkBehaviour: it is added at runtime, and
 // FishNet needs its NetworkBehaviours present on the prefab at spawn time.
@@ -47,19 +44,19 @@ public class PlayerSuppression : MonoBehaviour
     private const int Fires = -1000;
     public static int FireOf(int clientId) => Fires - Mathf.Max(0, clientId);
 
+    // The player behind it; -1 = none (bunker men, shells).
+    private static int ClientOf(int attacker) => attacker >= 0 ? attacker : attacker <= Fires ? Fires - attacker : -1;
+
     [Header("Detection")]
-    [Tooltip("How close a bullet must pass to count as suppressing fire.")]
+    [Tooltip("How close the flamethrower's flames must pass. Bullets: SuppressionRules.HeadRadius.")]
     public float nearMissRadius = 3f;
 
     [Header("Contribution")]
     [Tooltip("Suppression added per point of damage the round could have done. A bolt-action's big single hit lands one strong pulse; an LMG's weaker rounds land many small ones.")]
     public float suppressionPerDamage = 0.005f;
 
-    [Tooltip("How fast one shooter's accumulated suppression bleeds off. This is what makes a slow bolt-action spike fade before the next round.")]
+    [Tooltip("How fast it wears off, for everybody's fire together. This is what makes a slow bolt-action spike fade before the next round, and lets several shooters add up.")]
     public float suppressorDecayPerSecond = 1f;
-
-    [Tooltip("Ceiling on a single shooter's accumulated suppression.")]
-    public float maxPerSuppressor = 1f;
 
     [Tooltip("Multiplier when the round actually connects. Being hit is far more alarming than being missed.")]
     public float hitSuppressionMultiplier = 2f;
@@ -111,22 +108,12 @@ public class PlayerSuppression : MonoBehaviour
     public float multiplierSmoothing = 0.4f;
 
     [Header("Effect Strength")]
-    [Tooltip("Deadzone only: shake starts almost immediately, so every weapon rattles you. Just high enough that trailing-off suppression stops jittering the camera.")]
-    [Range(0f, 1f)]
-    public float shakeThreshold = 0.03f;
-
-    [Tooltip("How sharply shake and spread ramp in once past the threshold. 2 = full bite at half the suppression it would otherwise take.")]
-    public float disruptionRamp = 2f;
-
+    [Tooltip("Of a blast's jolt. What being shot at does is in SuppressionRules.")]
     public float maxShakeDegrees = 4.05f;
     public float shakeFrequency = 13f;
 
-    public float maxVignette = 1f;
-
-    [Tooltip("Blur strength. 1.5 is the engine's ceiling; past that, blur can only be deepened by pulling the focus band in (gaussianEnd below).")]
+    [Tooltip("Blur of the downed and the dying. 1.5 is the engine's ceiling; past that, blur can only be deepened by pulling the focus band in (gaussianEnd below).")]
     public float maxBlurRadius = 1.5f;
-
-    public float maxInaccuracyDegrees = 4f;
 
     [Header("Exposure")]
     [Tooltip("How far to look for cover around the player.")]
@@ -136,9 +123,9 @@ public class PlayerSuppression : MonoBehaviour
     [Range(0f, 1f)]
     public float minCoverExposure = 0.25f;
 
-    [Tooltip("Exposure while aiming down sights, as a blend toward fully exposed. Lining up a shot means showing yourself.")]
+    [Tooltip("Exposure while aiming down sights, as a blend toward fully exposed. Lining up a shot means showing yourself. 1, or nobody aiming out of a trench would ever get to 54%.")]
     [Range(0f, 1f)]
-    public float aimingExposureWeight = 0.8f;
+    public float aimingExposureWeight = 1f;
 
     [Tooltip("Exposure multiplier while crouched and not aiming — deliberately keeping your head down.")]
     [Range(0f, 1f)]
@@ -148,15 +135,18 @@ public class PlayerSuppression : MonoBehaviour
     public int coverRayCount = 8;
 
     [Header("Trench Walls")]
-    [Tooltip("Suppression multiplier while inside a friendly trench wall's protection. Does not stack with more walls.")]
+    [Tooltip("Of what each round adds while inside a friendly trench wall's protection: it takes longer to pin him. Does not stack with more walls.")]
     [Range(0f, 1f)]
-    public float trenchWallMultiplier = 0.5f;
+    public float trenchWallMultiplier = 0.8f;
 
     public float trenchWallRadius = 5f;
 
     private class Suppressor
     {
         public float amount;
+        public Vector3 from;     // where the last round came from; zero = nobody knows (a shell, fire)
+        public float firedAt;
+        public bool hidden;      // whoever fires from there cannot see his head
     }
 
     private readonly Dictionary<int, Suppressor> suppressors = new Dictionary<int, Suppressor>();
@@ -205,15 +195,10 @@ public class PlayerSuppression : MonoBehaviour
     // keeps the shake from compounding frame to frame.
     public Vector3 CameraShakeEuler { get; private set; }
 
-    // How much suppression is actually disrupting you, as opposed to merely
-    // visible. Held at zero until the level clears shakeThreshold, so the
-    // mechanical bite (shake, spread) never lands in a lone rifle duel —
-    // only the blur and vignette do.
-    private float DisruptionFactor =>
-        Mathf.Clamp01(Mathf.InverseLerp(shakeThreshold, 1f, level) * disruptionRamp);
+    private float sway, swayVelocity; // how far his aim wanders by now, in degrees
 
-    // Extra spread while suppressed, added by BoltActionRifle.
-    public float InaccuracyPenalty => maxInaccuracyDegrees * DisruptionFactor;
+    // Of what being shot at can do to his gun (BoltActionRifle): nothing under 54%.
+    public float PenaltyShare => SuppressionRules.Share(level);
 
     private void Awake()
     {
@@ -235,6 +220,7 @@ public class PlayerSuppression : MonoBehaviour
 
         suppressors.Clear();
         level = 0f;
+        sway = swayVelocity = 0f;
         CameraShakeEuler = Vector3.zero;
 
         if (volume != null)
@@ -260,13 +246,43 @@ public class PlayerSuppression : MonoBehaviour
             return;
         }
 
-        ServerApplyShotSuppression(weapon.GetSuppressionWeightAt, start, end, shooterTeam, attackerClientId, hitTarget);
+        // What machine guns, rifles and semi-autos got on top is for players; the bunker men feel them as before.
+        ServerApplyShotSuppression(weapon.GetSuppressionWeightAt, start, end, shooterTeam, attackerClientId, hitTarget,
+            onBunkers: WeaponProfiles.KindOf(weapon.Weapon) is WeaponId.Lmg or WeaponId.BoltAction or WeaponId.SemiAutoRifle ? weapon.GetPotentialDamageAt : null, loud: !WeaponProfiles.IsSilenced(weapon.Weapon));
+    }
+
+    // He has been brought down: whoever of the other side kept him pinned reads it (KillText),
+    // but not the one who got him.
+    public static void ServerTellWhoPinned(PlayerNetworkSetup victim, PlayerNetworkSetup by)
+    {
+        // By his number: he may have another body by now than the one that threw it.
+        int his = ReferenceEquals(by, null) ? -1 : by.ServerClientId;
+
+        foreach (PlayerSuppression man in all)
+        {
+            PlayerNetworkSetup gunner = man.setup;
+
+            if (gunner != null && gunner != victim && gunner.OwnerId != his && gunner.AssignedTeam != victim.AssignedTeam && victim.ServerWasPinnedBy(gunner.OwnerId))
+            {
+                gunner.ServerTellPinned(victim.PlayerName);
+            }
+        }
+    }
+
+    // As the server counts it, for that.
+    public static void ServerCount(Dictionary<int, SuppressionRules.Spell> spells, int attacker, float weight, PlayerSuppression settings)
+    {
+        int client = ClientOf(attacker);
+        if (client < 0 || settings == null) return;
+        spells.TryGetValue(client, out SuppressionRules.Spell spell);
+        spell.Add(weight, Time.time, settings.suppressionPerDamage, settings.suppressorDecayPerSecond);
+        spells[client] = spell;
     }
 
     // The same for a shooter that is not a player's rifle (garrison
-    // soldiers): weightAt gives the suppression weight at a distance.
+    // soldiers): weightAt gives the suppression weight at a distance. loud: the garrison hears it.
     public static void ServerApplyShotSuppression(System.Func<float, float> weightAt, Vector3 start, Vector3 end,
-        Team shooterTeam, int attackerClientId, NetworkObject hitTarget = null, bool fire = false)
+        Team shooterTeam, int attackerClientId, NetworkObject hitTarget = null, bool fire = false, System.Func<float, float> onBunkers = null, bool loud = true)
     {
         if (weightAt == null)
         {
@@ -276,7 +292,7 @@ public class PlayerSuppression : MonoBehaviour
         // Garrison soldiers at the windows are pinned the same way.
         if (GarrisonManager.Instance != null)
         {
-            GarrisonManager.Instance.ServerShotPassed(weightAt, start, end, shooterTeam);
+            GarrisonManager.Instance.ServerShotPassed(onBunkers ?? weightAt, start, end, shooterTeam, loud ? attackerClientId : -1);
         }
 
         foreach (PlayerSuppression victim in all)
@@ -302,15 +318,16 @@ public class PlayerSuppression : MonoBehaviour
                 continue;
             }
 
-            // Measure against the chest rather than the feet.
-            Vector3 chest = victim.transform.position + Vector3.up * 1.2f;
+            // Bullets: round his head, the closer the more. Flames: round his chest.
+            Vector3 head = victim.transform.position + Vector3.up * (fire ? 1.2f : SuppressionRules.HeadHeight(SoldierPoseRules.IsCrouching(victimSetup.PoseBits)));
+            float off = DistanceToSegment(head, start, end), near = !fire ? SuppressionRules.Nearness(off) : off <= victim.nearMissRadius ? 1f : 0f;
 
-            if (DistanceToSegment(chest, start, end) <= victim.nearMissRadius)
+            if (near > 0f)
             {
                 // Weighted by what that round could have done at this range,
                 // so a far-off shot with the damage bled out of it is far
                 // less alarming than one that could have killed you.
-                float potentialDamage = weightAt(Vector3.Distance(start, chest));
+                float potentialDamage = weightAt(Vector3.Distance(start, head)) * near;
 
                 // A round that actually connected counts for more. This
                 // upgrades the near-miss the victim already qualified for
@@ -320,7 +337,7 @@ public class PlayerSuppression : MonoBehaviour
                     potentialDamage *= victim.hitSuppressionMultiplier;
                 }
 
-                victimSetup.ServerNotifySuppression(fire ? FireOf(attackerClientId) : attackerClientId, potentialDamage);
+                victimSetup.ServerNotifySuppression(fire ? FireOf(attackerClientId) : attackerClientId, potentialDamage, fire ? default : start);
             }
         }
     }
@@ -421,7 +438,8 @@ public class PlayerSuppression : MonoBehaviour
 
     // ---- Owner: accumulate and respond ----
 
-    public void RegisterNearMiss(int attackerClientId, float potentialDamage)
+    // from: where it was fired from (zero = unknown), for whether he is out of that one's sight.
+    public void RegisterNearMiss(int attackerClientId, float potentialDamage, Vector3 from = default)
     {
         if (!suppressors.TryGetValue(attackerClientId, out Suppressor suppressor))
         {
@@ -429,8 +447,76 @@ public class PlayerSuppression : MonoBehaviour
             suppressors[attackerClientId] = suppressor;
         }
 
-        suppressor.amount = Mathf.Min(maxPerSuppressor,
-            suppressor.amount + potentialDamage * suppressionPerDamage);
+        if (from != default)
+        {
+            suppressor.from = from;
+            suppressor.firedAt = Time.time;
+            suppressor.hidden = HiddenFrom(from);
+        }
+
+        // Cover makes it build up more slowly (not against fire); it does not keep it under 54% for good.
+        float share = attackerClientId <= Fires ? 1f : smoothedMultiplier * (suppressor.hidden ? SuppressionRules.HiddenShare : 1f);
+        float more = potentialDamage * suppressionPerDamage * share;
+        suppressor.amount = attackerClientId <= Fires ? Mathf.Min(1f, suppressor.amount + more) : SuppressionRules.Added(suppressor.amount, Bullets(), more);
+    }
+
+    // What everybody's bullets have built up together.
+    private float Bullets()
+    {
+        float sum = 0f;
+
+        foreach (KeyValuePair<int, Suppressor> entry in suppressors)
+        {
+            if (entry.Key > Fires) sum += entry.Value.amount;
+        }
+
+        return sum;
+    }
+
+    // Nobody who has been shooting at him can see his head any more: he has done the right
+    // thing, and feels it at once. Asked ten times a second.
+    private bool sheltered;
+    private float nextShelterAt;
+
+    private void LookForShelter()
+    {
+        if (Time.time < nextShelterAt)
+        {
+            return;
+        }
+
+        nextShelterAt = Time.time + 0.1f;
+        bool any = false, seen = false;
+
+        foreach (KeyValuePair<int, Suppressor> entry in suppressors)
+        {
+            if (entry.Key <= Fires)
+            {
+                seen |= entry.Value.amount > 0f;
+            }
+            else if (entry.Value.from != default)
+            {
+                entry.Value.hidden = HiddenFrom(entry.Value.from);
+                any |= entry.Value.hidden;
+                seen |= !entry.Value.hidden && Time.time - entry.Value.firedAt <= SuppressionRules.GunnerForgotten;
+            }
+        }
+
+        sheltered = any && !seen;
+    }
+
+    private bool HiddenFrom(Vector3 gun)
+    {
+        if (playerCamera == null)
+        {
+            playerCamera = GetComponentInChildren<Camera>(true);
+        }
+
+        // His own eyes, not the periscope's.
+        Vector3 eye = playerCamera == null ? transform.position + Vector3.up * 1.6f
+            : playerCamera.transform.position - Vector3.up * (controller != null ? controller.CameraLift : 0f);
+        Vector3 way = gun - eye;
+        return way.magnitude > SuppressionRules.GunnersOwn * 2f && !Piercing.Reaches(eye, gun - way.normalized * SuppressionRules.GunnersOwn, 0f);
     }
 
     private void Update()
@@ -453,6 +539,7 @@ public class PlayerSuppression : MonoBehaviour
             deathShockRemaining = 0f;
             level = 0f;
             levelVelocity = 0f;
+            sway = swayVelocity = 0f;
             CameraShakeEuler = Vector3.zero;
 
             deathFadeActive = false;
@@ -489,21 +576,23 @@ public class PlayerSuppression : MonoBehaviour
 
         SampleSurroundings();
         UpdateExposure();
+        LookForShelter();
 
-        // Every shooter's pool bleeds off continuously. A bolt-action lands
-        // one big pulse that has mostly drained before the next round; an
-        // LMG's small rounds arrive faster than the bleed and pile up.
-        float target = 0f, burning = 0f;
+        // It bleeds off continuously, everybody's bullets together. One bolt-action
+        // lands one big pulse that has mostly drained before the next round; an
+        // LMG's small rounds, or several men's, arrive faster than that and pile up.
+        float target = 0f, burning = 0f, all = Bullets();
         expired.Clear();
 
         foreach (KeyValuePair<int, Suppressor> entry in suppressors)
         {
-            entry.Value.amount = Mathf.MoveTowards(entry.Value.amount, 0f,
-                suppressorDecayPerSecond * Time.deltaTime);
+            float drain = suppressorDecayPerSecond * (entry.Value.hidden ? SuppressionRules.HiddenDrain : 1f) * Time.deltaTime;
+            entry.Value.amount = SuppressionRules.WornOff(entry.Value.amount, entry.Key <= Fires ? entry.Value.amount : all, drain);
 
             if (entry.Value.amount <= 0.001f)
             {
-                expired.Add(entry.Key);
+                // Remembered till he feels nothing of it any more: ducking away from it still helps.
+                if (level < 0.02f) expired.Add(entry.Key);
                 continue;
             }
 
@@ -515,8 +604,8 @@ public class PlayerSuppression : MonoBehaviour
             suppressors.Remove(key);
         }
 
-        // Exposure, trench protection and the class passive all scale the
-        // incoming fire down. Trench walls are a flat area bonus that does
+        // Exposure, trench protection and the class passive all scale what
+        // each round adds down (RegisterNearMiss). Trench walls are a flat area bonus that does
         // not stack, so a second wall adds nothing. Smoothed so that ducking
         // or coming out of ADS eases the effects instead of cutting them.
         float classMultiplier = setup != null
@@ -527,7 +616,7 @@ public class PlayerSuppression : MonoBehaviour
             Exposure * trenchMultiplier * classMultiplier, ref multiplierVelocity,
             multiplierSmoothing);
 
-        target = Mathf.Max(Mathf.Clamp01(target) * smoothedMultiplier, Mathf.Clamp01(burning) * Mathf.Min(1f, classMultiplier));
+        target = Mathf.Max(Mathf.Clamp01(target), Mathf.Clamp01(burning) * Mathf.Min(1f, classMultiplier));
 
         // A headshot death overrides everything: cover, exposure and how much
         // fire was actually coming your way are all irrelevant once your head
@@ -541,7 +630,7 @@ public class PlayerSuppression : MonoBehaviour
         // Eases in, and eases out more slowly still, so nothing about
         // suppression ever pops on or off.
         level = Mathf.SmoothDamp(level, target, ref levelVelocity,
-            target > level ? rampUpSmoothing : falloffSmoothing);
+            target > level ? rampUpSmoothing : sheltered ? SuppressionRules.HiddenEase : falloffSmoothing);
         level = Mathf.Clamp01(level);
 
         UpdateShake();
@@ -702,19 +791,24 @@ public class PlayerSuppression : MonoBehaviour
     {
         blastShake = Mathf.MoveTowards(blastShake, 0f, Time.deltaTime / Mathf.Max(0.05f, blastShakeDecay));
 
-        float shakeFactor = Mathf.Max(DisruptionFactor, blastShake);
+        // Being shot at: his aim wanders, slowly, where he can see it.
+        float wanted = SuppressionRules.Sway(PenaltyShare,
+            rifle != null ? rifle.AimBlend : 0f, controller != null ? controller.Zoom : 1f);
+        sway = Mathf.SmoothDamp(sway, wanted, ref swayVelocity, wanted > sway ? SuppressionRules.SwayIn : SuppressionRules.SwayOut);
 
-        if (shakeFactor <= 0.001f)
+        if (sway <= 0.001f && blastShake <= 0.001f)
         {
             CameraShakeEuler = Vector3.zero;
             return;
         }
 
+        SuppressionRules.Wander(Time.time, out float up, out float aside);
+
         // Perlin rather than Random so the shake drifts instead of buzzing.
         float time = Time.time * shakeFrequency;
-        float amplitude = maxShakeDegrees * shakeFactor;
+        float amplitude = maxShakeDegrees * blastShake;
 
-        CameraShakeEuler = new Vector3(
+        CameraShakeEuler = new Vector3(up, aside, 0f) * sway + new Vector3(
             (Mathf.PerlinNoise(time, 0f) - 0.5f) * 2f * amplitude,
             (Mathf.PerlinNoise(0f, time) - 0.5f) * 2f * amplitude,
             (Mathf.PerlinNoise(time, time) - 0.5f) * amplitude);
@@ -725,13 +819,14 @@ public class PlayerSuppression : MonoBehaviour
 
     private void UpdatePostProcessing()
     {
-        // Blur has three independent sources: incoming fire, lying downed,
-        // and dying. The strongest wins rather than stacking.
+        // Blur is for the downed and the dying. Being shot at leaves the middle of
+        // his screen clear (the user): dark edges, cracks and ringing say it.
         float downed = health != null && health.State == PlayerLifeState.Downed ? downedBlur : 0f;
         float fading = deathFadeActive && deathFadeDuration > 0f ? DeathFade * deathFadeBlur : 0f;
 
         // Not so much of it that he sees nothing of his own fall.
-        float shock = DeathView.Of(setup) ? Mathf.Min(level, DeathViewBlur) : level;
+        bool dead = health != null && health.State == PlayerLifeState.Dead, watches = DeathView.Of(setup);
+        float shock = watches ? Mathf.Min(level, DeathViewBlur) : dead ? level : 0f;
         float blurLevel = Mathf.Max(shock, Mathf.Max(downed, fading));
 
         if (level <= 0.001f && blurLevel <= 0.001f)
@@ -758,14 +853,13 @@ public class PlayerSuppression : MonoBehaviour
 
         if (vignette != null)
         {
-            vignette.intensity.value = maxVignette * (DeathView.Of(setup) ? Mathf.Min(level, DeathViewVignette) : level);
+            vignette.intensity.value = watches ? Mathf.Min(level, DeathViewVignette) : dead ? level : SuppressionRules.Edges(level);
+            vignette.smoothness.value = watches || dead ? 0.6f : SuppressionRules.EdgesSoft;
         }
 
         if (depthOfField != null)
         {
-            // The blur band starts right at the camera and tightens as
-            // suppression climbs, so even a low level softens distant
-            // targets — exactly where you are trying to aim.
+            depthOfField.active = blurLevel > 0.001f;
             depthOfField.gaussianEnd.value = Mathf.Lerp(30f, 5f, blurLevel);
             depthOfField.gaussianMaxRadius.value = Mathf.Lerp(maxBlurRadius * 0.1f, maxBlurRadius, blurLevel);
         }

@@ -79,6 +79,9 @@ public class SoldierKit : ScriptableObject
         [Tooltip("The same in his own two hands: without the strap round the back of the head, which would be in his eyes. Made by Set Up Soldier Kit.")]
         public Mesh gasMaskInHands;
 
+        [Tooltip("The same under an elite's hat, whose brim is lower than the helmet's: its top corners came up through it. One a level of detail, none = as it is. Made by Set Up Elite Wear.")]
+        public Mesh[] gasMaskLow = new Mesh[0];
+
         [Tooltip("Eyes, brows, nose, moustache: one of these on each man's head, in the head bone's own axes. Made by SoldierAnimationSetup.FacesFromCommandLine; none = the blank face of the pack.")]
         public Mesh[] faces = new Mesh[0];
         [Tooltip("Over his eyes when he blinks, and when he is dead. Made with the faces.")]
@@ -570,6 +573,12 @@ public class SoldierKit : ScriptableObject
                 mask.eyesFree = item.place == Place.OverMouth;
                 mask.cloth = piece.gameObject;
             }
+        }
+
+        if (mask != null && mask.mask != null && side.gasMaskLow != null && side.gasMaskLow.Length > 0)
+        {
+            MeshFilter[] parts = mask.mask.GetComponentsInChildren<MeshFilter>(true);
+            for (int i = 0; i < Mathf.Min(parts.Length, side.gasMaskLow.Length); i++) parts[i].sharedMesh = side.gasMaskLow[i];
         }
 
         if (blending.Count > 0 && kit.octopus != null) OctopusCloak.PutOn(animator, driver, blending, kit.octopus);

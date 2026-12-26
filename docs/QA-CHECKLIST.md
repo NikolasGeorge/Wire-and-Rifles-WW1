@@ -47,14 +47,25 @@ press **F8** at that moment and keep `Player.log` plus the screenshot.
 - [ ] Left mouse on the ground: countdown, longer the further away. X, or another item, cancels
 - [ ] **Howitzer**: allies see a blue flare and smoke on the mark, enemies a red one; 16 shells over a wide circle
 - [ ] Officer's shells can be seen falling nose first, howitzer slanted and fast, mortar steep and slower, and burst where they hit
+- [ ] Howitzer, mortar strike and creeping barrage: once called, a line on the ground round the whole area till the last shell; blue for his side, red for the enemy (not the mortar strike's, he sees nothing of that); none for smoke, gas and flares
+- [ ] Howitzer and creeping barrage: a thud and earth flying up, the shell sticks in the ground, half a second later it goes off there; time enough to duck or take two steps; whoever it lands on dies at the thud. Mortars go off as they land. On the bridge it lies on the deck, no earth
 - [ ] **Mortar**: the first shell lands on the mark, 3 more close by; the enemy sees no signal
 - [ ] **Smoke**: about 20 big clouds: a rough closed ring some 75 m wide and a few inside it, for about 30 s; it hurts only a man a shell lands on; you cannot see through one
 - [ ] Smoke (grenade and shell) and gas run along trenches and into holes, go round houses and in at doors and windows, never through a wall or a roof
 - [ ] **Gas**: the outline is a long box across the whole trench line wherever you mark along it; yellow-green gas creeps over it, along the trenches and into bunkers by the door, and a little past the box
-- [ ] In gas without a mask: "GAS! [Q] PUT ON YOUR MASK", health runs out in about 9 s, both sides alike; with the mask on, none
+- [ ] In gas without a mask: "GAS! [Q] PUT ON YOUR MASK", health runs out in about 5 s where it is thick, both sides alike; with the mask on, none
+- [ ] Gas looks like soft, drifting billows: thin at its edge, no hard rim where it meets the ground, a wall or a man; wire, trees and the gun in your hands show no dots or outlines in front of it; also on the deploy map and in the film of a kill
+- [ ] Smoke thrown in front of gas hides it, gas in front of smoke shows
+- [ ] **Mist** over the whole map: a thin haze in the distance, nothing pale within 35 m, sky clear above; no dots, no rim round men, wire or the gun; still there in a BUILD (not only in the editor)
+- [ ] Mist: men 100 m off are easy to see over the sights, 150 m through a scope; none on the deploy map, it comes in softly as the view flies down; pictures and film of a kill show the man
+- [ ] Smoke and gas far off do not stand out oddly against the mist
+- [ ] Medic, slot 2 on the deploy screen: Smoke Grenade or **Gas Grenade**, two a life; nobody else has it. A can with a red band and GAS on it, fuze up in the hand
+- [ ] Gas grenade: no bang, a cloud about 10 m across that is gone after 15 s; kills an enemy who stays in it in about 6 s, does nothing to your own side, hurts you yourself; kill feed "Gas grenade"
+- [ ] Gas grenade beside a bunker window or in a trench: runs along and in at the door, the men there put their masks on; a player who joins meanwhile sees it too
 - [ ] **Q**: weapon goes down, both hands bring the mask up, eyes shut for a moment, two round glasses when they open; the same backwards to take it off; no shooting or item use meanwhile
 - [ ] Others see the mask come out of the pouch, go on your face, and back; "AIR IS CLEAR" once it is
-- [ ] Mask on: shots spread wider. Standing still with it is as bad as walking without it, walking or running with it far worse
+- [ ] Mask on: no aiming with any gun, scope, binoculars or periscope ("NO AIMING WITH THE MASK ON"), from the hip as without it; a machine gun can still be set up by holding aim; everything sounds dull; both gone as it comes off
+- [ ] Revived in gas, or come in where there is some: the mask is on at once
 - [ ] Men at the bunker windows have masks on when gas is near or about to land, and shoot badly into, out of and through it
 - [ ] Gas, smoke or fire thrown into the middle of a bunker: nowhere to hide in it, crates and tables do not stop it; none behind its walls
 - [ ] The same on and under a bridge: nothing comes through the deck, fire does not run off the edge
@@ -496,19 +507,19 @@ Elites (24 December): three wooden boxes: on the west bridge, and against the ba
 - [ ] Every class becomes a better version of itself and keeps its own grenades and equipment
 - [ ] Hit marker close by: elite Assault 50, Medic 26, Support 30, Officer 40, the last three as the normal guns do; box, drum and magazines come off and go back on while loading, also seen on others
 - [ ] Assault (Trench Raider): Allied Howell Automatic (a Lee-Enfield with a finned barrel, curved magazine and two wooden grips; the left hand holds the front one, the sights are clear while aiming, bolt and cam go back with every shot), German Sturmgewehr 44 (wood grain, two tones of steel; the normal Assault's StG 44 is the plain one), 40 rounds, 500 a minute, quicker to load; 200 health, a club in slot 3 that kills in one blow and also digs
-- [ ] Support (Sentry): Allied Huot (thick barrel tube, drum below), German MG 15 n.A. (long jacket with holes, drum at its left side, the bipod stays folded), 100 rounds, 600 a minute, steady at once; 400 health, headshots count like the body; slow, no gas mask
+- [ ] Support (Sentry): Allied Huot (thick barrel tube, drum below), German MG 15 n.A. (long jacket with holes, drum at its left side, the bipod stays folded), 100 rounds, 500 a minute, steady at once; a headshot does no more than one to the body; slow, no gas mask
 - [ ] Elite Support: the machine gun is held at the right hip, left hand on the handle on top, seen by others too (standing, crouched, walking, running, looking up and down, on a ladder, loading); the aim button zooms a little, keeps the crosshair and makes it a little tighter, "STEADY" while standing still = less kick, the crosshair gets no tighter; arm and gun stay low on the right, clear of the crosshair, also when firing, crouching and running, and come up to be loaded; the stock does not come through his hip plates in a way one notices
 - [ ] Elite Support: German with the Farina helmet, mask and spike, British with the English visor; only black behind the openings, no eyes; Union Jack / Iron Cross painted on shoulders and helmet sides, near and far; a gas mask cannot be put on; the helmet flies off alone, the mask stays
 - [ ] Elite Medics have the short visor with holes under the rim, a white surgeon's mask with loops round the ears, a small red cross at the side; gone while the gas mask is on, back afterwards; shot off, it goes with the helmet
-- [ ] Engineer (Flame Trooper): flamethrower, fire and gas do nothing to him, builds and digs half as fast again; 250 health
-- [ ] Scout (Tank Hunter): the anti-tank rifle with a scope, one hit kills, four times the damage to walls; 150 health
-- [ ] Officer (Infiltrator): Allied Mars (its long barrel runs back with every shot), German Steyr M1912/P16 (its slide does): hold the trigger and it goes on firing, 21 rounds; call-ins and whistle in half the time; the British one has a slouch hat with the left side pinned up, the German a Pickelhaube; 200 health. The German: cape, eye patch and scar. The British one: shirt and tie, polished belt and cross strap, three stars on each cuff, a monocle on a cord, no scar, no coat
+- [ ] Engineer (Flame Trooper): flamethrower, fire and gas do nothing to him, builds and digs half as fast again; 300 health
+- [ ] Scout (Tank Hunter): the anti-tank rifle with a scope, one hit downs, six times its damage to walls; 200 health
+- [ ] Officer (Infiltrator): Allied Mars (its long barrel runs back with every shot), German Steyr M1912/P16 (its slide does): hold the trigger and it goes on firing, 16 rounds; call-ins and whistle in half the time; the British one has a slouch hat with the left side pinned up, the German a Pickelhaube; 200 health. The German: cape, eye patch and scar. The British one: shirt and tie, polished belt and cross strap, three stars on each cuff, a monocle on a cord, no scar, no coat
 - [ ] German elites have a dark steel spike on helmet or hood, longest on the Support, then Assault, Engineer, Medic, Scout (the Officer's is on a Pickelhaube with an eagle, over the Scouts' woollen cap, which stays on); shot off, the helmet takes it along; it does not stick through roofs or bunker ceilings in a way that gives them away
 - [ ] The elite Assault of both sides has two stick grenades upside down behind each shoulder, handles up, and two low belts with one Mills bomb (British) or stick grenade (German) on each hip; they do not come through his gun, helmet, arms or legs while aiming, running, crouched or on a ladder, and lie with him when he is dead
 - [ ] The elite Support has three steel plates on each thigh; they go with his legs as he runs, crouches and climbs, and do not come through his coat or the plates over his belly
 - [ ] Walking up to an elite from 25 m: at about 15 m his gear changes to the detailed one without a jump to be noticed; spikes, coloured lenses and red piping are there from afar too; the Flame Trooper's cloak still swings with his legs from afar; his flamethrower and the elite Scout's anti-tank rifle change the same way, and in first person they look as ever
 - [ ] Germans' lenses are dark red: gas masks, the Raider's and Tank Hunter's goggles, the Flame Trooper's mask; the British ones are green with a hint of blue, the monocle too
-- [ ] Medic (Field Surgeon): Allied Automatico M1918 (magazine on top: he looks past it on the left; the hand lifts it off upwards), German Hellriegel 1915 (thick jacket with a hose, drum below), 30 rounds, 600 a minute, no bayonet; revives in 1 second, bandages never run out; 250 health
+- [ ] Medic (Field Surgeon): Allied Automatico M1918 (magazine on top: he looks past it on the left; the hand lifts it off upwards), German Hellriegel 1915 (thick jacket with a hose, drum below), 30 rounds, 600 a minute, no bayonet; revives in 1 second, bandages never run out; 300 health
 - [ ] Flame Trooper's cloak: flies out behind him as he sprints, lies on the ground as he crouches, nothing of his legs or arms comes through it, also dead and on a ladder
 - [ ] Flame Trooper keeping still for 2 s: cloak and hood take on what is behind him, patch by patch, for each player as he sees him; walking round him it goes with one's view without jumping; half of it as he creeps crouched; his own colours at once when he walks, fires, goes down or dies; at his most hidden it is still cloth (folds, seams, scorched hem), and the tank, mask, gun and legs are to be seen
 - [ ] The same through a sniper's scope, in smoke, and with something in front of him (a wall before him is not painted on him)
@@ -532,6 +543,61 @@ Guns, bodies and fire (24 December):
 - [ ] The Howell has no bipod; both Trench Raiders have a thin bayonet, also in the charge; the charge makes no yell
 - [ ] Watching others: with any long gun the butt lies against the shoulder or before the chest, not in it; aiming up and down, crouched, walking, loading, bolting; the left hand is on the gun
 - [ ] Bunker men aim out of their windows; no gun or arm comes through the wall
+- [ ] Fire close past a bunker man: he steps back from the window, gun down, head down, ducks at each round, comes up just before he shoots and goes back; a few seconds after you stop he is up again. His gun never fires while it is lowered; also as a joined player
+- [ ] Only the window you fire at is pinned, not the one beside it
+- [ ] Toolbox within 3.5 m of a living bunker man of your side: the prompt offers a Sentry (gunner, 120 supplies) or a Trench Raider (rifleman, 60); after 2.5 s he wears the armour and has his side's elite gun (Huot / MG 15, Howell / StG 44), for everyone, also for who joins later; his gun and arms do not go through the wall
+- [ ] The Sentry at the window holds his gun at the shoulder, left hand under the fore-end; the Raider fires bursts of 2 or 3 (4 or 5 beside an ammo box) and works no bolt; both guns have their own sound
+- [ ] An elite bunker man: the Raider takes four rifle rounds to the body, two to the head, the Sentry six wherever they hit; one grenade, a charge or two blows of a shovel from behind are as good as on anybody; a med box heals him all the way; dead, his body keeps the armour and the next man at the post is an ordinary one; so are all of them after a round
+- [ ] No prompt for an elite, without a toolbox or with the enemy's; a dead post comes first in the prompt
+- [ ] Ammo box thrown into a bunker: its machine gun fires bursts of 8 to 12 with the usual pauses, the last rounds of each going wide; its riflemen shoot faster
+- [ ] Crouch still at 80 m before a bunker: about 3 s before it shoots, running about 1 s; the soldier's head turns to you first
+- [ ] Duck behind cover: the machine gun puts a burst on that spot and the rifles stay on it; come out there again and they shoot at once, a few metres on and you have a moment
+- [ ] Bunker men step back and load: rifles after 5 shots, the machine gun after 47; Trench Raiders and Sentries with their own guns and magazines, heard close by
+- [ ] Two or three of you before one bunker: its men shoot at different ones
+- [ ] A grenade by the window: they duck away until it has gone off; shoot one of them and the others stop for a second
+- [ ] Run up behind a bunker with nobody in front of it: one of them turns to look; crouch and nobody does
+- [ ] Flank a bunker: the head turns first, then one soldier comes round with the gun down, not all of them at once
+- [ ] Engineer (nobody else), slot 2 on the deploy screen: Incendiary Grenade x2 or Bundle Grenade x1; out of a satchel he gets one bundle at a time. Thrown much shorter than a frag (about 15 m at best), bursts like a mortar shell with a large crater; the trench wall it lies at is gone, the next one stands; wire within about 4 m is gone
+- [ ] Bundle grenade thrown into an enemy dugout blows it up; held too long it kills you; beside an ammo crate the next one comes after a minute
+- [ ] As a joined player: the bundle leaves your hand at once and flies the same way others see it
+- [ ] Support, slot 4 or 5 on the deploy screen: Trench Mortar. Left mouse sets it down and you are at it; the click that set it down fires nothing
+- [ ] At the mortar you see your own hands and the ground before you; the mouse only looks about; left/right keys turn it, forward/back tip the tube, sprint = quickly; nothing on the ground marks where a bomb will fall
+- [ ] Right mouse: the map with 10 m squares; the pencil tells TURN and metres, left mouse puts a cross (3 at most, again on it = gone), they stay on the card at the right; no soldiers on it
+- [ ] Dial the TURN of a cross and the tube for its metres out of the table: the bomb lands near it, carried off by the wind (2 to 14 m); 6 to 9 s in the air
+- [ ] Wind: the objective flags point the way it blows, limp when it is light, and so does the mortar's smoke; bombs go that way. The next bomb with the same numbers lands by the last one; after a minute or two it has changed
+- [ ] Spotter: look through field glasses or the periscope, left mouse: a yellow marker stands on that spot with its distance, for everybody of your side, and does not follow the men there; the enemy sees nothing. A new one takes the old one's place
+- [ ] Officer picking a spot for his guns (B): the left mouse calls them down and puts no marker there
+- [ ] Gunner: "A SPOTTER HAS MARKED A TARGET"; Reload turns and tips the mortar by itself, the dials go yellow, "ON THE MARK: FIRE"; turning it by hand stops that; Reload again = the next mark
+- [ ] Turning the mortar alone is slow (4 degrees a second, 10 s for 40), tapping the key quickly is no faster; set down anew it says NOT FIRM YET for 4 s
+- [ ] A mate walks up to a manned mortar: "HELP AT THE MORTAR"; Interact, his hands are at it; the gunner reads FASTER WITH <name>, turns three times as fast and has a bomb every 0.9 s in place of 2. He leaves by walking off, Interact, sprint, jump or left mouse, and can shoot at once
+- [ ] Only one helper at a mortar; he is let go when the gunner leaves it or falls; not offered at an enemy's
+- [ ] On the mortar's map (right mouse) the markers of the spotters are yellow dots; the pencil on one: "CLICK = FIRE AT IT"; a click turns and tips the mortar and fires one bomb by itself, another click the next as soon as it is loaded; turning it by hand calls it off. A click elsewhere pencils a cross as before
+- [ ] One spotter: the bomb is about half as far off as without; a second one on the same spot (PIN POINT, filled marker): every bomb right on it, also in a strong wind
+- [ ] The spotter reads SPOTTED NAME +100 for each man it brings down; dead, his mark is gone within a second
+- [ ] Set the mortar down twice in the same place: TURN and the TUBE column of the table have other numbers each time, and laid by the new ones the bomb still goes to the pencilled spot
+- [ ] A mortar throws a few metres off besides the wind: corrected by the first bomb, the second is within a few metres; at another target 80 m away, or set down anew, it is off differently
+- [ ] A fire grenade beside an enemy ladder, fire step or duckboards: gone by the time it is out; a trench wall stands; sandbags and wire hardly touched. The flamethrower held on an enemy trench wall has it down in about 6 s
+- [ ] Take an elite kit: 100 health like everybody, no armour bar; a rifle's round to the body takes 17 (Tank Hunter 35), to the head twice that; bandages, medic, med box and rest fill it, a revive all of it
+- [ ] A shovel from the front does 12 to an elite, from behind 70; a bayonet charge kills him; once he is down he is finished like anybody
+- [ ] Fire, grenades and shells hurt an elite as they do anybody, a bunker's elites too; the Flame Trooper is not hurt by burning ground
+- [ ] The Tank Hunter's rifle: one round to the body downs any elite, the head kills him
+- [ ] The Tank Hunter's rifle from the hip misses most men at 10 m; through the scope it is as true as before
+- [ ] A shell that hits an elite directly kills him; a Sentry on morphine only goes down
+- [ ] What is built, half (resistant), as it is, or double (weak), the number at the crosshair shows it: bullets half on sandbags, trench walls, wire, iron roofs; axe double on sandbags, wood, wire (one blow for any wire or wood); fire double on wood and trench walls, half on sandbags, wire and iron
+- [ ] A fire grenade right at an enemy mortar destroys it; wire stands one, not two
+- [ ] The Tankgewehr does less to sandbags and trench walls than before (it counts as a bullet) but still shoots through cover
+- [ ] As a joined player: the flags fly the same way as at the host's, and bombs burst where they are seen to come down
+- [ ] Two mates: one watches and says left, right, short or over, the other lays it again and hits
+- [ ] One bomb, then "NEXT BOMB IN" counts down from 10 s (4.5 with a helper, also if he comes in the middle of it; 45 after yours was destroyed); it keeps the way it was laid
+- [ ] Dying, or setting it down again, does not fill it up; F leaves it and mans it again; a second one replaces the first
+- [ ] Not under a roof, not on a steep bank, not at the enemy's spawn, not before the middle opens: it says why
+- [ ] A flare over the enemy: the marks over them tell the metres, turn it that way and look up the table
+- [ ] As the enemy: a thump and a puff of smoke where it stands, the bomb whistles as it comes down; one blow of the axe, four of the shovel or a grenade destroy it (bullets go through it)
+- [ ] Killed by an enemy's mortar (or bled out from it): the deploy map shows it in red for 8 s, "THIS MORTAR KILLED YOU"; not after your own bomb, a rifle or the Officer's guns, and the spawn markers can still be clicked
+- [ ] Behind a finished trench wall a bomb does half the damage, under a roof or in a dugout next to none
+- [ ] As a joined player, and seen by another: he crouches behind it with both hands at it, the tube turns and tips with his aim, the next bomb is put on
+- [ ] Killed, downed or a gas mask on at the mortar: your own view is back at once
+- [ ] A bunker's machine gun firing past you: edges dark, then your aim drifts and your gun shoots worse; behind cover it is gone in half a second
 - [ ] A headshot from the bolt-action throws a man further than the semi-auto, the anti-tank rifle furthest, a submachine gun only a little
 - [ ] Standing in a fire grenade's fire kills in about 5 s; running through it hurts as before; the flamethrower does as much as before
 - [ ] On fire yourself: flames at the lower edge and sides, glowing edges, shaking, roar; the middle of the view stays clear; all of it is gone when it is out
@@ -622,7 +688,11 @@ The 30 points (25 December):
 - [ ] Recoil: a burst climbs and the view comes down again after it, but not below where it was if you pulled it down yourself; the crosshair opens as a submachine gun fires; a machine gun's jumps open with the first round of a burst and closes over the next few. Set up, a machine gun kicks a quarter as much and firing no longer opens its spread, the first round neither, but it is no more accurate than its best when not set up
 - [ ] A shotgun with its muzzle at him kills outright, no downed state (trench shotgun, Boss, sawn-off); a few metres on he only goes down
 - [ ] Trench shotgun pumps in time with its faster shots, in your own view and on another player
-- [ ] Elites: Howell, StG 44 and Mars fire one shot a click, the Steyr, Automatico and Hellriegel go on firing; Huot 25 rounds, MG 15 100
+- [ ] Elites of both sides shoot alike and all go on firing: Howell and StG 44 20 rounds, Mars and Steyr 16, Automatico and Hellriegel 60, Huot and MG 15 100
+- [ ] Boss and sawn-off: a click fires one barrel at once; held down, the second follows right behind it and the view kicks once, after both; with one shell left it is an ordinary shot. As a joined player too
+- [ ] Shotgun at the head from 5 m: kills outright where the chest often only downs
+- [ ] A medal under the kill line: OVERKILL for one blow of 150 or more that kills (shotgun at his chest, bolt action to the head, a shell), EXECUTED for finishing a man who has been down a second; none for the burst that downed him
+- [ ] Elites' helmets, masks and hoods count as headshots all over and do full extra damage, but none on the Sentry
 - [ ] Empty the magazine: the gun loads itself; stop it by sprinting, click: it starts again
 - [ ] A joined player walks up to a Medic, a Support and an Engineer of his side and presses F: bandage (10 a second for 10 s), a clip, two grenades (over the limit too, once a minute); not from an enemy, not through a wall
 - [ ] Ammo crate: one grenade every 20 s
@@ -631,6 +701,35 @@ The 30 points (25 December):
 - [ ] Anti-tank rifle: hardly climbs; hits a man behind sandbags, a trench wall or a house wall, not behind a bunker or the ground; the wall takes damage; also as a joined player
 - [ ] Elite Officer: silencer, no flash, quiet, hardly heard at 40 m; both hands and the magazine sit right while loading
 - [ ] Shoot at the edge of the Flame Trooper's cloak, at his tank and at the Sentry's shoulder plates: hit marker each time, also as a joined player
-- [ ] Every elite walks through gas unhurt, without gas mask glasses, slower aim or a mask to put on
+- [ ] Elites in gas: Assault, Medic and Officer put on their own mask with Q and others see it; the Engineer's is always on (round glasses, dull sound, he can still charge a shot); the Scout is unhurt and sees and aims as ever; the Support has none: "YOU HAVE NO MASK, GET OUT", and he dies of it
 - [ ] Flame Trooper in his side's own cloak, mask brown (British) or grey (German); elite Scout with net and strips, crouched, running and dead too
 - [ ] Sentry seen by others: left arm nearly straight, hand on the handle, walking, crouched and looking down
+
+How the guns and his steps feel (25 December, after 0.2.11; Test Range):
+
+- [ ] Every gun: the view goes up and comes down smoothly with a shot, the gun itself jumps back and settles; in a long burst over the sights they stay near the middle
+- [ ] Aiming: gun and zoom arrive together, no creeping at the end; let go half way = back without a jump
+- [ ] Scoped rifles and the Tankgewehr: the rifle comes up to the eye, a short dark, then the scope; let go = out of it at once; no gun seen through the scope
+- [ ] Bolt action: a click just before the bolt is shut fires as it shuts; a click while loading or running on does nothing later
+- [ ] Out of a run the gun is up again when it can fire
+- [ ] Jumping, landing, falling into a trench: his head goes down with it; steps are felt more at a run; going sideways leans a little; not too much of any
+- [ ] Crouch, periscope, ladder, over an edge, going down and being revived: his eyes end at the right height
+- [ ] Gas mask on while aiming, switching to the shovel while aiming, opening the pause menu while aiming: the zoom is back to normal
+- [ ] F9 shows 3.5 walking, 6 sprinting, 2.5 crouched, and walking while aiming 2.5 with pistols, 2.3 shotguns and submachine guns, 2 rifles, 1.8 scoped, 1.6 machine guns and Tankgewehr (no elite, whistle or morphine); other players' feet do not skate at any of them
+- [ ] Sprint works forward and diagonally forward; straight sideways or backwards he walks, also with toggle sprint
+- [ ] Tapping left and right: he no longer turns round at once; setting off and stopping feel weighty, not like ice; sliding along walls and round corners he does not hang
+- [ ] Jump at one row of sandbags at a run, at a walk and from standing: over it, left hand on it, most of the run kept; two high, end on, sideways and backwards = an ordinary jump
+- [ ] The same seen by others: hand on the bags, legs drawn up, lands without a jerk; high wire right behind the bags still stops him
+- [ ] Bayonet charge into a man: he stands at once, does not slide through him
+- [ ] Enemy and bunker rounds that just miss snap past on the side they pass; own side's do not; not too loud against the guns
+- [ ] V with every kind of thing in hand (gun, grenade, bandage, binoculars): one blow with the tool, then back to it; never digs; seen by others with the full wind-up. Sprinting with a bayonet = charge; while that is not ready = a blow
+- [ ] Bringing down a player: one line under the crosshair with DOWNED, KILLED or HEADSHOT, name and points; two quickly = points together; nothing for bunker men
+- [ ] Flags at A, B and C: come down and go up with the circle on the HUD, bare pole while neutral; nobody is stuck on a pole; same for a late joiner
+- [ ] Fire a machine gun just past a player in the open: his edges go dark and his ears ring from the first rounds; after about a second (54%) his aim drifts slowly, without a jerk, and his gun shoots worse; the middle of his screen stays sharp
+- [ ] Pinned and aiming: a bolt action strays up to 0.5 degrees and kicks harder, a machine gun's burst spreads twice as much; the drift can be held against with the mouse; also through a scope
+- [ ] One rifle or one submachine gun shooting past him: dark edges at most, his aim and gun are as ever
+- [ ] Two of them at once (rifles, semi-autos, submachine guns, also mixed), three if he aims over a trench wall: within a second or two his aim drifts and his gun shoots worse
+- [ ] Rounds more than 2.2 m from his head (over it, or at his mate beside him): nothing
+- [ ] Aiming over a trench wall he can be pinned too, it only takes longer
+- [ ] Ducking out of the gunner's sight clears it in about half a second, also with the gun still firing; not against the flamethrower
+- [ ] A mate brings down a man you had pinned: "SUPPRESSED name +50" for you, the kill line for him; nothing if you got him yourself

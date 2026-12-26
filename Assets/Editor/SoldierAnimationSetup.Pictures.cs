@@ -96,6 +96,16 @@ public static partial class SoldierAnimationSetup
                 turn = Quaternion.Euler(-18f, 0f, 0f) * Quaternion.Inverse(Quaternion.LookRotation(shape.axis, shape.side));
             }
 
+            if (item.id == "Mortar")
+            {
+                // As it stands on the ground, loaded.
+                GameObject whole = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(EquipmentFolder + "/Mortar.prefab"), Vector3.zero, Quaternion.Euler(0f, 0f, -20f) * Quaternion.Euler(0f, 148f, 0f));
+                Picture(item.id, cam, whole.GetComponentsInChildren<MeshFilter>().SelectMany(f => f.sharedMesh.vertices.Select(f.transform.TransformPoint)).ToList(), 256, 160);
+                Object.DestroyImmediate(whole);
+                taken.Add(item.id);
+                continue;
+            }
+
             Take(item.id, item.model, turn, null, 256);
         }
 

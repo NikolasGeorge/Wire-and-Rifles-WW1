@@ -61,7 +61,7 @@ public class CrosshairUI : MonoBehaviour
             health = rifle.GetComponentInParent<PlayerNetworkHealth>();
         }
 
-        if ((rifle.isAiming && !rifle.fromTheHip && !rifle.Burns) || SpawnSwoop.IsPlaying || BinocularView.IsShowing || (health != null && health.State != PlayerLifeState.Alive))
+        if ((rifle.isAiming && !rifle.fromTheHip && !rifle.Burns) || SpawnSwoop.IsPlaying || BinocularView.IsShowing || MortarCrew.Busy || (health != null && health.State != PlayerLifeState.Alive))
         {
             SetLineVisibility(false);
             SetCenterObjectsVisible(false, false);

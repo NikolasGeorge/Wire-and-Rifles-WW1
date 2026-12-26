@@ -56,14 +56,14 @@ covers port forwarding, the firewall and troubleshooting.
 | Key | Action |
 |---|---|
 | W A S D | Move |
-| Space | Jump, climb over an edge |
+| Space | Jump, climb over an edge, hop over sandbags |
 | Left Shift / Left Ctrl | Sprint / crouch |
 | Left mouse | Fire, use the item in hand |
 | Right mouse | Aim, look through binoculars or the Scout's trench periscope |
 | R | Reload |
 | 1 to 5 | Switch item |
 | F | Build / use (hold it at a wooden box for the elite kit) |
-| V | While sprinting: bayonet charge |
+| V | Melee; while sprinting with a bayonet: bayonet charge |
 | B | Engineer: build menu. Officer: fire support |
 | X | Remove the blueprint you're looking at |
 | Hold G | Take down a structure |
@@ -79,8 +79,8 @@ covers port forwarding, the firewall and troubleshooting.
 
 1. Install **Unity 6000.4.6f1**, **Git** and **Git LFS**, then clone this
    repository. Without LFS you get placeholders instead of models and sounds.
-2. Add the [two things that aren't in it](CONTRIBUTING.md#files-that-arent-in-the-repository):
-   Unity's free Particle Pack and the shelling sounds.
+2. Add the [three things that aren't in it](CONTRIBUTING.md#files-that-arent-in-the-repository):
+   Unity's free Particle Pack, the shelling sounds and a free fog pack.
 3. Open the scene `Assets/Test Area.unity` and press Play.
 
 Most game rules are plain C# with unit tests that run without Unity:

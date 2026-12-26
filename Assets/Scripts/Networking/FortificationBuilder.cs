@@ -1520,7 +1520,7 @@ public class FortificationBuilder : MonoBehaviour
     {
         // An elite's box has it before work does, and a mate who has something for him: one
         // press, one thing.
-        if (setup != null && (setup.AtEliteCrate || setup.CanTakeNow))
+        if (setup != null && (setup.AtEliteCrate || setup.CanTakeNow || MortarHelper.AtOne || MortarCrew.Local != null && MortarCrew.Local.AtOwn))
         {
             workLatched = false;
             nearestWorkable = null;

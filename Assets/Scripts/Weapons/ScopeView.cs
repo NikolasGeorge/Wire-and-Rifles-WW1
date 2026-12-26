@@ -27,12 +27,17 @@ public class ScopeView : MonoBehaviour
     public bool renderOnlyScope = true;
 
     private bool showing;
+    private float dark; // between the open view and the one through the scope
     private Camera cropped;
     private static Texture2D ring;
 
     private void LateUpdate()
     {
         bool show = ShouldShow();
+
+        bool closing = !show && rifle != null && rifle.isAiming && rifle.AimTime > FeelRules.ScopeDarkFrom;
+        dark = show != showing ? (show ? 1f : 0.7f)
+            : Mathf.MoveTowards(dark, closing ? 1f : 0f, Time.deltaTime / (closing ? FeelRules.ScopeDarkens : FeelRules.ScopeClears));
 
         if (show != showing)
         {
@@ -56,6 +61,7 @@ public class ScopeView : MonoBehaviour
             SetModelActive(true);
         }
 
+        dark = 0f;
         RestoreCamera();
     }
 
@@ -131,10 +137,27 @@ public class ScopeView : MonoBehaviour
 
     private void OnGUI()
     {
-        if (!showing || Event.current.type != EventType.Repaint)
+        if (Event.current.type != EventType.Repaint)
         {
             return;
         }
+
+        if (showing)
+        {
+            DrawScope();
+        }
+
+        if (dark > 0f)
+        {
+            Color before = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, HeldActionRules.Ease(dark));
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = before;
+        }
+    }
+
+    private void DrawScope()
+    {
 
         float size = Screen.height * circleScreenHeight;
         var circle = new Rect((Screen.width - size) * 0.5f, (Screen.height - size) * 0.5f, size, size);

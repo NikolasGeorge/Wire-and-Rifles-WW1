@@ -45,6 +45,7 @@ public static partial class SoldierAnimationSetup
         Material glass = allied ? GreenGlass() : Facets.PaintOf(RedLens);
         var mask = (GameObject)PrefabUtility.InstantiatePrefab(packs);
         foreach (Renderer part in mask.GetComponentsInChildren<Renderer>(true)) part.sharedMaterials = part.sharedMaterials.Select(m => m != null && m.name.Contains("Glass") ? glass : m).ToArray();
+        if (allied) SlimMask(mask);
         GameObject made = PrefabUtility.SaveAsPrefabAsset(mask, path);
         Object.DestroyImmediate(mask);
         return made;

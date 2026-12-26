@@ -14,6 +14,15 @@ public enum EliteKind : byte
     FieldSurgeon = 6  // Medic: ours, Battlefield has none
 }
 
+// His gas mask, as in Battlefield 1 (the user's wish of 26 December).
+public enum MaskUse : byte
+{
+    Own = 0,     // like everybody: a key puts it on and takes it off
+    Always,      // on as he takes the kit, and it stays on, glasses and all
+    AlwaysClear, // goggles and respirator of his own: gas does nothing to him and they cost him nothing
+    None         // his armour leaves no room for one: gas hurts him
+}
+
 public struct EliteKit
 {
     public string Name;
@@ -38,10 +47,11 @@ public struct EliteKit
     public float CallWait;        // till the next call-in or whistle; 0 = as his class
 
     public int Grenades;          // of his own kind
-    public float Health;
+    public float Armour;          // of a bullet, or a blade from the front, this much does nothing (DamageRules); his health is everybody's
     public float Speed;           // times his own
-    public float HeadDamage;      // of what a headshot adds, this much counts (1 = all of it)
-    public bool GasProof;         // he wears a real gas mask for all to see; no elite is hurt by gas
+    public float HeadDamage;      // of what a headshot adds, this much counts (1 = all of it, 0 = his face plate takes it)
+    public MaskUse Mask;
+    public bool GasProof => Mask == MaskUse.Always; // seen on him at all times
     public bool FireProof;
     public float ReviveSeconds;   // 0 = like everybody
     public bool EndlessBandages;
@@ -59,6 +69,10 @@ public static class EliteRules
     public const float TakeSeconds = 1f;
     public const float Reach = 2.5f;
 
+    // In steps of 15 (the user's), down from Battlefield 1's 83. A bolt action's round to the body: 6, 4, 3, 2 of them;
+    // to the head: 2, 2, 1 (the Sentry's 6: HeadDamage).
+    public const float HeavyArmour = 0.83f, MediumArmour = 0.68f, LightArmour = 0.53f, LeastArmour = 0.38f;
+
     // The raider's club: one blow, no revive. He digs with it as with a shovel.
     public const float ClubDamage = 160f;
 
@@ -66,7 +80,7 @@ public static class EliteRules
     // for 5 s after it, more the longer he stays in them, BurnRules); and what the Tankgewehr does to walls.
     public const float FlameBurnPerSecond = 10f;
     public const float FlameBurnSeconds = 5f;
-    public const float TankGewehrOnWalls = 4f;
+    public const float TankGewehrOnWalls = 6f; // as much as when it did 200 to a man
 
     private static float Times(float value, float by) => by > 0f ? value * by : value;
 
@@ -148,19 +162,19 @@ public static class EliteRules
                 {
                     Name = "Trench Raider", Line = "A STRONGER GUN, ARMOUR AND A CLUB",
                     Weapon = WeaponId.Howell, CentralWeapon = WeaponId.Sturmgewehr, GunDamage = 50f, GunInterval = 1.2f, GunRounds = 1.25f, GunReload = 0.75f, Grenades = 3,
-                    Health = 200f, Speed = 1.15f, HeadDamage = 1f, Tool = DigTool.Club
+                    Armour = MediumArmour, Speed = 1.15f, HeadDamage = 1f, Tool = DigTool.Club
                 };
 
             // The user's measure for all of them: a stronger gun (600 a minute, a hundred in it)
-            // and the most armour. It scatters two and a half times as much (his wish): held at the hip it is for
+            // and armour. It scatters two and a half times as much (his wish): held at the hip it is for
             // filling a trench, not for picking off a man far away, and steadying it does not narrow that.
             case EliteKind.Sentry:
                 return new EliteKit
                 {
-                    Name = "Sentry", Line = "THE MOST ARMOUR, BUT SLOW",
+                    Name = "Sentry", Line = "A STRONGER GUN AND ARMOUR, BUT SLOW",
                     Weapon = WeaponId.Huot, CentralWeapon = WeaponId.Mg15, GunSpread = 2.5f, GunInterval = 0.75f, GunRounds = 2f, GunReload = 0.8f, GunSetup = 0.2f, Grenades = 2,
                     GunView = 66f, // held low by its handle, no sights before his eye
-                    Health = 400f, Speed = 0.8f, HeadDamage = 0f
+                    Armour = HeavyArmour, Speed = 0.8f, HeadDamage = 0f, Mask = MaskUse.None
                 };
 
             // The engineer's fire, by the tank.
@@ -169,15 +183,15 @@ public static class EliteRules
                 {
                     Name = "Flame Trooper", Line = "BUILDS FASTER, FIRE DOES NOT HARM YOU",
                     Weapon = WeaponId.Flamethrower, Grenades = 3, WorkSpeed = 1.5f,
-                    Health = 250f, Speed = 0.95f, HeadDamage = 1f, GasProof = true, FireProof = true
+                    Armour = MediumArmour, Speed = 0.95f, HeadDamage = 1f, Mask = MaskUse.Always, FireProof = true
                 };
 
             case EliteKind.TankHunter:
                 return new EliteKit
                 {
-                    Name = "Tank Hunter", Line = "ONE HIT KILLS, AND BREAKS WALLS",
+                    Name = "Tank Hunter", Line = "ONE HIT DOWNS, AND BREAKS WALLS",
                     Weapon = WeaponId.TankGewehr, Grenades = 3,
-                    Health = 150f, Speed = 1f, HeadDamage = 1f
+                    Armour = LeastArmour, Speed = 1f, HeadDamage = 1f, Mask = MaskUse.AlwaysClear
                 };
 
             // A pistol that goes on firing, 400 a minute, with 21 in it.
@@ -187,7 +201,7 @@ public static class EliteRules
                     Name = "Infiltrator", Line = "CALL-INS AND WHISTLE IN HALF THE TIME",
                     Weapon = WeaponId.Mars, CentralWeapon = WeaponId.SteyrAuto, GunAutomatic = true, GunInterval = 0.75f,
                     GunRounds = 3f, GunReload = 0.7f, Grenades = 3, CallWait = 0.5f,
-                    Health = 200f, Speed = 1.15f, HeadDamage = 1f
+                    Armour = LightArmour, Speed = 1.15f, HeadDamage = 1f // his own mask, like the Raider (the user's word; none in Battlefield 1)
                 };
 
             // 600 rounds a minute like any submachine gun, 30 in it (the user's wish: it was 700 and 50).
@@ -196,7 +210,7 @@ public static class EliteRules
                 {
                     Name = "Field Surgeon", Line = "BACK ON THEIR FEET IN A SECOND",
                     Weapon = WeaponId.Automatico, CentralWeapon = WeaponId.Hellriegel, GunInterval = 1f, GunRounds = 1.5f, GunReload = 0.7f, Grenades = 3,
-                    Health = 250f, Speed = 1.1f, HeadDamage = 0.5f, ReviveSeconds = 1f, EndlessBandages = true
+                    Armour = LightArmour, Speed = 1.1f, HeadDamage = 1f, ReviveSeconds = 1f, EndlessBandages = true
                 };
 
             default:
@@ -205,6 +219,19 @@ public static class EliteRules
     }
 
     // What the head counts for on him: 1 = like the body.
+    private static MaskUse[] masks;
+
+    // Asked every frame.
+    public static MaskUse MaskOf(EliteKind kind)
+    {
+        masks ??= Array.ConvertAll((EliteKind[])Enum.GetValues(typeof(EliteKind)), k => Get(k).Mask);
+        return masks[(int)kind];
+    }
+
+    // Does gas do nothing to him; is one seen on his face. worn: he has put his own on.
+    public static bool Masked(EliteKind kind, bool worn) => MaskOf(kind) == MaskUse.Own ? worn : MaskOf(kind) != MaskUse.None;
+    public static bool MaskSeen(EliteKind kind, bool worn) => MaskOf(kind) == MaskUse.Own ? worn : MaskOf(kind) == MaskUse.Always;
+
     public static float HeadMultiplier(EliteKind kind, float usual) => 1f + (usual - 1f) * Get(kind).HeadDamage;
 
     // Seconds till the crate is there; takenAt under 0 = nobody has taken it this round.

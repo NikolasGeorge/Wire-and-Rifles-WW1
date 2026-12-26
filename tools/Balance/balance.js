@@ -14,7 +14,7 @@ for (const m of text.matchAll(/(?:case WeaponId\.(\w+)|default):\s*return new We
 }
 const kits = {}, rules = read('Networking', 'EliteRules.cs');
 for (const m of rules.matchAll(/case EliteKind\.(\w+):\s*return new EliteKit\s*\{([\s\S]*?)\n\s*\};/g)) {
-  const k = {}; for (const f of m[2].matchAll(/(\w+) = ([\w.]+?)f?(?=[,\s}])/g)) k[f[1]] = isNaN(parseFloat(f[2])) ? f[2] : parseFloat(f[2]); kits[m[1]] = k;
+  const k = {}; for (const f of m[2].matchAll(/(\w+) = ([\w.]+?)f?(?=[,\s}])/g)) k[f[1]] = isNaN(parseFloat(f[2])) ? f[2] : parseFloat(f[2]); k.Health = 100 / (1 - parseFloat(process.env.ARMOUR || rules.match(new RegExp(k.Armour + ' = ([\\d.]+)f'))?.[1] || 0)); kits[m[1]] = k; // 100, and the armour takes most of a bullet: as many as this much health would
 }
 const rifle = read('Weapons', 'BoltActionRifle.cs'), setUp = n => parseFloat(rifle.match(new RegExp('public float deployed' + n + 'Multiplier = ([\\d.]+)'))[1]);
 const steadySpread = setUp('Spread'), steadyKick = setUp('Recoil');
@@ -30,7 +30,7 @@ const arm = (g, k) => {
 };
 const says = (n, or) => { const m = text.match(new RegExp('const float ' + n + ' = ([\\d.]+)')); return m ? parseFloat(m[1]) : or; };
 for (const n in guns) { const shot = /hotgun|SawnOff/.test(n), slow = /Bolt|Tank|Flame/.test(n); guns[n].limbs = slow ? 0.75 : says(shot ? 'BuckshotLimbs' : 'OtherLimbs', 0.75); guns[n].belly = /Bolt|Tank/.test(n) ? says('BoltActionBelly', 1) : 1; guns[n].headTimes = shot ? says('BuckshotHead', 2) : 2; }
-const burn = parseFloat(rules.match(/FlameBurnPerSecond = ([\d.]+)/)[1]); guns.Flamethrower.burns = true;
+const burn = parseFloat(rules.match(/FlameBurnPerSecond = ([\d.]+)/)[1]); guns.Flamethrower.burns = true; guns.TankGewehr.pierces = guns.Flamethrower.pierces = true; // an elite's armour (DamageRules)
 const metresOf = v => typeof v === 'number' ? v : /Buckshot/.test(v) ? 250 : /Flame/.test(v) ? 15 : 700;
 for (const n in guns) guns[n].range = metresOf(guns[n].range);
 let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(6.28318 * rnd());
@@ -46,6 +46,7 @@ function fight(g, metres, how, health = 100, head = 1, told = null) {
   const lead = 3 * metres / g.muzzleVelocity * 0.2;                                  // a man walking across, a fifth misjudged
   let t = 0, left = g.clipSize, up = 0, chain = 0, hurt = 0, lit = 0;
   if (metres > g.range) return 20;
+  if (g.pierces) health = Math.min(health, 100);
   for (let n = 0; n < 400 && t < 20; n++) {
     if (lit > 0) hurt += burn * g.fireInterval;
     const before = hurt;
@@ -92,7 +93,7 @@ function elites() {
   const own = {}; for (const [w, , g, how] of who) own[w] = at.map(m => many(g, m, how));
   console.log('Seconds to down each elite at ' + at.join(' / ') + ' m');
   const men = who.filter(w => w[0] !== 'Assault at 450'), took = {};
-  line('', men.map(w => w[0] + ' ' + kits[w[1]].Health));
+  line('', men.map(w => w[0] + ' ' + Math.round(kits[w[1]].Health)));
   for (const [name, g, how] of normal) line(name, men.map(([w, k]) => { took[name + w] = at.map(m => many(g, m, how, kits[k].Health, kits[k].HeadDamage)); return took[name + w].map(a => { const s = mean(a); return s > 9.9 ? '-' : s.toFixed(1); }).join('/'); }));
   console.log('\nBoth fire at once: how often the ordinary man wins, %, at ' + at.join(' / ') + ' m');
   line('', who.map(w => w[0]));

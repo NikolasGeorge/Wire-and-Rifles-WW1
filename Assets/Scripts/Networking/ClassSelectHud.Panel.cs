@@ -122,7 +122,6 @@ public partial class ClassSelectHud
 
     private void DrawLoadoutStrip()
     {
-        PlayerClassDefinition definition = PlayerClasses.Get(selectedClass);
         WeaponId[] weapons = Weapons;
 
         if (weapons == null || weapons.Length == 0)
@@ -133,7 +132,7 @@ public partial class ClassSelectHud
         loadout.weaponIndex = Mathf.Clamp(loadout.weaponIndex, 0, weapons.Length - 1);
         WeaponId weapon = weapons[loadout.weaponIndex];
         DrawTile(1, "1", WeaponProfiles.Get(weapon).displayName, WeaponPicture(weapon), weapons.Length > 1);
-        DrawTile(2, "2", LoadoutData.GetGrenadeName(loadout.grenade), WeaponVisuals.GrenadeItemId(loadout.grenade), definition.customizableLoadout);
+        DrawTile(2, "2", LoadoutData.GetGrenadeName(loadout.grenade), WeaponVisuals.GrenadeItemId(loadout.grenade), LoadoutData.GetGrenadePool(selectedClass).Length > 1);
 
         // The digging tool is a choice only for the Engineer, the equipment for every class that
         // has more than two to pick from.
@@ -229,7 +228,7 @@ public partial class ClassSelectHud
                 foreach (WeaponId weapon in Weapons) options.Add((WeaponProfiles.Get(weapon).displayName, WeaponPicture(weapon)));
                 break;
             case 2:
-                foreach (GrenadeType grenade in LoadoutData.AssaultGrenadePool) options.Add((LoadoutData.GetGrenadeName(grenade), WeaponVisuals.GrenadeItemId(grenade)));
+                foreach (GrenadeType grenade in LoadoutData.GetGrenadePool(selectedClass)) options.Add((LoadoutData.GetGrenadeName(grenade), WeaponVisuals.GrenadeItemId(grenade)));
                 break;
             case 3:
             case 4:
@@ -248,7 +247,7 @@ public partial class ClassSelectHud
         switch (id)
         {
             case 1: return loadout.weaponIndex;
-            case 2: return System.Array.IndexOf(LoadoutData.AssaultGrenadePool, loadout.grenade);
+            case 2: return System.Array.IndexOf(LoadoutData.GetGrenadePool(selectedClass), loadout.grenade);
             case 3: return EquipmentChoices(id).IndexOf(loadout.equipment1);
             case 4: return EquipmentChoices(id).IndexOf(loadout.equipment2);
             default: return System.Array.IndexOf(LoadoutData.GetDigToolPool(selectedClass), loadout.digTool);

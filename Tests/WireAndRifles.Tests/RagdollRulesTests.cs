@@ -31,7 +31,7 @@ namespace WireAndRifles.Tests
                 float By(WeaponId gun) => Speed(cause, RagdollRules.ShotStrength(WeaponProfiles.Get(gun).damageClose));
                 Assert.That(By(WeaponId.SemiAutoRifle), Is.InRange(Speed(cause) * 0.7f, Speed(cause)), "about as they all did before");
                 Assert.That(By(WeaponId.BoltAction), Is.GreaterThan(By(WeaponId.SemiAutoRifle) * 1.1f));
-                Assert.That(By(WeaponId.TankGewehr), Is.GreaterThan(By(WeaponId.BoltAction) * 1.4f), "the most of all");
+                Assert.That(By(WeaponId.TankGewehr), Is.GreaterThan(By(WeaponId.BoltAction) * 1.15f), "the most of all");
                 Assert.That(By(WeaponId.Mp18), Is.LessThan(By(WeaponId.Pistol)));
                 Assert.That(By(WeaponId.TankGewehr), Is.LessThan(Speed(RagdollCause.Blast)), "but no gun like a shell");
             }

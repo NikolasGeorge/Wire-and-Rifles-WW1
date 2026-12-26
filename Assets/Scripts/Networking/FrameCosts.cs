@@ -37,7 +37,7 @@ public static class FrameCosts
     // "soldier 7x 18.2 ms (most 41.0)", dearest first; starts afresh.
     public static string Take()
     {
-        string line = string.Join(", ", all.OrderByDescending(a => a.Value.sum).Select(a => a.Key + " " + a.Value.times + "x " + (a.Value.sum / a.Value.times).ToString("0.0") + " ms (most " + a.Value.most.ToString("0.0") + ")"));
+        string line = string.Join(", ", all.OrderByDescending(a => a.Value.sum).Select(a => a.Key + " " + a.Value.times + "x " + (a.Value.sum / a.Value.times).ToString("0.0#") + " ms (most " + a.Value.most.ToString("0.0") + ")"));
         all.Clear();
         return line;
     }

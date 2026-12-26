@@ -192,6 +192,7 @@ public partial class FortificationManager
         }
 
         serverWhistleReadyAt.Remove(clientId);
+        serverMortars.Remove(clientId);
         ServerNoteClass(clientId, Team.Neutral, false);
     }
 
@@ -262,15 +263,35 @@ public partial class FortificationManager
         syncCentralOfficers.Value = central;
     }
 
-    // Gas knows no sides: everyone in it without a mask, the officer's own men
-    // too (their deaths are nobody's kill). Not the downed: they could do
+    // A gas grenade goes off (PlayerNetworkSetup.ServerExplode). The gas outlives whoever threw it.
+    public void ServerReleaseGas(Vector3 position, Team team, PlayerNetworkSetup thrower)
+    {
+        GasField field = GasField.Release(position, team, thrower.ServerClientId, Time.time);
+        ObserversGasGrenade(position, team, thrower.ServerClientId);
+        RunPersistentEffect(ServerGas(field, thrower, "Gas grenade"));
+    }
+
+    [ObserversRpc]
+    private void ObserversGasGrenade(Vector3 position, Team team, int thrower) => ShellBarrage.ShowGasGrenade(position, team, thrower, Time.time);
+
+    [TargetRpc]
+    private void TargetGasGrenadeLying(NetworkConnection connection, Vector3 position, Team team, int thrower, float since)
+    {
+        if (!IsServerInitialized)
+        {
+            ShellBarrage.ShowGasGrenade(position, team, thrower, Time.time - since);
+        }
+    }
+
+    // A barrage knows no sides: everyone in it without a mask, the officer's own men
+    // too (their deaths are nobody's kill). A grenade spares its side (GasRules.Harms). Not the downed: they could do
     // nothing about it. The garrison has its masks on.
-    private IEnumerator ServerGas(GasField field, PlayerNetworkSetup officer)
+    private IEnumerator ServerGas(GasField field, PlayerNetworkSetup officer, string label = "Gas")
     {
         Team team = officer.ServerSide;
         var tick = new WaitForSeconds(GasRules.TickSeconds);
 
-        while (Time.time < field.Start + GasRules.Seconds)
+        while (Time.time < field.Start + field.Size.Seconds)
         {
             yield return tick;
 
@@ -278,7 +299,7 @@ public partial class FortificationManager
 
             foreach (PlayerNetworkHealth man in FindObjectsByType<PlayerNetworkHealth>())
             {
-                if (man.State != PlayerLifeState.Alive || !man.TryGetComponent(out PlayerNetworkSetup who))
+                if (man.State != PlayerLifeState.Alive || !man.TryGetComponent(out PlayerNetworkSetup who) || !field.Harms(who.AssignedTeam, who.ServerClientId))
                 {
                     continue;
                 }
@@ -291,7 +312,7 @@ public partial class FortificationManager
                 }
 
                 PlayerNetworkSetup credit = who.AssignedTeam != team ? caller : null;
-                bool killed = man.ServerTakeGas(damage, credit);
+                bool killed = man.ServerTakeGas(damage, credit, label);
 
                 if (credit != null && man.State != PlayerLifeState.Alive)
                 {
@@ -315,6 +336,16 @@ public partial class FortificationManager
             }
 
             Vector3 at = StrikeSpot(target, ahead, shell.X, shell.Z);
+
+            // It strikes, lies there for a moment, and only then goes off.
+            if (stats.Fuse > 0f)
+            {
+                at.y = ShellBarrage.GroundY(at, out _);
+                PlayerNetworkSetup.ServerBlast(at + Vector3.up * 0.5f, StrikeRules.FallsOnHim, 0f, team, FindCaller(officer, team), stats.KillLabel, StrikeRules.FallsOnHim);
+                RunPersistentEffect(ServerShellBursts(stats, at, team, officer));
+                continue;
+            }
+
             at.y = ShellBarrage.SurfaceY(at);
 
             if (stats.Effect == StrikeEffect.Smoke)
@@ -327,26 +358,37 @@ public partial class FortificationManager
                 ServerRunFlare(at + Vector3.up * stats.BurstHeight, Vector3.zero, team, StrikeRules.FlareSeconds, StrikeRules.FlareRadius, true);
             }
 
-            if (stats.DirectHit > 0f)
-            {
-                PlayerNetworkSetup.ServerBlast(at + Vector3.up * 0.5f, Mathf.Max(stats.BlastRadius, stats.DirectHit), stats.MaxDamage,
-                    team, FindCaller(officer, team), stats.KillLabel, stats.DirectHit);
-            }
-
-            if (stats.Effect != StrikeEffect.Blast)
-            {
-                continue;
-            }
-
-            if (TerrainDigManager.Instance != null)
-            {
-                TerrainDigManager.Instance.ServerAddCrater(at, stats.CraterScale);
-            }
-
-            // No hit markers for these: a barrage on a wire belt would be
-            // nothing but markers.
-            ServerDamageStructuresInRadius(at, stats.BlastRadius, stats.StructureDamage, DamageType.Explosive, team);
+            ServerBurst(stats, at, team, officer);
         }
+    }
+
+    private IEnumerator ServerShellBursts(StrikeStats stats, Vector3 at, Team team, PlayerNetworkSetup officer)
+    {
+        yield return new WaitForSeconds(stats.Fuse);
+        ServerBurst(stats, at, team, officer);
+    }
+
+    private void ServerBurst(StrikeStats stats, Vector3 at, Team team, PlayerNetworkSetup officer)
+    {
+        if (stats.DirectHit > 0f)
+        {
+            PlayerNetworkSetup.ServerBlast(at + Vector3.up * 0.5f, Mathf.Max(stats.BlastRadius, stats.DirectHit), stats.MaxDamage,
+                team, FindCaller(officer, team), stats.KillLabel, stats.DirectHit);
+        }
+
+        if (stats.Effect != StrikeEffect.Blast)
+        {
+            return;
+        }
+
+        if (TerrainDigManager.Instance != null)
+        {
+            TerrainDigManager.Instance.ServerAddCrater(at, stats.CraterScale);
+        }
+
+        // No hit markers for these: a barrage on a wire belt would be
+        // nothing but markers.
+        ServerDamageStructuresInRadius(at, stats.BlastRadius, stats.StructureDamage, DamageType.Explosive, team);
     }
 
     // A new round: nothing in the air, and every strike ready again.
@@ -354,6 +396,7 @@ public partial class FortificationManager
     {
         serverStrikeReadyAt.Clear();
         serverWhistleReadyAt.Clear();
+        ServerForgetMortars();
         serverOfficers.Clear();
         ServerCountOfficers();
         GasField.ClearAll();
@@ -405,6 +448,12 @@ public partial class FortificationManager
 
                 StrikeSignal.Show(at, friendly, stats.WarnsEnemy, delay + stats.Lasts);
             }
+
+            // What explodes has its whole ground marked, not only the middle of it.
+            if (stats.Effect == StrikeEffect.Blast)
+            {
+                StrikeArea.Show(type, target, ahead, friendly, delay + stats.Lasts + stats.Fuse);
+            }
         }
 
         ShellBarrage.ShowStrike(type, target, ahead, team, seed, delay);
@@ -428,10 +477,12 @@ public partial class FortificationManager
 
     private void ClientClearStrikes()
     {
+        ClientForgetMortar();
         clientWhistleReadyAt = 0f;
         System.Array.Clear(clientStrikeReadyAt, 0, clientStrikeReadyAt.Length);
         StrikeMessageUntil = 0f;
         StrikeSignal.ClearAll();
+        StrikeArea.ClearAll();
         ShellBarrage.ClearStrikes();
         GasField.ClearAll();
     }
@@ -440,6 +491,8 @@ public partial class FortificationManager
     {
         base.OnStartNetwork();
         serverStrikeReadyAt.Clear();
+        ServerForgetMortars();
+        ClientForgetMortar();
         serverOfficers.Clear();
         serverWhistleReadyAt.Clear();
         clientWhistleReadyAt = 0f;

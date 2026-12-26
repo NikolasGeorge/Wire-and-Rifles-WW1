@@ -1,13 +1,18 @@
 using UnityEngine;
 
 // His own two hands on a ladder, from rung to rung like the ones others see
-// (SoldierAnimationDriver.Climb.cs), and on the edge he pulls himself over.
+// (SoldierAnimationDriver.Climb.cs), and on the edge he pulls himself over; the left one on sandbags.
 public partial class FirstPersonView
 {
     private const float HandAcross = 0.17f;
 
     private void PoseClimb()
     {
+        if (vaulting > 0f && carried > 0f)
+        {
+            Hand(arms, false, vaultHand, vaultAhead, Vector3.down, HeldActionRules.Ease(vaulting) * carried, view.transform);
+        }
+
         float weight = HeldActionRules.Ease(climbing) * carried;
 
         if (weight <= 0f || controller == null)

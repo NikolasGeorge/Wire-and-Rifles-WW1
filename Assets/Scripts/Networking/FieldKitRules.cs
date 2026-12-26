@@ -44,7 +44,7 @@ public static class FieldKitRules
     // slower).
     public const float GrenadeRestockSeconds = 20f;
 
-    public static int GrenadesAfterTaking(int have, int usual) => Math.Max(have, Math.Min(have + GrenadesTaken, usual + GrenadesTaken));
+    public static int GrenadesAfterTaking(int have, int usual, int taken = GrenadesTaken) => Math.Max(have, Math.Min(have + taken, usual + taken));
 
     // A new one only once the last has done half its work.
     public static bool BandageStillWorks(float left) => left > BandageOverTime * 0.5f;
@@ -96,9 +96,9 @@ public static class FieldKitRules
 
     // Not spent for nothing: no bandage at full health, no pouch with a full
     // reserve.
-    public static bool CanBandage(bool alive, int left, float health, float maxHealth)
+    public static bool CanBandage(bool alive, int left, bool hurt)
     {
-        return alive && left > 0 && health < maxHealth;
+        return alive && left > 0 && hurt;
     }
 
     public static bool CanUseAmmoPouch(bool alive, int left, int reserve, int reserveCap)

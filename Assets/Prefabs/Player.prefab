@@ -289,13 +289,13 @@ MonoBehaviour:
   clamberSpeed: 4.6
   climbSpeed: 4.8
   playerCamera: {fileID: 8125288734515992192}
-  walkSpeed: 5
-  sprintSpeed: 7
+  walkSpeed: 3.5
+  sprintSpeed: 6
   jumpHeight: 0.7
   gravity: -15
   airControlMultiplier: 0.75
   crouchHeightMultiplier: 0.7
-  crouchSpeedMultiplier: 0.5
+  crouchSpeedMultiplier: 0.7143
   crouchCameraLerpSpeed: 10
   weaponMoveSpeedMultiplier: 1
   mouseSensitivity: 0.1
